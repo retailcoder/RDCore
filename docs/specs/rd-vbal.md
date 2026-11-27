@@ -42,6 +42,7 @@ This specification follows the technical prose style of its inspirational Open S
   - 2.5 [Runtime Values](rd-vbal.2.5.runtime-values.md)
     - 2.5.1 [Runtime Entities](rd-vbal.2.5.1.runtime-entities.md)
     - 2.5.2 [VBTypedValue](rd-vbal.2.5.2.vbtypedvalue.md)
+    - 2.5.3 [JSON Values](rd-vbal.2.5.3.json-values.md)
   - 2.6 [Diagnostics](rd-vbal.2.6.diagnostics.md)
     - 2.6.1 [Syntax Errors](rd-vbal.2.6.1.syntax-errors.md)
     - 2.6.2 [Semantic Compilation Errors](rd-vbal.2.6.2.semantic-compilation-errors.md)

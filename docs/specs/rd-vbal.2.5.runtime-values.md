@@ -12,3 +12,4 @@
 |---|---|
 |2.5.1|[Runtime Entities](rd-vbal.2.5.1.runtime-entities.md)|
 |2.5.2|[VBTypedValue](rd-vbal.2.5.2.vbtypedvalue.md)|
+|2.5.3|[JSON Values](rd-vbal.2.5.3.json-values.md)|

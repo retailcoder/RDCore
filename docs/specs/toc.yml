@@ -84,6 +84,8 @@
                   href: rd-vbal.2.5.2.1.4.object-values.md
                 - name: "2.5.2.1.5 Variant Values"
                   href: rd-vbal.2.5.2.1.5.variant-values.md
+        - name: "2.5.3 JSON Values"
+          href: rd-vbal.2.5.3.json-values.md
     - name: "2.6 Diagnostics"
       href: rd-vbal.2.6.diagnostics.md
       items:
