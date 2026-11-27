@@ -62,11 +62,12 @@ A nested JSON array is not read as a multi-dimensional array: its rows may diffe
 
 ## Arguments
 
-Arguments are named, and names match parameters case-insensitively, as VBA names do.
+The procedure is a `Public` `Sub`, `Function` or `Property Get`, named with its module. Arguments are named, and names match parameters case-insensitively,
+as VBA names do ([**MS-VBAL §5.3.1.11** Procedure Invocation Argument Processing](https://learn.microsoft.com/en-us/openspecs/microsoft_general_purpose_programming_languages/ms-vbal/1fb9af32-fc48-4c4f-998a-ed8047048ca5)).
 
 |Situation|Run-time error, before the procedure runs|
 |---|---|
-|An argument names no parameter|448 (Named argument not found).|
+|An argument names no parameter, or two name the same one in different cases|448 (Named argument not found).|
 |A parameter that is not `Optional` has no argument|449 (Argument not optional).|
 |An argument does not convert to its parameter's type|13 (Type mismatch).|
 
