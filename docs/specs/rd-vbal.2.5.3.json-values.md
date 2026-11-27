@@ -4,7 +4,8 @@ A host that calls a procedure of a program, such as a web application serving a 
 JSON. This section defines how a VBA value and a JSON value convert to each other. It is an RD-VBA addition with no MS-VBAL counterpart.
 
 > [!NOTE]
-> **Not implemented.** Nothing invokes a procedure by name with JSON arguments yet, so no invocation converts its arguments or its value.
+> **Not implemented.** Nothing invokes a procedure by name with JSON arguments yet, so no invocation converts its arguments or its value, and the
+> [Arguments](#arguments) rules apply nowhere.
 
 A value that does not convert, in either direction, is run-time error 13 (Type mismatch), unless a row below names another error.
 
@@ -58,7 +59,9 @@ A parameter of another declared type receives the following.
 |Another numeric type, `Boolean`, `String`|The natural value, let-coerced ([**RD-VBAL §5.5.1.2** Runtime semantics](rd-vbal.5.5.1.2.runtime-semantics.md)): error 13 for text that is not a number, error 6 (Overflow) past the type's range.|
 |Any other type, such as an array of another element type or a UDT|Error 13.|
 
-`null` to any type other than `Variant` or an object type is error 94 (Invalid use of Null).
+`null` to any type other than `Variant` or an object type is let-coercion from `Null`
+([**RD-VBAL §5.5.1.2.10** Let-coercion from Null](rd-vbal.5.5.1.2.runtime-semantics.md#551210-let-coercion-from-null)): error 13 for a `Variant()` or a UDT,
+and error 94 (Invalid use of Null) for any other type.
 
 A nested JSON array is not read as a multi-dimensional array: its rows may differ in length, and `Array(Array(...))` is how VBA nests lists.
 
