@@ -1,7 +1,7 @@
 # Dependabot opens pull requests each week for the packages and actions of RDCore that have a newer version: one per group below, and one per
 # package otherwise. An action is pinned by its commit, with its version in the comment beside it.
-# Left out: the RDCore.* packages, whose versions move with an RDCore release (Directory.Build.props), and ANTLR, which stays at 4.6.6: the parser is
-# generated with that version's tool, and the generated code builds on that version's runtime.
+# Left out: the RDCore.* packages, whose versions Directory.Build.props sets when RDCore takes a new release of them, and ANTLR, which stays at 4.6.6:
+# the parser is generated with that version's tool, and the generated code builds on that version's runtime.
 version: 2
 updates:
   - package-ecosystem: nuget
