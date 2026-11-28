@@ -5,7 +5,7 @@ namespace RDCore.Tests.Semantics.Static;
 
 /// <summary>
 /// The names a procedure uses that nothing declares (<see cref="DeferredSymbolFact"/>): how each is used, and the types its uses give it, under
-/// <c>Option Explicit</c>, where the name is a compile error, and without it, where it is the implicit <c>Variant</c> local.
+/// <c>Option Explicit</c>, where the name is a compile error, and without it, where it is the implicitly-defined local.
 /// </summary>
 [TestClass]
 [TestCategory("RD-VBAL §5.0.3 Semantic Analysis")]

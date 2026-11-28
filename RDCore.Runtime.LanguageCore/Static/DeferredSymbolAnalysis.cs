@@ -15,9 +15,9 @@ using System.Collections.Immutable;
 
 namespace RDCore.Runtime.LanguageCore.Static;
 
-// MS-VBAL §5.6.10: a name nothing declares is a compile error under Option Explicit, and the implicit Variant local otherwise. Either way, what the code does
-// with it is a fact for tooling (RD-VBA addition), never a declaration: the runtime never reads it. Candidates come from the static pass's declared types only,
-// since a procedure with a compile error is never evaluated.
+// MS-VBAL §5.6.10: a name nothing declares is a compile error under Option Explicit, and the implicitly-defined local otherwise. Either way, what the code
+// does with it is a fact for tooling (RD-VBA addition), never a declaration: the runtime never reads it. Candidates come from the static pass's declared
+// types only, since a procedure with a compile error is never evaluated.
 public static class DeferredSymbolAnalysis
 {
     public static ImmutableArray<DeferredSymbolFact> Of(
