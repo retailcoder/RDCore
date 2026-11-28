@@ -19,8 +19,8 @@ namespace RDCore.Runtime.LanguageCore.Flow;
 /// </summary>
 /// <remarks>
 /// The subtype of a definition is the declared type of the value an assignment gives (<c>v = 1</c> is an <c>Integer</c>), and <c>Empty</c> for the variable's
-/// initial value. Any other definition - a value whose declared type is a <c>Variant</c>, a loop's control variable, an argument a call may assign, a file
-/// statement's input - gives a subtype that is not known. Nothing is stated when the pass could not see every expression of the body, or when the graph
+/// initial value. Any other definition (a value whose declared type is a <c>Variant</c>, a loop's control variable, an argument a call may assign, a file
+/// statement's input) gives a subtype that is not known. Nothing is stated when the pass could not see every expression of the body, or when the graph
 /// approximates a path (<see cref="ControlFlowImprecision"/>).
 /// </remarks>
 public static class VariantSubtypeAnalysis
