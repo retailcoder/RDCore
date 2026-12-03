@@ -11,10 +11,10 @@ namespace RDCore.Tests.Runtime;
 [TestCategory("MS-VBAL 3.4.1 Conditional Compilation Const Directive")]
 public sealed class ConfigurationSymbolProviderTests
 {
-    private static IRuntimeEnvironmentProfile Env(bool is64) => new RuntimeEnvironmentProfile(is64, 0, 1252, false);
+    private static RuntimeEnvironmentProfile Env(bool is64) => new RuntimeEnvironmentProfile(is64, 0, 1252, false);
 
     private static Dictionary<string, PrecompilerConstantSymbol> Provide(
-        IRuntimeEnvironmentProfile env, RDCoreProject project, IReadOnlyDictionary<string, string>? overrides = null)
+        RuntimeEnvironmentProfile env, RDCoreProject project, IReadOnlyDictionary<string, string>? overrides = null)
         => new ConfigurationSymbolProvider(env, project, overrides)
             .ProvideSymbols()
             .Cast<PrecompilerConstantSymbol>()

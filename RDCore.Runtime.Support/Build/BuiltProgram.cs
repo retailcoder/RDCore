@@ -32,7 +32,7 @@ internal sealed record class BuiltEnvironment(
 {
     // Language: the identifier of the language the program was built in, which decides its libraries where it runs as where it was built. A program built
     // before it was recorded has none, and runs in RD-VBA, as it was built.
-    public static BuiltEnvironment Of(IRuntimeEnvironmentProfile environment) => new(
+    public static BuiltEnvironment Of(RuntimeEnvironmentProfile environment) => new(
         environment.Is64Bit, environment.Lcid, environment.AnsiCodePage, environment.SupportsOptionCompareDatabase, environment.DatabaseCompare,
         environment.ErlLineNumbering, !environment.ExecutionPolicy.LibraryImports.Refuses, !environment.ExecutionPolicy.Automation.Refuses,
         environment.LegacyRegistrySettings, environment.Configuration,
