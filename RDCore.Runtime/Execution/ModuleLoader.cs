@@ -490,7 +490,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
     {
         foreach (var declaration in syntaxTree.Children.OfType<ConstantDeclarationNode>())
         {
-            if (session.Symbols.TryResolveValue(declaration.Name, module, out var constant) && constant is not null)
+            if (session.Symbols.TryResolveValue(declaration.Name, module, out var constant))
             {
                 yield return constant;
             }
