@@ -420,7 +420,7 @@ internal static class ExtractMethodEdit
             {
                 enumeration = EnumerationText(exits);
                 var first = source.Module.Children.OfType<MemberDeclarationNode>()
-                    .Where(member => member.MemberKind is MemberKind.Procedure or MemberKind.Function or MemberKind.PropertyGet or MemberKind.PropertyLet or MemberKind.PropertySet)
+                    .Where(member => member.MemberKind.IsProcedure())
                     .Min(member => member.SourceLocation.Range.Start);
                 var at = new SourcePosition(first.Line, 0);
                 edits.Add(new ExtractionTextEdit(new SourceRange(at, at), $"{enumeration}{_newLine}{_newLine}", ExtractionTextEditKind.Enumeration));
