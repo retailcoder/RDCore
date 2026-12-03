@@ -174,4 +174,27 @@ public sealed class CompiledTextSelectCaseTests
             "            Picked = 2",
             "    End Select",
             "End Function"), "Picked", recoveries: 0, expected: " 1  2 "));
+
+    // a selector that is the String Chr$ gives is a String of variable length, and every Case compares as text: "9" is after "10" by its first character
+    // (MS-VBAL §5.6.9.5, two Strings), so Is > 10 matches; "9" is before "20", so 5 To 20 does not; and 9 is "9", which equals the selector.
+    [TestMethod]
+    [DataRow("Case Is > 10", "gt", DisplayName = "Is > 10")]
+    [DataRow("Case 5 To 20", "else", DisplayName = "5 To 20")]
+    [DataRow("Case 9", "gt", DisplayName = "9")]
+    public async Task AChrSelector_IsComparedAsText(string clause, string expected)
+    {
+        var result = await AssertAlikeAsync(Program(
+            "Public Sub Main()",
+            "    Debug.Print Picked()",
+            "End Sub",
+            "Private Function Picked() As String",
+            "    Select Case Chr$(57)",
+            "        " + clause,
+            "            Picked = \"gt\"",
+            "        Case Else",
+            "            Picked = \"else\"",
+            "    End Select",
+            "End Function"), "Picked", recoveries: 0, expected: expected);
+        AssertNoneStepped(result);
+    }
 }
