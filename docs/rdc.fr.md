@@ -184,6 +184,9 @@ Un programme construit s'exécute selon la plus stricte de deux politiques d'ex�
 et celle que donne le fichier `platform-settings.json` de son propre dossier là où il s'exécute
 ([**RD-VBAL §2.3.3** Configuration](specs/rd-vbal.2.3.3.configuration.md)). Aucune n'assouplit l'autre : un appel que l'une ou l'autre refuse
 déclenche l'erreur d'exécution 70. Sans ce fichier, le programme s'exécute selon la politique avec laquelle il a été construit.
+Les règles que ce fichier donne pour des bibliothèques, des points d'entrée et des classes s'appliquent comme celles de la plateforme; le programme écrit
+ce qui ne va pas dans l'une d'elles sur sa sortie d'erreur au démarrage
+([**RD-VBAL §2.6.3** Runtime Errors](specs/rd-vbal.2.6.3.runtime-errors.md#rules-for-libraries-entry-points-and-classes)).
 
 L'exécutable est fait de l'hôte d'application .NET du _runtime_ du programme. `rdc` est livré avec les hôtes de `win-x64`, `win-arm64`, `linux-x64`,
 `osx-x64` et `osx-arm64`, les _runtimes_ pour lesquels la plateforme est publiée : il construit donc un programme pour chacun d'eux, où qu'il
