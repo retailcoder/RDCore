@@ -327,52 +327,79 @@ internal sealed class SymbolSyncService(
             void Step(string message, string module) => progress?.Report(new WorkProgressStep(
                 string.Format(ProgressMessages.ItemOf, string.Format(message, module), step % modules.Count + 1, modules.Count), 100 * step++ / (3 * modules.Count)));
 
-            // the session is sent its definitions in the order every session is (SessionDefinitions): the projects the project references, and its own.
-            foreach (var definition in SessionDefinitions.Of(workspaceRoot, modules, workspaceResolver, ImplicitScope, replace, ReferencedProjects(token)))
+            // the session is sent its definitions in the order every session is (SessionDefinitions): the projects the project references, and its own. Each
+            // phase's requests are sent at once and their answers taken in the order they were sent: the host handles a define one at a time, in the order it
+            // arrives (WithEveryRequestAnswered), so none of a phase waits for the answer before it, and the next phase is sent once every answer is in. No
+            // request is made of an earlier answer.
+            var definitions = SessionDefinitions.Of(workspaceRoot, modules, workspaceResolver, ImplicitScope, replace, ReferencedProjects(token)).ToList();
+            for (var start = 0; start < definitions.Count;)
             {
-                token.ThrowIfCancellationRequested();
-                var module = definition.Module;
-                if (definition.Referenced is null)
+                var end = start;
+                while (end < definitions.Count && definitions[end].Phase == definitions[start].Phase)
                 {
-                    Step(definition.Phase switch
-                    {
-                        SessionDefinitionPhase.DeclareTypes => ProgressMessages.Declaring,
-                        SessionDefinitionPhase.Declare => ProgressMessages.Defining,
-                        _ => ProgressMessages.Loading,
-                    }, module.Name);
+                    end++;
                 }
 
-                try
+                var sent = new List<(SessionDefinition Definition, Task<DefineAnswer?> Answer)>(end - start);
+                for (var index = start; index < end; index++)
                 {
-                    if (definition.Phase is SessionDefinitionPhase.Code)
+                    token.ThrowIfCancellationRequested();
+                    sent.Add((definitions[index], SendDefinitionAsync(definitions[index], token)));
+                }
+
+                foreach (var (definition, answer) in sent)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var module = definition.Module;
+                    if (definition.Referenced is null)
                     {
-                        await SendModuleCodeAsync(definition, token);
-                        if (definition.Referenced is null)
+                        Step(definition.Phase switch
                         {
-                            loaded.Add(module.Name);
+                            SessionDefinitionPhase.DeclareTypes => ProgressMessages.Declaring,
+                            SessionDefinitionPhase.Declare => ProgressMessages.Defining,
+                            _ => ProgressMessages.Loading,
+                        }, module.Name);
+                    }
+
+                    try
+                    {
+                        if (await answer is not { } answered)
+                        {
+                            continue;
+                        }
+
+                        if (definition.Phase is SessionDefinitionPhase.Code)
+                        {
+                            Loaded(definition, answered);
+                            if (definition.Referenced is null)
+                            {
+                                loaded.Add(module.Name);
+                            }
+                        }
+                        else
+                        {
+                            totalDefined += Defined(definition, answered);
                         }
                     }
-                    else
+                    catch (Exception exception) when (exception is not OperationCanceledException)
                     {
-                        totalDefined += await DefineModuleSymbolsAsync(definition, token);
+                        // one module's failure (a malformed module, a projection bug) costs no other module its symbols or its code. What fails of a referenced
+                        // project is said, and is not of Unsynced, which lists the modules of the primary project.
+                        if (definition.Referenced is { } project)
+                        {
+                            logger.LogError(exception, "❌ {phase} of module {module} of the referenced project {project} failed; continuing.",
+                                definition.Phase, module.Name, project.Name);
+                        }
+                        else
+                        {
+                            logger.LogError(exception, "❌ {phase} of module {module} failed; continuing with the remaining workspace modules.",
+                                definition.Phase, module.Name);
+                            failed.TryAdd(module.Name, exception.Message);
+                        }
                     }
                 }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    // one module's failure (a malformed module, a projection bug) costs no other module its symbols or its code. What fails of a referenced
-                    // project is said, and is not of Unsynced, which lists the modules of the primary project.
-                    if (definition.Referenced is { } project)
-                    {
-                        logger.LogError(exception, "❌ {phase} of module {module} of the referenced project {project} failed; continuing.",
-                            definition.Phase, module.Name, project.Name);
-                    }
-                    else
-                    {
-                        logger.LogError(exception, "❌ {phase} of module {module} failed; continuing with the remaining workspace modules.",
-                            definition.Phase, module.Name);
-                        failed.TryAdd(module.Name, exception.Message);
-                    }
-                }
+
+                start = end;
             }
 
             LogIfEnabled(LogLevel.Information, $"✅ Workspace symbols defined in the environment host ({totalDefined} total)");
@@ -602,14 +629,35 @@ internal sealed class SymbolSyncService(
 
     // the module's symbols are defined, as the definition says them; a module that declares no type has nothing to declare in the first phase.
     private async Task<int> DefineModuleSymbolsAsync(SessionDefinition definition, CancellationToken token, bool sessionModule = false)
+        => await SendDefinitionAsync(definition, token, sessionModule) is { } answer ? Defined(definition, answer) : 0;
+
+    // a definition's request and the host's answer to it.
+    private readonly record struct DefineAnswer(DefineSymbolsParams Request, DefineSymbolsResult Result);
+
+    // the definition's request, sent and not waited for: none when the module has nothing to send in this phase (it declares no type in the first). What
+    // fails as the request is made is its answer's failure, which the one who takes the answer handles.
+    private Task<DefineAnswer?> SendDefinitionAsync(SessionDefinition definition, CancellationToken token, bool sessionModule = false)
     {
-        if (definition.ToRequest() is not { } request)
+        try
         {
-            return 0;
+            var request = definition.Phase is SessionDefinitionPhase.Code
+                ? definition.ToRequest(ParserJson.Of)
+                : definition.ToRequest() is { } symbols ? symbols with { SessionModule = sessionModule } : null;
+            return request is null ? Task.FromResult<DefineAnswer?>(null) : SendAsync(request);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return Task.FromException<DefineAnswer?>(exception);
         }
 
-        var result = await orchestration.RuntimeEnvironment.SendRequestAsync<DefineSymbolsParams, DefineSymbolsResult>(
-            request with { SessionModule = sessionModule }, token);
+        async Task<DefineAnswer?> SendAsync(DefineSymbolsParams request)
+            => new DefineAnswer(request, await orchestration.RuntimeEnvironment.SendRequestAsync<DefineSymbolsParams, DefineSymbolsResult>(request, token));
+    }
+
+    // what the host answered of a module's symbols: the count it defined or replaced.
+    private int Defined(SessionDefinition definition, DefineAnswer answer)
+    {
+        var (request, result) = answer;
 
         // the branches the host evaluated as not live, of a module whose directives it was sent: what a refactoring checks an edit of the module against.
         if (request.PrecompilerTriviaJson.Length > 0)
@@ -844,10 +892,17 @@ internal sealed class SymbolSyncService(
     // can be named as a module of the workspace is, by its own. A module of a referenced project is sent as its symbols are (SessionDefinition.Referenced).
     private async Task SendModuleCodeAsync(SessionDefinition definition, CancellationToken token, bool fromShell = false)
     {
-        var moduleName = definition.Module.Name;
-        var result = await orchestration.RuntimeEnvironment.SendRequestAsync<DefineSymbolsParams, DefineSymbolsResult>(
-            definition.ToRequest(ParserJson.Of)!, token);
+        if (await SendDefinitionAsync(definition, token) is { } answer)
+        {
+            Loaded(definition, answer, fromShell);
+        }
+    }
 
+    // what the host answered of a module's code: what is wrong with it, said once for as long as it fails the same way.
+    private void Loaded(SessionDefinition definition, DefineAnswer answer, bool fromShell = false)
+    {
+        var moduleName = definition.Module.Name;
+        var result = answer.Result;
         switch (_loadFailures.Record((fromShell ? "shell " : string.Empty) + definition.Module.Uri.AbsoluteUri, result.CodeErrors))
         {
             case ModuleLoadChange.Failed:

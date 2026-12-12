@@ -308,6 +308,73 @@ public sealed class SymbolSyncServiceTests
         CollectionAssert.AreEqual(new[] { ("Mod1", false), ("Mod2", false), ("Mod1", true), ("Mod2", true) }, requests);
     }
 
+    // the host handles a define one at a time, in the order it arrives: a phase's requests are all sent before the first is answered, the next phase once every
+    // answer is in, and a module whose define fails costs no other module.
+    [TestMethod]
+    public async Task APhasesRequests_AreAllSentBeforeAnyIsAnswered_AndTheCodeOnlyOnceEveryDefineIsAnswered()
+    {
+        var declares = new List<(string Module, TaskCompletionSource<DefineSymbolsResult> Answer)>();
+        var codes = new List<string>();
+        var declaresAnsweredWhenCodeSent = new List<int>();
+        var answered = 0;
+        var host = Substitute.For<IRDCoreClientApp>();
+        host.WaitForReadyAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        host.PlatformInfo.Returns(new PlatformInitializeResult { Provided = [nameof(DefineSymbols)] });
+        host.SendRequestAsync<DefineSymbolsParams, DefineSymbolsResult>(Arg.Any<DefineSymbolsParams>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var request = call.Arg<DefineSymbolsParams>();
+                if (request.CodeOnly)
+                {
+                    codes.Add(request.ModuleName);
+                    declaresAnsweredWhenCodeSent.Add(answered);
+                    return Task.FromResult(new DefineSymbolsResult());
+                }
+
+                var answer = new TaskCompletionSource<DefineSymbolsResult>();
+                declares.Add((request.ModuleName, answer));
+                return answer.Task;
+            });
+        var orchestration = Substitute.For<IPlatformOrchestrationService>();
+        orchestration.RuntimeEnvironment.Returns(host);
+        string[] names = ["Mod1", "Mod2", "Mod3"];
+        var documents = Substitute.For<IWorkspaceDocumentService>();
+        documents.GetAllDocuments().Returns([.. names.Select(name => new WorkspaceDocument($"src/{name}.bas", Root, "content"))]);
+        var parsing = Substitute.For<IParsingClientService>();
+        parsing.TryGetCached(Arg.Any<Uri>(), out Arg.Any<ModuleParseResult>())
+            .Returns(call =>
+            {
+                var name = Path.GetFileNameWithoutExtension(((Uri)call[0]).AbsolutePath);
+                call[1] = new ModuleParser().Parse(new Uri(Path.Combine(Root, "src", $"{name}.bas")), "Public Sub Foo()\r\nEnd Sub");
+                return true;
+            });
+        var sut = new SymbolSyncService(orchestration, parsing, documents, new IntrinsicSymbolResolver(), Options(), NullLogger<SymbolSyncService>.Instance,
+            NoOtherProjects(), Composer(documents, parsing));
+
+        // nothing the sync waits for before its first define is pending: it is at its first answer when it returns.
+        var sync = sut.SyncWorkspaceAsync(CancellationToken.None);
+
+        CollectionAssert.AreEqual(names, declares.Select(declare => declare.Module).ToArray());
+        foreach (var (module, answer) in declares)
+        {
+            answered++;
+            if (module == "Mod2")
+            {
+                answer.SetException(new InvalidOperationException("the host refused it"));
+            }
+            else
+            {
+                answer.SetResult(new DefineSymbolsResult { Defined = 1 });
+            }
+        }
+
+        await sync;
+        CollectionAssert.AreEqual(names, codes);
+        Assert.IsTrue(declaresAnsweredWhenCodeSent.All(count => count == names.Length));
+        Assert.AreEqual("the host refused it", sut.Unsynced.Single().Value);
+        Assert.AreEqual("Mod2", sut.Unsynced.Single().Key);
+    }
+
     // a module the host could not be given is told, with why: the host has it as it was, and a program that waits on it does not have its code.
     [TestMethod]
     public async Task AModuleTheHostCouldNotBeGiven_IsUnsynced_AndTheOthersAreNot()
