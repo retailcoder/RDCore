@@ -31,6 +31,16 @@ public sealed class LateBoundClassTests
                 IsCreatable = true,
                 Members =
                 [
+                    new MemberDescription
+                    {
+                        Name = "Value", Kind = MemberKind.PropertyGet, Type = "Variant", DispId = 0,
+                        Parameters = [new ParameterDescription { Name = "Index", Type = "Variant", IsOptional = true }],
+                    },
+                    new MemberDescription
+                    {
+                        Name = "Value", Kind = MemberKind.PropertyLet, DispId = 0,
+                        Parameters = [new ParameterDescription { Name = "Value", Type = "Variant", IsByVal = true }],
+                    },
                     new MemberDescription { Name = "Label", Kind = MemberKind.PropertyGet, Type = "String" },
                     new MemberDescription { Name = "Label", Kind = MemberKind.PropertyLet, Parameters = [new ParameterDescription { Name = "Value", Type = "String", IsByVal = true }] },
                     new MemberDescription
@@ -242,6 +252,41 @@ public sealed class LateBoundClassTests
     [DataRow(VBExecutionEngine.Compiled)]
     public async Task ARuleOnTheLibrary_RefusesAReadAndAnAssignmentThroughAVariableOfItsClass_AndNotThroughAnObject(VBExecutionEngine engine)
     {
+        var ran = await RanUnderABlockOfLabAsync(engine,
+            "Debug.Print t.Label",
+            "Debug.Print Err.Number: Err.Clear",
+            "t.Label = \"x\"",
+            "Debug.Print Err.Number: Err.Clear",
+            "Set o = t",
+            "Debug.Print o.Label",
+            "Debug.Print Err.Number");
+
+        CollectionAssert.AreEqual(new[] { "0", "70", "70", "empty", "0" }, ran.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
+    }
+
+    // the default member of the library's class, reached through an expression declared as that class: matched by the rules for the library when it is
+    // indexed and when the object is assigned a value; the object's own value, as Print reads it, is read through DISPID_VALUE late, and only the category
+    // decides it.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    [DataRow(VBExecutionEngine.Interpreter, "Debug.Print t(1)", "70")]
+    [DataRow(VBExecutionEngine.Compiled, "Debug.Print t(1)", "70")]
+    [DataRow(VBExecutionEngine.Interpreter, "t = 7", "70")]
+    [DataRow(VBExecutionEngine.Compiled, "t = 7", "70")]
+    [DataRow(VBExecutionEngine.Interpreter, "Debug.Print t", "42|0")]
+    [DataRow(VBExecutionEngine.Compiled, "Debug.Print t", "42|0")]
+    public async Task ARuleOnTheLibrary_RefusesTheDefaultMemberThroughAVariableOfItsClass_IndexedOrAssigned(
+        VBExecutionEngine engine, string statement, string expected)
+    {
+        var ran = await RanUnderABlockOfLabAsync(engine, statement, "Debug.Print Err.Number");
+
+        CollectionAssert.AreEqual(("0|" + expected).Split('|'), ran.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
+    }
+
+    // a program that holds the server's object, which GetObject gives by its path, in a variable t of its class, under a rule of the settings that blocks the
+    // library; it goes on after an error, and prints the error of the GetObject first.
+    private static async Task<ExecuteResult> RanUnderABlockOfLabAsync(VBExecutionEngine engine, params string[] lines)
+    {
         if (engine is VBExecutionEngine.Compiled)
         {
             CompiledExecutionTests.RequirePayloads();
@@ -251,29 +296,22 @@ public sealed class LateBoundClassTests
         options.Automation.Rules["Lab"] = new SdkExecutionChildRuleOptions { Mode = ExecutionPolicyMode.Block };
         var policy = options.ToPolicy(out var issues);
         Assert.IsEmpty(issues, string.Join("; ", issues));
-        string[] lines =
+        string[] program =
         [
             "On Error Resume Next",
             "Dim t As Lab.Shelf, o As Object",
             "Set t = GetObject(\"C:\\Data\\Shelf.lab\")",
             "Debug.Print Err.Number: Err.Clear",
-            "Debug.Print t.Label",
-            "Debug.Print Err.Number: Err.Clear",
-            "t.Label = \"x\"",
-            "Debug.Print Err.Number: Err.Clear",
-            "Set o = t",
-            "Debug.Print o.Label",
-            "Debug.Print Err.Number",
+            .. lines,
         ];
 
         ExecuteResult? ran = null;
-        await InspectAsync([], $"Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\n{string.Join("\r\n", lines)}\r\nEnd Sub\r\n", (_, run, _) =>
+        await InspectAsync([], $"Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\n{string.Join("\r\n", program)}\r\nEnd Sub\r\n", (_, run, _) =>
         {
             ran = run;
             return Task.CompletedTask;
         }, libraries: new WorkspaceLibraries(["Lab"], new InMemoryLibrarySource(Lab), new FakeServer(tells: true), true), engine: engine,
             environment: profile => profile with { Policy = policy });
-
-        CollectionAssert.AreEqual(new[] { "0", "70", "70", "empty", "0" }, ran!.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
+        return ran!;
     }
 }
