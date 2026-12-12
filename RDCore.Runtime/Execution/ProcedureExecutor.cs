@@ -1278,8 +1278,8 @@ public sealed class ProcedureExecutor(IStatementRuntimeSemanticsProvider stateme
     }
 
     // the counter given the start: an element of an array has its subscripts evaluated once for the For, which assigns it and reads what it holds.
-    private RuntimeSemanticsEvaluationResult AssignStart(IRuntimeSession session, RuntimeEvaluationContext context, ForLoopState state, ForStatementNode forStatement,
-        VBTypedValue start)
+    private RuntimeSemanticsEvaluationResult AssignStart(
+        IRuntimeSession session, RuntimeEvaluationContext context, ForLoopState state, ForStatementNode forStatement, VBTypedValue start)
         => state.ControlExpression is SimpleNameExpressionNode
             ? forLoop.AssignCounter(session, state, forStatement, forStatement.StartExpression, start, context)
             : forLoop.AtPlace(session, context, state.ControlExpression, uses: 2,

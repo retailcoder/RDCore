@@ -76,7 +76,9 @@ public sealed class ForLoopEvaluator(
     /// What an outcome that is not <see cref="RuntimeExecutionOutcome.Next"/> is, as the result of an evaluation.
     /// </summary>
     public static RuntimeSemanticsEvaluationResult AsFailure(RuntimeExecutionOutcome outcome)
-        => outcome.Kind is RuntimeExecutionOutcomeKind.Error ? RuntimeSemanticsEvaluationResult.Error(outcome.ErrorInfo!) : RuntimeSemanticsEvaluationResult.InternalError();
+        => outcome.Kind is RuntimeExecutionOutcomeKind.Error
+            ? RuntimeSemanticsEvaluationResult.Error(outcome.ErrorInfo!)
+            : RuntimeSemanticsEvaluationResult.InternalError();
 
     /// <summary>
     /// Evaluates a single operand expression (<c>start-value</c>, <c>end-value</c>, <c>step-increment</c>).
@@ -267,7 +269,9 @@ public sealed class ForLoopEvaluator(
         if (state.ControlExpression is not SimpleNameExpressionNode)
         {
             var outcome = assignments.Assign(session, context, forStatement!, state.ControlExpression, locationNode, value);
-            return outcome.Kind is RuntimeExecutionOutcomeKind.Next ? expressionEvaluator.Evaluate(session, state.ControlExpression, context) : AsFailure(outcome);
+            return outcome.Kind is RuntimeExecutionOutcomeKind.Next
+                ? expressionEvaluator.Evaluate(session, state.ControlExpression, context)
+                : AsFailure(outcome);
         }
 
         // a counter of a type no plan converts to - a Variant - is not looked for on every iteration only to be declined.
