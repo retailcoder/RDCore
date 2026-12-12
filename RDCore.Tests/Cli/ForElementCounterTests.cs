@@ -134,20 +134,55 @@ public sealed class ForElementCounterTests
             "    Debug.Print e & \" \" & steps & \" \" & UBound(d) & \" \" & d(1)",
             "End Sub"), "| 0 5 5 0 |");
 
-    private static async Task AssertRunsAsync(string program, string expected)
+    // the counter is a place any Let assignment writes (§5.6.16.6): a field of the record a With block names, an element or a variable named through
+    // its module. The For semantics are measured above; these are ordinary assignments of a variable.
+    [TestMethod]
+    public async Task AFieldOfTheWithBlocksRecord_AsTheCounter_CountsThatField()
+        => await AssertRunsAsync(Program(
+            "Private Type TCount",
+            "    N As Long",
+            "End Type",
+            "Private t As TCount",
+            "Public Sub Main()",
+            "    With t",
+            "        For .N = 1 To 3",
+            "        Next",
+            "    End With",
+            "    Debug.Print t.N",
+            "End Sub"), "| 4 |");
+
+    [TestMethod]
+    public async Task AnElementOfAnArrayNamedThroughItsModule_AsTheCounter_CountsThatElement()
+        => await AssertRunsAsync(Program(
+            "Public Sub Main()",
+            "    For Module1.a(0) = 1 To 3",
+            "    Next",
+            "    Debug.Print Module1.a(0) & \" \" & Module1.a(1)",
+            "End Sub"), "| 4 0 |", ("Module1", ModuleWorkspace.StandardModule("Module1", "Public a(0 To 1) As Long")));
+
+    [TestMethod]
+    public async Task AVariableNamedThroughItsModule_AsTheCounter_CountsThatVariable()
+        => await AssertRunsAsync(Program(
+            "Public Sub Main()",
+            "    For Module1.v = 1 To 3",
+            "    Next",
+            "    Debug.Print Module1.v",
+            "End Sub"), "| 4 |", ("Module1", ModuleWorkspace.StandardModule("Module1", "Public v As Long")));
+
+    private static async Task AssertRunsAsync(string program, string expected, params (string Name, string Source)[] modules)
     {
-        var interpreted = await RunAsync(program, VBExecutionEngine.Interpreter);
+        var interpreted = await RunAsync(program, VBExecutionEngine.Interpreter, modules);
         CompiledExecutionTests.RequirePayloads();
-        var compiled = await RunAsync(program, VBExecutionEngine.Compiled);
+        var compiled = await RunAsync(program, VBExecutionEngine.Compiled, modules);
         StringAssert.Contains(interpreted, expected, $"interpreter: {interpreted}; compiled: {compiled}");
         StringAssert.Contains(compiled, expected, $"interpreter: {interpreted}; compiled: {compiled}");
     }
 
-    private static async Task<string> RunAsync(string program, VBExecutionEngine engine)
+    private static async Task<string> RunAsync(string program, VBExecutionEngine engine, (string Name, string Source)[] modules)
     {
         var observed = string.Empty;
         using var running = CompiledExecution.Running(engine);
-        await ModuleWorkspace.InspectAsync([], program, (_, run, _) =>
+        await ModuleWorkspace.InspectWithModulesAsync(modules, program, (_, run, _) =>
         {
             observed = Observed(run);
             return Task.CompletedTask;

@@ -1246,34 +1246,22 @@ public sealed class ProcedureExecutor(IStatementRuntimeSemanticsProvider stateme
     }
 
     // MS-VBAL §5.6.16.6: the counter of a For is a variable by its name, or an element of an array or a field of a record, which the assignment statement
-    // assigns as it assigns any. The symbol is the variable it is reached from, the type the one the counter is declared as.
+    // assigns as it assigns any. The type is the one the counter is declared as; the symbol is the variable a name counts through, and none for any other
+    // place (the loop state reads it only for a name).
     private bool TryCounterOf(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode control, out Symbol counter, out VBType type)
     {
         (counter, type) = (null!, VBVariantType.TypeInfo);
-        ExpressionNode? root = control;
-        while (root is IndexExpressionNode or MemberAccessExpressionNode)
+        if (control is not SimpleNameExpressionNode name)
         {
-            root = root is IndexExpressionNode index ? index.Callee : ((MemberAccessExpressionNode)root).Owner;
+            return forLoop.DeclaredTypeOf(session, control, context) is { } declared && (type = declared) is not null;
         }
 
-        if (root is not SimpleNameExpressionNode name || session.Symbols.Resolver.ResolveValue(name, ScopeKind.Local, context.Scope).Symbol is not { } symbol)
-        {
-            return false;
-        }
-
-        counter = symbol;
-        if (ReferenceEquals(root, control))
-        {
-            type = symbol is ITypedSymbol typed ? typed.ResolvedType : VBVariantType.TypeInfo;
-            return true;
-        }
-
-        if (forLoop.DeclaredTypeOf(session, control, context) is not { } declared)
+        if (session.Symbols.Resolver.ResolveValue(name, ScopeKind.Local, context.Scope).Symbol is not { } symbol)
         {
             return false;
         }
 
-        type = declared;
+        (counter, type) = (symbol, symbol is ITypedSymbol typed ? typed.ResolvedType : VBVariantType.TypeInfo);
         return true;
     }
 
