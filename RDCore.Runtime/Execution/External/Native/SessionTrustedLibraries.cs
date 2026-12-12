@@ -1,17 +1,52 @@
+using RDCore.Runtime.LanguageCore.Flow;
+using RDCore.Runtime.LanguageCore.Instructions;
+using RDCore.Runtime.LanguageCore.Static;
+using RDCore.Runtime.LanguageCore.Static.Abstract;
+using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using System.Runtime.CompilerServices;
 
 namespace RDCore.Runtime.Execution.External.Native;
 
-// what a session has said about its trusted libraries: a library whose grant it cannot use is said once a session, however many runs and calls reach it,
-// since the reason holds for the whole session.
+// what a session's trusted libraries may do. Native code in the process that runs the program shares no addresses with the session's memory, so the
+// session's trusted libraries run there only when it never gave the program an address of its own: decided once, at its first trusted call, from what
+// its code binds to (SessionAddressSites) and from whether a run of it already gave one out. What a session cannot use is said once for each library.
 internal sealed class SessionTrustedLibraries
 {
     private static readonly ConditionalWeakTable<IRuntimeSession, SessionTrustedLibraries> Sessions = [];
 
     private readonly HashSet<string> _noticed = new(StringComparer.Ordinal);
+    private string? _givenBy;
+    private string? _reason;
+    private bool _decided;
 
     public static SessionTrustedLibraries Of(IRuntimeSession session) => Sessions.GetValue(session, _ => new SessionTrustedLibraries());
+
+    // VarPtr, StrPtr or ObjPtr returned an address, or an LSet copied the address of an object's interface: by names which.
+    public static void AddressGiven(IRuntimeSession session, string by)
+    {
+        var libraries = Of(session);
+        lock (libraries._noticed)
+        {
+            libraries._givenBy ??= by;
+        }
+    }
+
+    // what keeps the session's trusted libraries in the external host: what its code uses that gives an address, or none. Decided once and kept, so that
+    // no library of the session is loaded in two processes.
+    public string? ReasonForTheExternalHost(IRuntimeSession session, IReadOnlyDictionary<SemanticId, InstructionList> bodies)
+    {
+        lock (_noticed)
+        {
+            if (!_decided)
+            {
+                _reason = _givenBy ?? FirstSiteIn(session, bodies);
+                _decided = true;
+            }
+
+            return _reason;
+        }
+    }
 
     // whether the library, canonical, has not been said yet; it has been once this answers true.
     public bool IsFirstNotice(string library)
@@ -20,5 +55,20 @@ internal sealed class SessionTrustedLibraries
         {
             return _noticed.Add(library);
         }
+    }
+
+    private static string? FirstSiteIn(IRuntimeSession session, IReadOnlyDictionary<SemanticId, InstructionList> bodies)
+    {
+        var environment = new StaticEnvironment(session.Environment.Is64Bit) { Libraries = session.Libraries };
+        foreach (var (procedure, body) in bodies)
+        {
+            if (session.Symbols.Scopes.TryGetScope(procedure.Uri, out var scope)
+                && SessionAddressSites.FirstIn(body, new StaticEvaluationContext(session.Symbols.Resolver, scope, Environment: environment)) is { } site)
+            {
+                return site;
+            }
+        }
+
+        return null;
     }
 }

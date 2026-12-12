@@ -1,0 +1,135 @@
+using RDCore.Runtime.LanguageCore.Binding;
+using RDCore.Runtime.LanguageCore.Instructions;
+using RDCore.Runtime.LanguageCore.Static;
+using RDCore.Runtime.LanguageCore.Static.Abstract;
+using RDCore.Runtime.LanguageCore.StdLib;
+using RDCore.Runtime.LanguageCore.StdLib.Abstract;
+using RDCore.SDK.Model;
+using RDCore.SDK.Model.AST.Abstract;
+using RDCore.SDK.Model.AST.Expressions;
+using RDCore.SDK.Model.AST.Statements;
+using RDCore.Runtime.LanguageCore.Symbols;
+using RDCore.SDK.Model.Symbols;
+using RDCore.SDK.Model.Symbols.Abstract;
+using RDCore.SDK.Model.Symbols.VBProject;
+using RDCore.SDK.Model.Types;
+using RDCore.SDK.Model.Types.Abstract;
+using RDCore.SDK.Model.Types.Complex;
+using RDCore.SDK.Runtime.Abstract.Execution;
+using RDCore.SDK.Runtime.StdLib;
+using RDCore.SDK.Semantics;
+using System.Collections.Frozen;
+
+namespace RDCore.Runtime.LanguageCore.Flow;
+
+/// <summary>
+/// The places of a procedure that give the program an address of the session's own memory, which native code in the process that runs the program cannot
+/// read: a call of the VBA library's <c>VarPtr</c>, <c>StrPtr</c> or <c>ObjPtr</c>, bound by symbol, and an <c>LSet</c> of a record whose source holds an
+/// object anywhere, which copies the address of the object's interface.
+/// </summary>
+public static class SessionAddressSites
+{
+    // the functions, by the key their symbols are stamped with: a procedure of the project of the same name is not one.
+    private static readonly FrozenSet<string> Functions = new[]
+    {
+        StdLibSymbolReader.ExternalTargetOf(typeof(IStdHiddenModule), nameof(IStdHiddenModule.VarPtr)),
+        StdLibSymbolReader.ExternalTargetOf(typeof(IStdHiddenModule), nameof(IStdHiddenModule.StrPtr)),
+        StdLibSymbolReader.ExternalTargetOf(typeof(IStdHiddenModule), nameof(IStdHiddenModule.ObjPtr)),
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> Names
+        = new[] { nameof(IStdHiddenModule.VarPtr), nameof(IStdHiddenModule.StrPtr), nameof(IStdHiddenModule.ObjPtr) }
+            .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What the first such place of the procedure is: the function's name, or <c>LSet</c>; <see langword="null"/> where it has none.
+    /// </summary>
+    /// <param name="instructions">The procedure's lowered body.</param>
+    /// <param name="context">The procedure's scope, as the static pass evaluates in it.</param>
+    public static string? FirstIn(InstructionList instructions, StaticEvaluationContext context)
+    {
+        foreach (var instruction in instructions.Items)
+        {
+            if (instruction.Node is not { } statement)
+            {
+                continue;
+            }
+
+            var at = WithTargetOf(instructions, instruction) is { } withTarget
+                ? context with
+                {
+                    EnclosingWithTargetType = ExpressionStaticSemanticsEvaluator.Evaluate(context with { Facts = null, Bindings = null }, withTarget).Result,
+                }
+                : context;
+            if (statement is AssignmentStatementNode { Kind: AssignmentKind.LSet } assignment && CopiesAnAddress(at, assignment))
+            {
+                return "LSet";
+            }
+
+            foreach (var node in FlowSymbols.ExpressionsOf(statement))
+            {
+                if (FunctionOf(at, node) is { } function)
+                {
+                    return function;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a record of <paramref name="type"/> holds an object anywhere: a field, a field of a record field, or an element of a fixed-size array field.
+    /// </summary>
+    /// <param name="resolver">What the session's types are resolved by, as it has them now.</param>
+    /// <param name="type">The record type.</param>
+    public static bool HoldsAnObject(ISymbolResolver resolver, VBUserDefinedType type) => HoldsAnObject(resolver, type, []);
+
+    private static bool HoldsAnObject(ISymbolResolver resolver, VBType? type, HashSet<VBUserDefinedType> seen) => type switch
+    {
+        VBObjectType or VBClassType => true,
+        VBFixedSizeArrayType array => HoldsAnObject(resolver, array.ItemType, seen),
+        VBUserDefinedType record => CurrentTypes.Of(resolver, record) is var current && seen.Add(current)
+            && current.Fields().Any(field => HoldsAnObject(resolver, field.ResolvedType, seen)),
+        _ => false,
+    };
+
+    // an LSet into a record from a record that holds an object; a Variant on either side may hold a record when it runs, and is taken as one.
+    private static bool CopiesAnAddress(StaticEvaluationContext context, AssignmentStatementNode assignment)
+    {
+        var evaluated = context with { Facts = null, Bindings = null };
+        var target = ExpressionStaticSemanticsEvaluator.Evaluate(evaluated, assignment.Target).Result;
+        var source = ExpressionStaticSemanticsEvaluator.Evaluate(evaluated, assignment.Value).Result;
+        return target is VBUserDefinedType or VBVariantType or VBUnknownType or null
+            && source switch
+            {
+                VBUserDefinedType record => HoldsAnObject(context.Resolver, record),
+                VBVariantType or VBUnknownType or null => true,
+                _ => false,
+            };
+    }
+
+    // the function a name or a qualified call names, where it is one of the three; the name is looked at first, and bound only where it matches.
+    private static string? FunctionOf(StaticEvaluationContext context, SyntaxNode node)
+    {
+        var symbol = node switch
+        {
+            SimpleNameExpressionNode name when Names.Contains(name.IdentifierName.Trim('[', ']'))
+                => context.Resolver.ResolveValue(name, ScopeKind.Local, context.Scope.Uri).Symbol,
+            IndexExpressionNode { Callee: MemberAccessExpressionNode access } call when Names.Contains(access.Member.IdentifierName.Trim('[', ']'))
+                => ExpressionBinder.Bind(context, call).NodeOf(call) is BoundCall { Procedure: var procedure } ? procedure : null,
+            MemberAccessExpressionNode access when Names.Contains(access.Member.IdentifierName.Trim('[', ']'))
+                => ExpressionBinder.Bind(context, access).NodeOf(access) is BoundQualifiedName { Member: var member } ? member : null,
+            _ => null,
+        };
+
+        return symbol is not null && StandardLibrary.IsLibraryMember(symbol)
+            && symbol.GetProperty(SymbolProperties.ExternalTarget) is { } target && Functions.Contains(target)
+            ? symbol.Name
+            : null;
+    }
+
+    // the expression of the innermost With block around the instruction, which a member written with no object before the dot is a member of.
+    private static ExpressionNode? WithTargetOf(InstructionList instructions, Instruction instruction)
+        => instruction.EnclosingWith is { } opener ? (instructions.Items[opener].Node as WithStatementNode)?.WithExpression : null;
+}

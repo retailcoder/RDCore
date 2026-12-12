@@ -20,20 +20,27 @@ public sealed class DeclareInProcessTests
 
     private static string EntryPoint => OperatingSystem.IsWindows() ? "_getpid" : "getpid";
 
-    private static string Program => "Attribute VB_Name = \"Program\"\r\n" + string.Join("\r\n",
-        $"Private Declare PtrSafe Function ProcessId Lib \"{CLibrary}\" Alias \"{EntryPoint}\" () As Long",
-        "Public Sub Main()",
-        "Debug.Print ProcessId",
-        "Debug.Print ProcessId",
-        "End Sub") + "\r\n";
+    // the program, the types its module declares, and what else it declares after Main: procedures it never calls, which the session's code holds all the
+    // same.
+    private static string Program(string[] types, string[] more) => "Attribute VB_Name = \"Program\"\r\n" + string.Join("\r\n",
+        [
+            $"Private Declare PtrSafe Function ProcessId Lib \"{CLibrary}\" Alias \"{EntryPoint}\" () As Long",
+            .. types,
+            "Public Sub Main()",
+            "Debug.Print ProcessId",
+            "Debug.Print ProcessId",
+            "End Sub",
+            .. more,
+        ]) + "\r\n";
 
     // the program run with the machine's external host, and an in-process service where the host allows one.
-    private static Task<string[]> Run(SdkLibraryImportsRuleOptions imports, bool hostAllows = true, bool otherBitness = false)
+    private static Task<string[]> Run(
+        SdkLibraryImportsRuleOptions imports, bool hostAllows = true, bool otherBitness = false, string[]? more = null, string[]? types = null)
     {
         var world = MachineExternal.World;
         var libraries = new WorkspaceLibraries([], new InMemoryLibrarySource(),
             Outside: hostAllows ? world with { InProcessLibraries = new NativeCallService(UnsupportedNativePlatform.Instance) } : world);
-        return RunAsync(Program, libraries, profile => profile with
+        return RunAsync(Program(types ?? [], more ?? []), libraries, profile => profile with
         {
             Is64Bit = Environment.Is64BitProcess != otherBitness,
             Policy = new SdkExecutionPolicyOptions { LibraryImports = imports }.ToPolicy(),
@@ -93,5 +100,61 @@ public sealed class DeclareInProcessTests
         var said = output.Where(line => !int.TryParse(line, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)).ToArray();
         Assert.HasCount(1, said, string.Join("; ", output));
         StringAssert.Contains(said[0], CLibrary);
+    }
+
+    // the session's code gives the program an address of the session's own, which native code in this process could not read, wherever it is written: its
+    // trusted libraries keep the external host for the whole session, which is told once, naming what it uses.
+    [TestMethod]
+    [DataRow("VarPtr", "Dim x As Long", "Debug.Print VarPtr(x)")]
+    [DataRow("VarPtr", "Dim x As Long", "Debug.Print VBA.VarPtr(x)")]
+    [DataRow("StrPtr", "Dim s As String", "Debug.Print StrPtr(s)")]
+    [DataRow("ObjPtr", "Dim c As New Collection", "Debug.Print ObjPtr(c)")]
+    public async Task ATrustedLibrary_OfASessionWhoseCodeTakesAnAddress_IsCalledInTheExternalHost_AndSaidOnce(string function, string declared, string use)
+    {
+        var output = await Run(new() { TrustedLibraries = [CLibrary] }, more: ["Private Sub NeverCalled()", declared, use, "End Sub"]);
+
+        Assert.HasCount(2, ProcessIds(output));
+        Assert.IsFalse(ProcessIds(output).Contains(Environment.ProcessId));
+        var said = output.Where(line => !int.TryParse(line, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)).ToArray();
+        Assert.HasCount(1, said, string.Join("; ", output));
+        StringAssert.Contains(said[0], CLibrary);
+        StringAssert.Contains(said[0], function);
+    }
+
+    // a procedure of the project's own of the same name is not the library's: it takes no address.
+    [TestMethod]
+    public async Task ATrustedLibrary_OfASessionWithAProcedureOfItsOwnNamedVarPtr_IsCalledInTheProcessThatRunsTheProgram()
+    {
+        var output = await Run(new() { TrustedLibraries = [CLibrary] },
+            more:
+            [
+                "Private Function VarPtr(ByVal x As Long) As Long", "VarPtr = x", "End Function",
+                "Private Sub NeverCalled()", "Debug.Print VarPtr(1)", "End Sub",
+            ]);
+
+        CollectionAssert.AreEqual(new[] { Environment.ProcessId, Environment.ProcessId }, ProcessIds(output));
+        Assert.HasCount(2, output, string.Join("; ", output));
+    }
+
+    // LSet copies a record's bytes, and an object field's bytes are the address of the object's interface, the session's own; a record of numbers has none.
+    [TestMethod]
+    [DataRow("Thing As Collection", false)]
+    [DataRow("Things(1) As Collection", false)]
+    [DataRow("Inner As Holder", false)]
+    [DataRow("Count As Long", true)]
+    public async Task ATrustedLibrary_OfASessionThatLSetsARecord_RunsInProcess_OnlyWhereTheSourceHoldsNoObject(string field, bool inProcess)
+    {
+        var output = await Run(new() { TrustedLibraries = [CLibrary] },
+            types:
+            [
+                "Private Type Holder", "    Thing As Collection", "End Type",
+                "Private Type RecordFrom", $"    {field}", "End Type",
+                "Private Type RecordInto", "    A As Long", "    B As Long", "End Type",
+            ],
+            more: ["Private Sub NeverCalled()", "Dim s As RecordFrom, t As RecordInto", "LSet t = s", "End Sub"]);
+
+        Assert.AreEqual(inProcess, ProcessIds(output).All(id => id == Environment.ProcessId), string.Join("; ", output));
+        Assert.HasCount(2, ProcessIds(output));
+        Assert.HasCount(inProcess ? 2 : 3, output, string.Join("; ", output));
     }
 }

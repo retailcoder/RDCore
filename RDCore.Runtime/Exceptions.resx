@@ -413,6 +413,10 @@
     <value>{0} is trusted, but runs in the external host: the program's profile is {1}-bit, and RDCore's process is {2}-bit.</value>
     <comment>{0}: the library, by its file name; {1}: 32 or 64, the profile's; {2}: 32 or 64, the process's.</comment>
   </data>
+  <data name="VBDeclare_TrustedGivesAddresses_Notice" xml:space="preserve">
+    <value>{0} is trusted, but runs in the external host: the program uses {1}, whose addresses are the session's own, which native code in RDCore's process cannot read.</value>
+    <comment>{0}: the library, by its file name; {1}: VarPtr, StrPtr, ObjPtr or LSet, as written in VBA.</comment>
+  </data>
   <data name="VBDeclare_ObjectNotPassed_Verbose" xml:space="preserve">
     <value>An object cannot be passed to or from a function of a native library yet.</value>
   </data>

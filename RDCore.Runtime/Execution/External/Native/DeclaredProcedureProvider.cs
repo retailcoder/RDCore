@@ -2,10 +2,12 @@
 using RDCore.External.Automation;
 using RDCore.External.Native;
 using RDCore.External.Protocol;
+using RDCore.Runtime.LanguageCore.Instructions;
 using RDCore.Runtime.Execution.External.Automation;
 using RDCore.SDK;
 using RDCore.SDK.Model;
 using RDCore.SDK.Model.Errors;
+using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.VBProject;
 using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Types.Abstract;
@@ -60,7 +62,9 @@ namespace RDCore.Runtime.Execution.External.Native;
 /// <param name="session">The session whose programs make the calls.</param>
 /// <param name="world">What makes the calls: its <see cref="ExternalWorld.Libraries"/>, or for a library the policy trusts, its
 /// <see cref="ExternalWorld.InProcessLibraries"/> where the host allows them.</param>
-public sealed class DeclaredProcedureProvider(IRuntimeSession session, ExternalWorld world) : IExternalCallProvider
+/// <param name="bodies">Every procedure's lowered body: what decides whether the session's trusted libraries may run in process.</param>
+public sealed class DeclaredProcedureProvider(IRuntimeSession session, ExternalWorld world, IReadOnlyDictionary<SemanticId, InstructionList> bodies)
+    : IExternalCallProvider
 {
     /// <inheritdoc/>
     public bool CanDispatch(ExternalCallRequest request) => request.IsLibraryImport;
@@ -146,8 +150,9 @@ public sealed class DeclaredProcedureProvider(IRuntimeSession session, ExternalW
     }
 
     // the process a call is made in: the one that runs the program for a library the execution policy trusts, a function of it the policy has not withdrawn,
-    // where the host allows it and the program's profile has this process's bitness, since a program written for the other declares its handles another
-    // width; the external host for any other call. A trusted library the bitness keeps out is said once a session, where the program's output goes.
+    // where the host allows it, the program's profile has this process's bitness (a program written for the other declares its handles another width), and
+    // the session gives the program no address of its own, which native code here could not read; the external host for any other call. A trusted library
+    // kept out is said once a session, where the program's output goes.
     private INativeLibraryHost LibrariesOf(ExternalCallRequest request)
     {
         if (world.InProcessLibraries is not { } inProcess || ExecutionTarget.Of(request.Member) is not { } target
@@ -156,15 +161,21 @@ public sealed class DeclaredProcedureProvider(IRuntimeSession session, ExternalW
             return world.Libraries;
         }
 
-        if (session.Environment.Is64Bit == Environment.Is64BitProcess)
+        var trusted = SessionTrustedLibraries.Of(session);
+        var notice = session.Environment.Is64Bit != Environment.Is64BitProcess
+            ? string.Format(CultureInfo.CurrentCulture, Exceptions.VBDeclare_TrustedInExternalHost_Notice,
+                target.Library, session.Environment.Is64Bit ? 64 : 32, Environment.Is64BitProcess ? 64 : 32)
+            : trusted.ReasonForTheExternalHost(session, bodies) is { } reason
+                ? string.Format(CultureInfo.CurrentCulture, Exceptions.VBDeclare_TrustedGivesAddresses_Notice, target.Library, reason)
+                : null;
+        if (notice is null)
         {
             return inProcess;
         }
 
-        if (SessionTrustedLibraries.Of(session).IsFirstNotice(target.Library))
+        if (trusted.IsFirstNotice(target.Library))
         {
-            session.Output.Write(string.Format(CultureInfo.CurrentCulture, Exceptions.VBDeclare_TrustedInExternalHost_Notice,
-                target.Library, session.Environment.Is64Bit ? 64 : 32, Environment.Is64BitProcess ? 64 : 32));
+            session.Output.Write(notice);
             session.Output.WriteLine();
         }
 
