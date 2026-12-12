@@ -1,8 +1,21 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using RDCore.CLI;
+using RDCore.CLI.App.Bench;
+using RDCore.CLI.App.Commands;
 using RDCore.External.Native;
+using RDCore.Runtime.Semantics;
+using RDCore.Runtime.Support.Build;
 using RDCore.Runtime.Support.Host;
+using RDCore.SDK.Runtime;
+using RDCore.SDK.Runtime.Libraries;
 using RDCore.SDK.Server.Configuration;
+using RDCore.Tests.Cli.Repl;
 using RDCore.Tests.Runtime.Libraries;
 using System.Globalization;
+using System.IO.Abstractions;
+using System.IO.Abstractions.TestingHelpers;
 using static RDCore.Tests.Cli.ModuleWorkspace;
 
 namespace RDCore.Tests.Cli;
@@ -156,5 +169,29 @@ public sealed class DeclareInProcessTests
         Assert.AreEqual(inProcess, ProcessIds(output).All(id => id == Environment.ProcessId), string.Join("; ", output));
         Assert.HasCount(2, ProcessIds(output));
         Assert.HasCount(inProcess ? 2 : 3, output, string.Join("; ", output));
+    }
+
+    // rdc run runs one program in a process of its own, and calls a library the program's policy trusts there.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    public async Task ATrustedLibrary_OfAProgramRdcRuns_IsCalledInRdcsProcess()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "rdcore-inproc-run", "Program.bas");
+        var fileSystem = new MockFileSystem();
+        fileSystem.Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        fileSystem.File.WriteAllText(file, Program([], []));
+        var environment = RuntimeEnvironmentProfile.Default with
+        {
+            Is64Bit = Environment.Is64BitProcess,
+            Policy = new SdkExecutionPolicyOptions { LibraryImports = new() { TrustedLibraries = [CLibrary] } }.ToPolicy(),
+        };
+        var (output, error) = (new StringWriter(), new StringWriter());
+        var runner = new BenchRunner(environment, fileSystem, Substitute.For<IErrorDetailsRecorder>(), NullLoggerFactory.Instance,
+            new DirectoryLibrarySource(new FileSystem(), string.Empty));
+        var command = new RunCommand(fileSystem, TestProjectFileLoader.Of(fileSystem), runner, Substitute.For<IErrorDetailsRecorder>(), output, error,
+            new ScriptedKeys(interactive: false), Options.Create(new AppOptions()));
+
+        Assert.AreEqual(ProgramRunner.Completed, await command.ExecuteAsync([file], CancellationToken.None), error.ToString());
+        CollectionAssert.AreEqual(new[] { Environment.ProcessId, Environment.ProcessId }, ProcessIds(output.ToString().Split('\n')), output.ToString());
     }
 }
