@@ -45,10 +45,10 @@ public sealed class ExpressionFactFixedSizeTests
 
     [TestMethod]
     [DataRow("Main.f", true, true, DisplayName = "a local declared with bounds")]
-    [DataRow("Main.a", true, false, DisplayName = "a local declared with an empty list of them")]
-    [DataRow("Main.n", false, false, DisplayName = "a local that is no array")]
+    [DataRow("Main.a", true, false, DisplayName = "a local declared with an empty list of bounds")]
+    [DataRow("Main.n", false, false, DisplayName = "a local that is not an array")]
     [DataRow("Globals.Fixed", true, true, DisplayName = "a variable of another module declared with bounds")]
-    [DataRow("Globals.Resizable", true, false, DisplayName = "a variable of another module declared with an empty list of them")]
+    [DataRow("Globals.Resizable", true, false, DisplayName = "a variable of another module declared with an empty list of bounds")]
     public async Task ADeclarationAndTheNamesThatReferToIt_StateWhetherItIsAFixedSizeArray(string path, bool isArray, bool isFixedSize)
     {
         var payload = await PayloadAsync();
@@ -57,7 +57,7 @@ public sealed class ExpressionFactFixedSizeTests
         CollectionAssert.AreEqual(new[] { (isArray, isFixedSize) }, ExpressionsBoundTo(payload, path), "the names that refer to it");
     }
 
-    // the fields of a type of another module, reached by a member access (f(0).Dyn) and by a With block's (.Dyn).
+    // the fields of a type of another module, reached by a member access (f(0).Dyn) and in a With block (.Dyn).
     [TestMethod]
     [DataRow("Row]Type.Dyn", false, DisplayName = "a field declared with an empty list of bounds")]
     [DataRow("Row]Type.Fix", true, DisplayName = "a field declared with bounds")]
