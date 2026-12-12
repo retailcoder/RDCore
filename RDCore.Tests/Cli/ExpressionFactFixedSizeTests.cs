@@ -1,4 +1,5 @@
 using RDCore.SDK.Model.Symbols;
+using RDCore.SDK.Platform.Protocol;
 
 namespace RDCore.Tests.Cli;
 
@@ -28,14 +29,18 @@ public sealed class ExpressionFactFixedSizeTests
             "End Sub",
             ""]), modules: [("Globals", ModuleWorkspace.StandardModule("Globals", Globals))]);
 
+    private static IEnumerable<ExpressionFactDto> FactsOf(SemanticsPayload payload)
+        => payload.Modules.SelectMany(module => module.Procedures.SelectMany(procedure => procedure.Expressions).Concat(module.Expressions ?? []));
+
     // the facts of every name bound to the symbol whose path ends as given, as (is an array, is fixed-size).
     private static (bool IsArray, bool IsFixedSize)[] ExpressionsBoundTo(SemanticsPayload payload, string path)
-        => [.. payload.Modules.SelectMany(module => module.Expressions ?? [])
+        => [.. FactsOf(payload)
             .Where(fact => fact.Binding is { } binding && SymbolUri.PathOf(binding).EndsWith(path, StringComparison.OrdinalIgnoreCase))
             .Select(fact => (fact.IsArray, fact.IsFixedSize)).Distinct()];
 
     private static (bool IsArray, bool IsFixedSize) DeclaredAs(SemanticsPayload payload, string path)
-        => payload.Modules.SelectMany(module => module.Declarations).Where(declaration => SymbolUri.PathOf(declaration.Symbol).EndsWith(path, StringComparison.OrdinalIgnoreCase))
+        => payload.Modules.SelectMany(module => module.Declarations)
+            .Where(declaration => SymbolUri.PathOf(declaration.Symbol).EndsWith(path, StringComparison.OrdinalIgnoreCase))
             .Select(declaration => (declaration.IsArray, declaration.IsFixedSize)).Single();
 
     [TestMethod]
@@ -60,7 +65,7 @@ public sealed class ExpressionFactFixedSizeTests
     {
         var payload = await PayloadAsync();
 
-        var facts = payload.Modules.SelectMany(module => module.Expressions ?? [])
+        var facts = FactsOf(payload)
             .Where(fact => fact.Binding is { } binding && SymbolUri.PathOf(binding).EndsWith(path, StringComparison.Ordinal)).ToArray();
 
         Assert.HasCount(2, facts, "one in the With block, one by the member access");
