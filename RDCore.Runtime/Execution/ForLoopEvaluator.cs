@@ -266,9 +266,14 @@ public sealed class ForLoopEvaluator(
     {
         // an element of an array, a field of a record: assigned as the assignment statement assigns it, and read back as it was stored - coerced to the
         // type of the element (MS-VBAL §5.6.16.6).
-        if (state.ControlExpression is not SimpleNameExpressionNode)
+        if (state.CounterTarget is not { } counterTarget)
         {
-            var outcome = assignments.Assign(session, context, forStatement!, state.ControlExpression, locationNode, value);
+            if (forStatement is null)
+            {
+                return RuntimeSemanticsEvaluationResult.InternalError();
+            }
+
+            var outcome = assignments.Assign(session, context, forStatement, state.ControlExpression, locationNode, value);
             return outcome.Kind is RuntimeExecutionOutcomeKind.Next
                 ? expressionEvaluator.Evaluate(session, state.ControlExpression, context)
                 : AsFailure(outcome);
@@ -286,7 +291,7 @@ public sealed class ForLoopEvaluator(
             ? state.CounterAssignment
             : new VBBinaryOperatorExpressionNode(OperatorSymbolNames.BinaryAssignmentValueOp, locationNode.Identity, locationNode.SourceLocation, locationNode,
                 locationNode);
-        return operators.EvaluateBinaryOperator(session, assignment, state.CounterTarget, value);
+        return operators.EvaluateBinaryOperator(session, assignment, counterTarget, value);
     }
 
     /// <summary>
