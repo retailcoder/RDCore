@@ -1426,37 +1426,42 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     private static VBClassModuleSymbol? DeclaredInterfaceOf(
         IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? ownerExpression, VBClassModuleSymbol actual)
     {
-        // a with-relative member (`.Area`) is a member of the target of the With block, which is declared as whatever its expression is.
-        ownerExpression ??= context.EnclosingWithTargetExpression;
-
         var lifecycle = ClassLifecycleInterface.Interface.Uri.AbsoluteUri;
-        if (ownerExpression is null || !actual.ImplementedInterfaces.Any(implemented => implemented.Uri.AbsoluteUri != lifecycle))
-        {
-            return null;
-        }
-
-        var scope = new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
-        var declared = ExpressionStaticSemanticsEvaluator.Evaluate(new StaticEvaluationContext(session.Symbols.Resolver, scope), ownerExpression);
-        return declared.Result is VBClassType { Symbol: var declaredClass }
-            ? actual.ImplementedInterfaces.FirstOrDefault(implemented => implemented.Uri.AbsoluteUri == declaredClass.Uri.AbsoluteUri)
-            : null;
+        return actual.ImplementedInterfaces.Any(implemented => implemented.Uri.AbsoluteUri != lifecycle)
+            && DeclaredClassOf(session, context, ownerExpression) is { } declaredClass
+                ? actual.ImplementedInterfaces.FirstOrDefault(implemented => implemented.Uri.AbsoluteUri == declaredClass.Uri.AbsoluteUri)
+                : null;
     }
 
     // the library class an expression is declared as, where the late-bound object it holds is reached through that class's own members, as MS-VBA binds
     // them early (IsLateBoundAsLibraryClass): an assignment and a default member, as a read is.
     private static VBClassModuleSymbol? DeclaredLibraryClassOf(
         IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? ownerExpression, VBClassModuleSymbol actual)
+        => Execution.External.Automation.LateBinding.IsLateBound(actual) && DeclaredClassOf(session, context, ownerExpression) is { } declared
+            && IsLateBoundAsLibraryClass(actual, declared) ? declared : null;
+
+    // the class an expression an object is reached through is declared as; a with-relative member (`.Area`) is a member of the target of the With block,
+    // which is declared as whatever its expression is.
+    private static VBClassModuleSymbol? DeclaredClassOf(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? ownerExpression)
     {
         ownerExpression ??= context.EnclosingWithTargetExpression;
-        if (ownerExpression is null || !Execution.External.Automation.LateBinding.IsLateBound(actual))
+        if (ownerExpression is null)
         {
             return null;
         }
 
         var scope = new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
         return ExpressionStaticSemanticsEvaluator.Evaluate(new StaticEvaluationContext(session.Symbols.Resolver, scope), ownerExpression).Result
-            is VBClassType { Symbol: var declared } && IsLateBoundAsLibraryClass(actual, declared) ? declared : null;
+            is VBClassType { Symbol: var declared } ? declared : null;
     }
+
+    // the default member an assignment to an object writes through, as `t = 7` does: the default member of the library's class the expression is declared
+    // as, where the late-bound object it holds is reached through that class (DeclaredLibraryClassOf), and the object's own class's otherwise.
+    internal static VBTypeMemberSymbol? AssignedDefaultMemberOf(
+        IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode reachedThrough, VBClassModuleSymbol actual,
+        RDCore.External.Automation.AutomationInvocation invocation)
+        => (DeclaredLibraryClassOf(session, context, reachedThrough, actual) is { } declared ? VBClassType.FromClassModule(declared).DefaultMember : null)
+            ?? Execution.ObjectDefaultMember.Of(actual, invocation);
 
     /// <summary>
     /// What a member of an object that is assigned to is: a field, which is the storage of the object it is a field of, or a

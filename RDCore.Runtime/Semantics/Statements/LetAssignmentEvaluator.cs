@@ -628,7 +628,7 @@ public sealed class LetAssignmentEvaluator(
 
     // `c(1) = value`, `Set c(1) = value`: the arguments are given to the default member of the object what is indexed is the value of (MS-VBAL §5.6.13), and
     // the assignment is the default member's, as `c.Item(1) = value` is. An object that is Nothing is error 91, one of a class with no default member 438. A
-    // late-bound object's default member is whatever answers to DISPID_VALUE.
+    // late-bound object's default member is whatever answers to DISPID_VALUE, unless an expression declared as a library's class reaches it: that class's.
     private RuntimeExecutionOutcome AssignThroughDefaultMember(
         IRuntimeSession session, RuntimeEvaluationContext context, StatementNode statement, ExpressionNode indexed,
         System.Collections.Immutable.ImmutableArray<ExpressionNode> arguments, VBObjectValue owner, ExpressionNode source, VBTypedValue value, bool isSet)
@@ -640,7 +640,7 @@ public sealed class LetAssignmentEvaluator(
         }
 
         var name = session.Symbols.TryGetInstance(owner.Value, out var instance)
-            ? Execution.ObjectDefaultMember.Of(instance.ClassModule, Assigned(isSet))?.Name
+            ? RuntimeExpressionEvaluator.AssignedDefaultMemberOf(session, context, indexed, instance.ClassModule, Assigned(isSet))?.Name
             : null;
         if (name is null)
         {
@@ -1521,7 +1521,8 @@ public sealed class LetAssignmentEvaluator(
         }
 
         if (!session.Symbols.TryGetInstance(owner.Value, out var instance)
-            || Execution.ObjectDefaultMember.Of(instance.ClassModule, Assigned(isSet)) is not { } defaultMember)
+            || RuntimeExpressionEvaluator.AssignedDefaultMemberOf(
+                session, context, reachedThrough, instance.ClassModule, Assigned(isSet)) is not { } defaultMember)
         {
             return RuntimeExecutionOutcome.Error(VBRuntimeErrorInfo.For(
                 VBRuntimeErrorId.ObjectDoesntSupportThisPropertyOrMethod, reachedThrough.SourceLocation, Exceptions.VBMemberAssignment_NotAssignable_Verbose));
