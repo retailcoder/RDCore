@@ -1,4 +1,5 @@
-﻿using RDCore.External.Automation;
+﻿using RDCore.External;
+using RDCore.External.Automation;
 using RDCore.External.Native;
 using RDCore.External.Protocol;
 using RDCore.Runtime.Execution.External.Automation;
@@ -57,8 +58,9 @@ namespace RDCore.Runtime.Execution.External.Native;
 /// </para>
 /// </remarks>
 /// <param name="session">The session whose programs make the calls.</param>
-/// <param name="libraries">What makes the calls.</param>
-public sealed class DeclaredProcedureProvider(IRuntimeSession session, INativeLibraryHost libraries) : IExternalCallProvider
+/// <param name="world">What makes the calls: its <see cref="ExternalWorld.Libraries"/>, or for a library the policy trusts, its
+/// <see cref="ExternalWorld.InProcessLibraries"/> where the host allows them.</param>
+public sealed class DeclaredProcedureProvider(IRuntimeSession session, ExternalWorld world) : IExternalCallProvider
 {
     /// <inheritdoc/>
     public bool CanDispatch(ExternalCallRequest request) => request.IsLibraryImport;
@@ -99,7 +101,7 @@ public sealed class DeclaredProcedureProvider(IRuntimeSession session, INativeLi
         NativeCallResult result;
         try
         {
-            result = libraries.Call(new NativeCallParams
+            result = LibrariesOf(request).Call(new NativeCallParams
             {
                 Library = request.Library!,
                 EntryPoint = entryPoint,
@@ -141,6 +143,32 @@ public sealed class DeclaredProcedureProvider(IRuntimeSession session, INativeLi
 
         RuntimeSemanticsEvaluationResult Failed(VBRuntimeErrorId error, string verbose, params object[] parts)
             => RuntimeSemanticsEvaluationResult.Error(VBRuntimeErrorInfo.For(error, request.CallSite, string.Format(CultureInfo.CurrentCulture, verbose, parts)));
+    }
+
+    // the process a call is made in: the one that runs the program for a library the execution policy trusts, a function of it the policy has not withdrawn,
+    // where the host allows it and the program's profile has this process's bitness, since a program written for the other declares its handles another
+    // width; the external host for any other call. A trusted library the bitness keeps out is said once a session, where the program's output goes.
+    private INativeLibraryHost LibrariesOf(ExternalCallRequest request)
+    {
+        if (world.InProcessLibraries is not { } inProcess || ExecutionTarget.Of(request.Member) is not { } target
+            || !session.Environment.ExecutionPolicy.Trusts(target))
+        {
+            return world.Libraries;
+        }
+
+        if (session.Environment.Is64Bit == Environment.Is64BitProcess)
+        {
+            return inProcess;
+        }
+
+        if (SessionTrustedLibraries.Of(session).IsFirstNotice(target.Library))
+        {
+            session.Output.Write(string.Format(CultureInfo.CurrentCulture, Exceptions.VBDeclare_TrustedInExternalHost_Notice,
+                target.Library, session.Environment.Is64Bit ? 64 : 32, Environment.Is64BitProcess ? 64 : 32));
+            session.Output.WriteLine();
+        }
+
+        return world.Libraries;
     }
 
     // places in one variable's data are places in one block, as MS-VBA passes each where it is: two elements of one array, two fields of one record, a

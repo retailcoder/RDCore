@@ -192,6 +192,17 @@ internal static class ModuleWorkspace
         => RunCoreAsync(classes, program, errorsOnly: false, libraries: libraries);
 
     /// <summary>
+    /// Runs <c>Program.Main</c> like <see cref="RunAsync(IReadOnlyList{ValueTuple{string, string}}, string, WorkspaceLibraries)"/>, in an environment
+    /// <paramref name="environment"/> says more of.
+    /// </summary>
+    /// <param name="program">The source of the <c>Program</c> standard module.</param>
+    /// <param name="libraries">The libraries the project references, and what reaches outside the platform.</param>
+    /// <param name="environment">What else the environment says, given the profile the other arguments make.</param>
+    public static Task<string[]> RunAsync(
+        string program, WorkspaceLibraries libraries, Func<RuntimeEnvironmentProfile, RuntimeEnvironmentProfile> environment)
+        => RunCoreAsync([], program, errorsOnly: false, libraries: libraries, environment: environment);
+
+    /// <summary>
     /// Runs <c>Program.Main</c> like <see cref="RunAsync(IReadOnlyList{ValueTuple{string, string}}, string, WorkspaceLibraries)"/>, in a workspace that has forms,
     /// whose parse has what their designer declares, as the language server's does; in RD-VBA unless <paramref name="language"/> says otherwise.
     /// </summary>

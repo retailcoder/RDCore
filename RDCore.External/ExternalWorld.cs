@@ -20,6 +20,16 @@ namespace RDCore.External;
 public sealed record class ExternalWorld(IAutomationServer Automation, INativeLibraryHost Libraries)
 {
     /// <summary>
+    /// What calls the functions of the native libraries the execution policy trusts in the process that runs the program, rather than in
+    /// <see cref="Libraries"/>'s: <see langword="null"/>, so every library keeps <see cref="Libraries"/>, unless the host allows it when it brings the
+    /// runtime up. A host sets it in code, and never from configuration.
+    /// </summary>
+    /// <remarks>
+    /// A crash in a library called here ends the run, as it does in MS-VBA: what <see cref="Libraries"/> contains in a process of its own is not contained.
+    /// </remarks>
+    public INativeLibraryHost? InProcessLibraries { get; init; }
+
+    /// <summary>
     /// What hosts the program's forms - its UserForms - in windows of their own. <see cref="UnavailableFormHost"/> unless the host says otherwise: a form's
     /// members are then known, and showing it is a run-time error that says the platform hosts no forms.
     /// </summary>
