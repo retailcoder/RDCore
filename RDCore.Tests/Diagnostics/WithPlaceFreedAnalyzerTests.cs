@@ -35,11 +35,40 @@ public sealed class WithPlaceFreedAnalyzerTests
             .. body,
             "End Sub",
             ""]);
-        var payload = await ModuleWorkspace.SemanticsAsync([], program);
+        return await AnalyzeAsync(program, []);
+    }
+
+    private static async Task<(AnalyzerFinding[] Findings, string[] Lines)> AnalyzeAsync(string program, IReadOnlyList<(string Name, string Source)> modules)
+    {
+        var payload = await ModuleWorkspace.SemanticsAsync([], program, modules: modules);
         var model = payload.Modules.Single(module => module.Module.Fragment.TrimStart('#') == "Program");
         var uri = new Uri(Path.Combine(ModuleWorkspace.Root, "Program.bas"));
         return ([.. new WithPlaceFreedAnalyzer().Analyze(new ModuleAnalysisContext(uri, new ModuleParser().Parse(uri, program), model))
             .OrderBy(finding => finding.Range.Start)], program.Split("\r\n"));
+    }
+
+    // the type and the arrays are declared in another module: the module's own syntax has no declaration of them.
+    [TestMethod]
+    [DataRow("    With Fx(0)\r\n        With .Dyn(1)\r\n            Erase Fx\r\n        End With\r\n    End With", "Erase Fx", true,
+        DisplayName = "Erase of a fixed array of another module")]
+    [DataRow("    With Rz(0).Dyn(1)\r\n        Rz(0) = r\r\n    End With", "Rz(0) = r", true,
+        DisplayName = "an element of a dynamic array of another module let a record")]
+    [DataRow("    With Fx(0).Dyn(1)\r\n        Erase Fx\r\n    End With", "Erase Fx", false,
+        DisplayName = "one block on a fixed array of another module: MS-VBA raises 10")]
+    public async Task ATypeAndArraysOfAnotherModule_AreFollowedAsThoseOfTheModule(string body, string statement, bool isReported)
+    {
+        var program = $"Attribute VB_Name = \"Program\"\r\nOption Explicit\r\nPublic Sub Main()\r\n    Dim r As Row\r\n{body}\r\nEnd Sub\r\n";
+        var shapes = ModuleWorkspace.StandardModule("Shapes",
+            "Public Type Pair\r\n    X As Long\r\nEnd Type\r\nPublic Type Row\r\n    N As Long\r\n    Dyn() As Pair\r\nEnd Type\r\n"
+            + "Public Fx(1) As Row\r\nPublic Rz() As Row");
+
+        var (findings, lines) = await AnalyzeAsync(program, [("Shapes", shapes)]);
+
+        Assert.AreEqual(isReported, findings.Length == 1, string.Join(", ", findings.Select(finding => finding.Message)));
+        if (isReported)
+        {
+            Assert.AreEqual(lines[findings[0].Range.Start.Line].IndexOf(statement, StringComparison.Ordinal), findings[0].Range.Start.Character);
+        }
     }
 
     // the Excel rows: with-lock-extras (Nested, items 3 and 4's block) and with-nested-dynamic-lock (NestedDyn, RecordVar, FixedOuter).
@@ -48,7 +77,8 @@ public sealed class WithPlaceFreedAnalyzerTests
         DisplayName = "Erase of a fixed array, in a block on a field of its element nested in a block on the element")]
     [DataRow(new[] { "    With a(0).Dyn(1)", "        a(0) = r", "    End With" }, "a(0) = r",
         DisplayName = "an element of a dynamic array let a record, in a block on its Dyn(1)")]
-    [DataRow(new[] { "    With d.Dyn(0)", "        d = r", "    End With" }, "d = r", DisplayName = "a record variable let a record, in a block on its Dyn(0)")]
+    [DataRow(new[] { "    With d.Dyn(0)", "        d = r", "    End With" }, "d = r",
+        DisplayName = "a record variable let a record, in a block on its Dyn(0)")]
     [DataRow(new[] { "    With f(0).Dyn(1)", "        f(0) = r", "    End With" }, "f(0) = r",
         DisplayName = "an element of a fixed array let a record, in a block on its Dyn(1)")]
     [DataRow(new[] { "    With f(0)", "        With .Dyn(1)", "            If d.N = 0 Then Erase f", "        End With", "    End With" }, "Erase f",
@@ -74,7 +104,8 @@ public sealed class WithPlaceFreedAnalyzerTests
     [DataRow(new[] { "    With f(0)", "        With .Dyn(1)", "        End With", "        Erase f", "    End With" },
         DisplayName = "after the inner block's End With")]
     [DataRow(new[] { "    With f(0)", "        With .Dyn(1)", "        End With", "    End With", "    Erase f" }, DisplayName = "after both blocks")]
-    [DataRow(new[] { "    With f(0)", "        With .Dyn(1)", "            Erase g", "        End With", "    End With" }, DisplayName = "another fixed array")]
+    [DataRow(new[] { "    With f(0)", "        With .Dyn(1)", "            Erase g", "        End With", "    End With" },
+        DisplayName = "another fixed array")]
     [DataRow(new[] { "    With f(0)", "        With .Fix(1)", "            Erase f", "        End With", "    End With" },
         DisplayName = "a block on a fixed array field: nothing is freed under it")]
     [DataRow(new[] { "    Erase f", "    a(0) = r", "    d = r", "    f(0) = r" }, DisplayName = "no block")]

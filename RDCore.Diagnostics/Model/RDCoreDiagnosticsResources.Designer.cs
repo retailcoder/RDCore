@@ -124,7 +124,9 @@ namespace RDCore.Diagnostics.Model {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to This statement frees or replaces the array that the place of the enclosing With block is in. MS-VBA raises no error here and keeps reading the memory it has freed, so what the block reads after it is not defined. RD-VBA keeps the old element in the block. Move the statement after End With..
+        ///   Looks up a localized string similar to This statement frees or replaces the array that the place of the enclosing With block is in.
+        ///   MS-VBA raises no error here and keeps reading the memory it has freed, so what the block reads after it is not defined.
+        ///   RD-VBA keeps the old element in the block. Move the statement after End With..
         /// </summary>
         public static string WithPlaceFreedInsideTheBlock_Message {
             get {
