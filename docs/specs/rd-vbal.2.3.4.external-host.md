@@ -20,7 +20,7 @@ A value crosses as one of the kinds of `ExternalValueKind`: each intrinsic type,
 and an object of the session by its identity. A value of any other kind is refused.
 
 A record that a `Declare`d function is given the address of, and the data of an array one of whose elements it is given, cross as the values of
-their fields, except where they hold numbers of a fixed width side by side: an array of `Byte`, `Integer`, `Long`, `LongLong`, `Single`, `Double`,
+their fields or elements, except where they hold numbers of a fixed width side by side: an array of `Byte`, `Integer`, `Long`, `LongLong`, `Single`, `Double`,
 `Currency`, `Date`, `Boolean` or an `Enum` type crosses as its bytes, as MS-VBA holds them in memory.
 
 ## The channel
