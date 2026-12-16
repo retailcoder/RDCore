@@ -95,4 +95,19 @@ public sealed class CompiledVariantCallInsideAnExpressionTests
         Assert.IsTrue(compiled.TryGetValue("Summed", out var result), "Summed was not called");
         Assert.IsNotNull(result.Body, string.Join("; ", result.Reasons.Select(reason => $"{reason.Kind} {reason.Detail}")));
     }
+
+    // what the Variant holds is an array, given to a Long parameter: the interpreter is given it, and it is a type mismatch (MS-VBAL §5.5.1.2.7).
+    [TestMethod]
+    public async Task AVariantThatHoldsAnArray_GivenToALongParameter_IsATypeMismatch()
+        => await AssertAlikeAsync(Program(
+            "Private Function Listed() As Variant",
+            "    Listed = Array(1, 2)",
+            "End Function",
+            "Private Sub Take(ByVal N As Long)",
+            "End Sub",
+            "Public Sub Main()",
+            "    On Error Resume Next",
+            "    Take Listed()",
+            "    Debug.Print Err.Number",
+            "End Sub"), expected: "13");
 }
