@@ -869,6 +869,27 @@ public sealed class InstructionListLoweringTests
         Assert.IsNull(items[^1].EnclosingWith); // "after" is back outside the With block
     }
 
+    [TestMethod]
+    public void With_TheExpressionsOfTheBlocksAnInstructionIsIn_AreTheOutermostFirst_AndTheSameArrayEachTime()
+    {
+        var result = Lower("With a", "With .b", "x = 1", "With .c", "y = 2", "End With", "End With", "With .d", "z = 3", "End With", "End With", "after");
+        var items = result.InstructionList.Items;
+
+        AssertNoErrors(result);
+        var openers = items.Where(item => item.Kind == InstructionKind.With).ToArray();
+        var texts = openers.Select(opener => ((WithStatementNode)opener.Node!).WithExpression).ToArray();
+
+        // the opener of a block is in the blocks around it, and its own block's expressions end with its own.
+        var chains = openers.Select(opener => result.InstructionList.WithExpressionsOf(opener.Offset)).ToArray();
+        CollectionAssert.AreEqual(new[] { 1, 2, 3, 2 }, chains.Select(chain => chain.Length).ToArray());
+        CollectionAssert.AreEqual(new[] { texts[0], texts[1], texts[2] }, chains[2].ToArray());
+        CollectionAssert.AreEqual(new[] { texts[0], texts[3] }, chains[3].ToArray());
+        Assert.IsTrue(chains[2].Equals(result.InstructionList.WithExpressionsOf(openers[2].Offset)), "the list is made once for the block");
+
+        // an offset that opens no block has none.
+        Assert.IsTrue(result.InstructionList.WithExpressionsOf(items[^1].Offset).IsEmpty);
+    }
+
     // ---- #If live-branch skipping (integration: RDCore.Runtime.Semantics.Precompiler.PrecompilerLiveBranchEvaluator) ----
 
     private sealed class Provider(Symbol[] symbols) : ISymbolProvider

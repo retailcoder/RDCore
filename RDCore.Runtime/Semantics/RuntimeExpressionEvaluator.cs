@@ -507,24 +507,14 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     private static bool IsAnObject(VBTypedValue? value) => value is VBObjectValue or VBVariantValue { TypedValue: VBObjectValue };
 
     // the declared type of an expression, as the static semantics read it - without evaluating it, which a caller that only needs to classify an
-    // expression must not do a second time (a call in it would be made twice). In a With block of a record, nested or not, the With block variable is of
-    // the record's type (RecordBlockTypeOf): the block's own expression is, and a member with no object before the dot is a member of that type.
+    // expression must not do a second time (a call in it would be made twice). It is typed where it is written (ScopeOf), in its With blocks (StaticContextOf): a
+    // member with no object before the dot, and Me, are typed as any other expression.
     internal static VBType? DeclaredTypeOfOwner(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? ownerExpression)
-    {
-        if (ownerExpression is null)
-        {
-            return null;
-        }
+        => ownerExpression is null ? null : DeclaredTypeIn(StaticContextOf(session, ScopeOf(session, context), context), ownerExpression, context);
 
-        var blockType = RecordBlockTypeOf(context);
-        if (blockType is not null && ReferenceEquals(ownerExpression, context.EnclosingWithTargetExpression))
-        {
-            return blockType;
-        }
-
-        var scope = new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
-        return ExpressionStaticSemanticsEvaluator.Evaluate(new StaticEvaluationContext(session.Symbols.Resolver, scope, blockType), ownerExpression).Result;
-    }
+    // the scope the session has for the procedure an expression is written in, an empty one where it has none: its names are found by the resolver all the same.
+    private static LexicalScope ScopeOf(IRuntimeSession session, RuntimeEvaluationContext context)
+        => session.Symbols.Scopes.TryGetScope(context.Scope, out var known) ? known : new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
 
     // the type of the enclosing With block when its target is a record: the record's type, which is the declared type of the block's expression. The
     // static pass types a nested block's expression (.P) from the blocks around it; the record the block holds gives the same type without that walk.
@@ -1449,20 +1439,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // the class an expression an object is reached through is declared as; a with-relative member (`.Area`) is a member of the target of the With block,
     // which is declared as whatever its expression is.
     private static VBClassModuleSymbol? DeclaredClassOf(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? ownerExpression)
-    {
-        ownerExpression ??= context.EnclosingWithTargetExpression;
-        if (ownerExpression is null)
-        {
-            return null;
-        }
-
-        // typed in the scope the session has for the procedure, with the With target of the block it is written in, as every other expression is.
-        var scope = session.Symbols.Scopes.TryGetScope(context.Scope, out var known)
-            ? known
-            : new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
-        return ExpressionStaticSemanticsEvaluator.Evaluate(StaticContextOf(session, scope, context) with { Facts = null, Bindings = null }, ownerExpression).Result
-            is VBClassType { Symbol: var declared } ? declared : null;
-    }
+        => DeclaredTypeOfOwner(session, context, ownerExpression ?? context.EnclosingWithTargetExpression) is VBClassType { Symbol: var declared } ? declared : null;
 
     // the default member an assignment to an object writes through, as `t = 7` does: the default member of the library's class the expression is declared
     // as, where the late-bound object it holds is reached through that class (DeclaredLibraryClassOf), and the object's own class's otherwise.

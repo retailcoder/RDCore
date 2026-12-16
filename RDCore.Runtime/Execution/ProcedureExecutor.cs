@@ -851,6 +851,7 @@ public sealed class ProcedureExecutor(IStatementRuntimeSemanticsProvider stateme
     // An instruction of a block whose With statement did not set a target - jumped into, its target in error and resumed past, or past its End With and
     // jumped back into - has Nothing for one: a member with no object before the dot is error 91 (MS-VBA, observed in Excel).
     // Compiled code evaluates a statement of a With block in the context this gives it too (CompiledActivation.ContextAt).
+    // The expressions of the blocks around it are the list the instruction list made once for the block (InstructionList.WithExpressionsOf): nothing is made here.
     internal static RuntimeEvaluationContext ResolveContext(
         RuntimeEvaluationContext outer, CallStackFrame activation, InstructionList list, Instruction instruction)
         => instruction.EnclosingWith is { } openerOffset
@@ -859,8 +860,9 @@ public sealed class ProcedureExecutor(IStatementRuntimeSemanticsProvider stateme
                 EnclosingWithTarget = activation.TryGetBlockState(openerOffset, out var target) ? target : VBObjectValue.Nothing,
                 EnclosingWithTargetExpression = (list.Items[openerOffset].Node as WithStatementNode)?.WithExpression,
                 EnclosingWithBlock = activation.BlockOf(openerOffset),
+                EnclosingWithExpressions = list.WithExpressionsOf(openerOffset),
             }
-            : outer with { EnclosingWithTarget = null, EnclosingWithTargetExpression = null, EnclosingWithBlock = null };
+            : outer with { EnclosingWithTarget = null, EnclosingWithTargetExpression = null, EnclosingWithBlock = null, EnclosingWithExpressions = default };
 
     // Returns null when the branch was taken and the loop should keep running (activation.Pc is
     // already set correctly); returns a non-null outcome only when execution must stop.

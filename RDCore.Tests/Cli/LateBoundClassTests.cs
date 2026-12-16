@@ -280,7 +280,7 @@ public sealed class LateBoundClassTests
     [DataRow(VBExecutionEngine.Compiled)]
     public async Task ARuleOnTheLibrary_RefusesAReadAndAnAssignmentThroughAVariableOfItsClass_AndNotThroughAnObject(VBExecutionEngine engine)
     {
-        var (ran, _) = await RanUnderABlockOfLabAsync(engine, "Shelf", [],
+        var (ran, _) = await RanUnderABlockOfLabAsync(engine, "Shelf", [], "",
             "Debug.Print t.Label",
             "Debug.Print Err.Number: Err.Clear",
             "t.Label = \"x\"",
@@ -306,7 +306,7 @@ public sealed class LateBoundClassTests
     public async Task ARuleOnTheLibrary_RefusesTheDefaultMemberThroughAVariableOfItsClass_IndexedOrAssigned(
         VBExecutionEngine engine, string declaredAs, string statement)
     {
-        var (ran, server) = await RanUnderABlockOfLabAsync(engine, declaredAs, [], statement, "Debug.Print Err.Number");
+        var (ran, server) = await RanUnderABlockOfLabAsync(engine, declaredAs, [], "", statement, "Debug.Print Err.Number");
 
         CollectionAssert.AreEqual(new[] { "0", "70" }, ran.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
         CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
@@ -318,7 +318,7 @@ public sealed class LateBoundClassTests
     [Ignore("not implemented: a rule on the library refuses the value of an object of its class read through its default member")]
     public async Task ARuleOnTheLibrary_RefusesTheValueOfAnObjectOfItsClass()
     {
-        var (ran, _) = await RanUnderABlockOfLabAsync(VBExecutionEngine.Interpreter, "Shelf", [], "Debug.Print t", "Debug.Print Err.Number");
+        var (ran, _) = await RanUnderABlockOfLabAsync(VBExecutionEngine.Interpreter, "Shelf", [], "", "Debug.Print t", "Debug.Print Err.Number");
 
         CollectionAssert.AreEqual(new[] { "0", "70" }, ran.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
     }
@@ -326,7 +326,8 @@ public sealed class LateBoundClassTests
     // a member of a With block's target and of Me is declared as the type of the expression it is a member of, as any other is: the rule applies.
     private static readonly string Holder = ClassModule("Holder",
         "Public F As Lab.Rack",
-        "Public Sub Init()", "    Set F = GetObject(\"C:\\Data\\Shelf.lab\")", "End Sub",
+        "Public H As Holder",
+        "Public Sub Init()", "    Set F = GetObject(\"C:\\Data\\Shelf.lab\")", "    Set H = Me", "End Sub",
         "Public Sub Go(ByVal n As Long)",
         "    On Error Resume Next",
         "    Dim x As Variant",
@@ -335,6 +336,7 @@ public sealed class LateBoundClassTests
         "    Case 2: Me.F(1) = 7",
         "    Case 3: Me.F.Item = 7",
         "    Case 4: x = Me.F(1)",
+        "    Case 5: With Me: With .F: .Item = 7: End With: End With",
         "    End Select",
         "    Debug.Print Err.Number",
         "End Sub");
@@ -356,13 +358,69 @@ public sealed class LateBoundClassTests
     [DataRow(VBExecutionEngine.Compiled, "c.Go 3")]
     [DataRow(VBExecutionEngine.Interpreter, "c.Go 4")]
     [DataRow(VBExecutionEngine.Compiled, "c.Go 4")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.Go 5")]
+    [DataRow(VBExecutionEngine.Compiled, "c.Go 5")]
     public async Task ARuleOnTheLibrary_RefusesAMemberReachedThroughWithOrMe_AsThroughAVariable(VBExecutionEngine engine, string statement)
     {
         var (ran, server) = await RanUnderABlockOfLabAsync(
-            engine, "Rack", [("Holder", Holder)], "Dim c As New Holder, x As Variant", "c.Init", statement, "Debug.Print Err.Number");
+            engine, "Rack", [("Holder", Holder)], "", "Dim c As New Holder, x As Variant", "c.Init", statement, "Debug.Print Err.Number");
 
         // the first line is the error of the GetObject; the second the error of the statement, which Go prints where it is written in Me's class.
         Assert.AreEqual("70", ran.Output.Select(line => line.Trim()).Skip(1).First(), ran.ErrorMessage);
+        CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
+    }
+
+    // the member of a With block's target is declared as the type of the block's expression (.F), which is a member of the block around it, at any depth.
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: With .F: .Item = 7: End With: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: With .F: .Item = 7: End With: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: With .F: x = .Item(1): End With: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: With .F: x = .Item(1): End With: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: With .H: .F = 7: End With: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: With .H: .F = 7: End With: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: With .H: .F(1) = 7: End With: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: With .H: .F(1) = 7: End With: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: With .H: With .F: .Item = 7: End With: End With: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: With .H: With .F: .Item = 7: End With: End With: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: With .H: With .H: x = .F(1): End With: End With: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: With .H: With .H: x = .F(1): End With: End With: End With")]
+    public async Task ARuleOnTheLibrary_RefusesAMemberReachedThroughNestedWithBlocks_AsThroughAVariable(VBExecutionEngine engine, string statement)
+    {
+        var (ran, server) = await RanUnderABlockOfLabAsync(
+            engine, "Rack", [("Holder", Holder)], "", "Dim c As New Holder, x As Variant", "c.Init", statement, "Debug.Print Err.Number");
+
+        Assert.AreEqual("70", ran.Output.Select(line => line.Trim()).Skip(1).First(), ran.ErrorMessage);
+        CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
+    }
+
+    // which blocks a statement is in is the statement's, wherever control came from: a GoSub into the nested block, and the Return out of it.
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter)]
+    [DataRow(VBExecutionEngine.Compiled)]
+    public async Task ARuleOnTheLibrary_RefusesAMemberOfANestedWithBlock_ReachedByAGoSub(VBExecutionEngine engine)
+    {
+        var (ran, server) = await RanUnderABlockOfLabAsync(
+            engine, "Rack", [("Holder", Holder)], "", "Dim c As New Holder", "c.Init",
+            "With c", "With .H", "GoSub Inner", "Debug.Print \"back\"", "GoTo Done",
+            "Inner:", ".F.Item = 7", "Debug.Print Err.Number", "Return",
+            "Done:", "End With", "End With");
+
+        CollectionAssert.AreEqual(new[] { "70", "back" }, ran.Output.Select(line => line.Trim()).Skip(1).ToArray(), ran.ErrorMessage);
+        CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
+    }
+
+    // the block of a record is typed as the record's own type, and a block of an object the record holds is a member of it.
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter)]
+    [DataRow(VBExecutionEngine.Compiled)]
+    public async Task ARuleOnTheLibrary_RefusesAMemberReachedThroughAWithBlockOfAnObjectOfARecord(VBExecutionEngine engine)
+    {
+        var (ran, server) = await RanUnderABlockOfLabAsync(
+            engine, "Rack", [],
+            "Private Type Rec\r\nS As Lab.Rack\r\nEnd Type\r\n",
+            "Dim r As Rec", "Set r.S = t", "With r: With .S: .Item = 7: End With: End With", "Debug.Print Err.Number");
+
+        Assert.AreEqual("70", ran.Output.Select(line => line.Trim()).Last(), ran.ErrorMessage);
         CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
     }
 
@@ -388,7 +446,7 @@ public sealed class LateBoundClassTests
     // a program that holds the server's object, which GetObject gives by its path, in a variable t of the class declaredAs, under a rule of the settings that
     // blocks the library; it goes on after an error, and prints the error of the GetObject first.
     private static async Task<(ExecuteResult Ran, FakeServer Server)> RanUnderABlockOfLabAsync(
-        VBExecutionEngine engine, string declaredAs, IReadOnlyList<(string Name, string Source)> classes, params string[] lines)
+        VBExecutionEngine engine, string declaredAs, IReadOnlyList<(string Name, string Source)> classes, string declarations, params string[] lines)
     {
         if (engine is VBExecutionEngine.Compiled)
         {
@@ -410,7 +468,7 @@ public sealed class LateBoundClassTests
 
         ExecuteResult? ran = null;
         var server = new FakeServer(tells: true, alsoInstanceOf: ["Rack"]);
-        await InspectAsync(classes, $"Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\n{string.Join("\r\n", program)}\r\nEnd Sub\r\n", (_, run, _) =>
+        await InspectAsync(classes, $"Attribute VB_Name = \"Program\"\r\n{declarations}Public Sub Main()\r\n{string.Join("\r\n", program)}\r\nEnd Sub\r\n", (_, run, _) =>
         {
             ran = run;
             return Task.CompletedTask;
