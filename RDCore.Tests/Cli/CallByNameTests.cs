@@ -372,9 +372,9 @@ public sealed class CallByNameTests
         ("Taker", ClassModule("Taker",
             "Option Explicit",
             "Private Sub Took(ByVal d As Dot)", "    If d Is Nothing Then Debug.Print \"none\" Else Debug.Print d.X", "End Sub",
-            "Public Sub ByValue(ByVal d As Dot)", "    Took d", "End Sub",
-            "Public Sub ByReference(d As Dot)", "    Took d", "End Sub",
-            "Public Property Set Held(ByVal d As Dot)", "    Took d", "End Property",
+            "Public Sub ByValue(ByVal d As Dot)", "    Debug.Print \"in\"", "    Took d", "End Sub",
+            "Public Sub ByReference(d As Dot)", "    Debug.Print \"in\"", "    Took d", "End Sub",
+            "Public Property Set Held(ByVal d As Dot)", "    Debug.Print \"in\"", "    Took d", "End Property",
             "Public Sub AnyObject(ByVal o As Object)", "    Took o", "End Sub",
             "Public Sub Shade(ByVal c As Tint)", "    Debug.Print c + 1", "End Sub",
             "Public Sub Shades(c As Tint)", "    c = c + 1", "End Sub",
@@ -400,8 +400,8 @@ public sealed class CallByNameTests
     [DataRow("5", "e13", DisplayName = "a number")]
     [DataRow("Empty", "e13", DisplayName = "Empty")]
     [DataRow("New Collection", "e13", DisplayName = "an object of another class")]
-    [DataRow("d", "7,e0", DisplayName = "an object of the class")]
-    [DataRow("Nothing", "none,e0", DisplayName = "Nothing")]
+    [DataRow("d", "in,7,e0", DisplayName = "an object of the class")]
+    [DataRow("Nothing", "in,none,e0", DisplayName = "Nothing")]
     public async Task AParameterOfAClass_IsGivenAnObjectOfTheClassOrNothing(string value, string printed)
     {
         foreach (var call in (string[])["\"ByValue\", VbMethod", "\"ByReference\", VbMethod", "\"Held\", VbSet"])
