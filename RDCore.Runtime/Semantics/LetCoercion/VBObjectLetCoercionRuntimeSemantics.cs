@@ -145,8 +145,8 @@ public record class VBObjectLetCoercionRuntimeSemantics(
         => Expressions is { } expressions
             ? expressions.OmittedArgument(session, parameter)
             : RuntimeSemanticsEvaluationResult.Success(parameter.DefaultValue is null
-                ? RuntimeProcedureInvoker.OmittedArgumentValue(parameter)
-                : parameter.ResolvedType.DefaultValue);
+                ? RuntimeProcedureInvoker.OmittedArgumentValue(session, parameter)
+                : ParameterTypes.Current(session.Symbols.Resolver, parameter).DefaultValue);
 
     /// <summary>
     /// 💥 Creates and returns a new <see cref="RuntimeSemanticsEvaluationResult"/> with a <see cref="VBRuntimeErrorId.ObjectVariableOrWithBlockVariableNotSet"/> error.

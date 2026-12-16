@@ -92,6 +92,9 @@ public sealed class LateBoundClassTests
                     new MemberDescription { Name = "Peer", Kind = MemberKind.PropertyGet, Type = "Node" },
                     new MemberDescription { Name = "Peer", Kind = MemberKind.PropertySet, Parameters = [new ParameterDescription { Name = "Value", Type = "Node", IsByVal = true }] },
                     new MemberDescription { Name = "Link", Kind = MemberKind.Method, Parameters = [new ParameterDescription { Name = "Other", Type = "Node", IsByVal = true }] },
+                    new MemberDescription { Name = "LinkOpt", Kind = MemberKind.Method, Parameters = [new ParameterDescription { Name = "Other", Type = "Node", IsByVal = true, IsOptional = true }] },
+                    new MemberDescription { Name = "LinkOptRef", Kind = MemberKind.Method, Parameters = [new ParameterDescription { Name = "Other", Type = "Node", IsOptional = true }] },
+                    new MemberDescription { Name = "LinkOptNothing", Kind = MemberKind.Method, Parameters = [new ParameterDescription { Name = "Other", Type = "Node", IsByVal = true, IsOptional = true, DefaultValue = "Nothing" }] },
                     new MemberDescription
                     {
                         Name = "Tag", Kind = MemberKind.PropertyLet,
@@ -112,6 +115,7 @@ public sealed class LateBoundClassTests
                 Members =
                 [
                     new MemberDescription { Name = "Mate", Kind = MemberKind.PropertyGet, Type = "Node" },
+                    new MemberDescription { Name = "LinkOpt", Kind = MemberKind.Method, Parameters = [new ParameterDescription { Name = "Other", Type = "Node", IsByVal = true, IsOptional = true }] },
                     new MemberDescription { Name = "Mate", Kind = MemberKind.PropertySet, Parameters = [new ParameterDescription { Name = "Value", Type = "Node", IsByVal = true }] },
                 ],
             },
@@ -134,6 +138,13 @@ public sealed class LateBoundClassTests
         public object? Mate { get; set; }
 
         public void Link(object other) => Peer = other;
+
+        // an optional parameter of the class that names its own class, which the server is given Nothing for when the call leaves it out.
+        public void LinkOpt(object? other) => Peer = other;
+
+        public void LinkOptRef(object? other) => Peer = other;
+
+        public void LinkOptNothing(object? other) => Peer = other;
     }
 
     private sealed class FakeServer(bool tells, string[]? alsoInstanceOf = null) : IAutomationServer
@@ -156,9 +167,19 @@ public sealed class LateBoundClassTests
         /// </summary>
         public System.Collections.Concurrent.ConcurrentQueue<string> Calls { get; } = [];
 
+        /// <summary>
+        /// What the server was given for the object it takes in LinkOpt and LinkOptRef: the type of what it got (a DispatchWrapper of no object is how Nothing is given).
+        /// </summary>
+        public System.Collections.Concurrent.ConcurrentQueue<string> Received { get; } = [];
+
         public object? Invoke(object target, string member, AutomationInvocation invocation, object?[] arguments, bool[] byReference, CultureInfo culture)
         {
             Calls.Enqueue(member);
+            if (member.StartsWith("LinkOpt", StringComparison.Ordinal))
+            {
+                Received.Enqueue(arguments.Length == 1 ? arguments[0]?.GetType().Name ?? "null" : $"{arguments.Length} arguments");
+            }
+
             var name = member == "[DISPID=0]" ? nameof(Shelf.Value) : member;
             if (name == "Tag")
             {
@@ -487,7 +508,7 @@ public sealed class LateBoundClassTests
             "Public Sub Go()", "    On Error Resume Next", "    Set Me.N.Peer = N", "    Debug.Print Err.Number", "End Sub")),
     ];
 
-    private static async Task<(string[] Output, FakeServer Server)> RunRing(VBExecutionEngine engine, string statement)
+    private static async Task<(string[] Output, FakeServer Server)> RunRing(VBExecutionEngine engine, string statement, bool resumeNext = true)
     {
         if (engine is VBExecutionEngine.Compiled)
         {
@@ -498,7 +519,7 @@ public sealed class LateBoundClassTests
         var output = await RunAsync(RingClasses,
             "Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\nDim c As New Box, n As Ring.Node, w As Ring.Twin, o As Object\r\nc.Init\r\n" +
             "Set w = GetObject(\"C:\\Data\\Shelf.lab\")\r\nSet o = GetObject(\"C:\\Data\\Shelf.lab\")\r\n" +
-            $"On Error Resume Next\r\n{statement}\r\nDebug.Print Err.Number\r\nEnd Sub\r\n",
+            $"{(resumeNext ? "On Error Resume Next\r\n" : "")}{statement}\r\nDebug.Print Err.Number\r\nEnd Sub\r\n",
             new WorkspaceLibraries(["Ring"], new InMemoryLibrarySource(Ring), server, true), engine);
         return (output, server);
     }
@@ -532,6 +553,31 @@ public sealed class LateBoundClassTests
 
         Assert.AreEqual("0", output.First().Trim(), string.Join(",", output));
         Assert.AreEqual(reached, server.Calls.LastOrDefault() ?? "");
+    }
+
+    // an Optional parameter of the class that names its own class, with no default or with Nothing, takes what a parameter of another class of the library takes when the
+    // call leaves its argument out: Nothing, which the server is given (a DispatchWrapper of no object). It is no error, with a handler for errors or without one.
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.LinkOpt", true)]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.LinkOpt", true)]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.LinkOpt", false)]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.LinkOpt", false)]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.LinkOptRef", true)]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.LinkOptRef", true)]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.LinkOptRef", false)]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.LinkOptRef", false)]
+    [DataRow(VBExecutionEngine.Interpreter, "With c.N: .LinkOpt: End With", false)]
+    [DataRow(VBExecutionEngine.Compiled, "With c.N: .LinkOpt: End With", false)]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.LinkOptNothing", false)]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.LinkOptNothing", false)]
+    [DataRow(VBExecutionEngine.Interpreter, "w.LinkOpt", false)]
+    [DataRow(VBExecutionEngine.Compiled, "w.LinkOpt", false)]
+    public async Task AnOptionalParameterOfTheClassItself_LeftOut_IsNothing(VBExecutionEngine engine, string statement, bool resumeNext)
+    {
+        var (output, server) = await RunRing(engine, statement, resumeNext);
+
+        Assert.AreEqual("0", output.First().Trim(), string.Join(",", output));
+        CollectionAssert.AreEqual(new[] { nameof(System.Runtime.InteropServices.DispatchWrapper) }, server.Received.ToArray());
     }
 
     // an object of an unrelated class is a type mismatch there, as it is for a parameter of any other library class: the member is not called.

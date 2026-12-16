@@ -55,7 +55,7 @@ public sealed class DeclaredVariableDefaults(IRuntimeSession session, ArrayBound
             // so a declared default that cannot be reduced or coerced falls back to the type's own, which is what every optional parameter got
             // before declared defaults travelled at all.
             var omitted = bounds.Expressions.OmittedArgument(session, parameter);
-            return omitted.IsSuccess ? omitted.Result! : parameter.ResolvedType.DefaultValue;
+            return omitted.IsSuccess ? omitted.Result! : ParameterTypes.Current(session.Symbols.Resolver, parameter).DefaultValue;
         }
 
         var type = ((ITypedSymbol)variable).ResolvedType;

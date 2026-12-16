@@ -722,7 +722,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
         if (parameter.DefaultValue is not { } declaredDefault)
         {
-            return RuntimeSemanticsEvaluationResult.Success(RuntimeProcedureInvoker.OmittedArgumentValue(parameter));
+            return RuntimeSemanticsEvaluationResult.Success(RuntimeProcedureInvoker.OmittedArgumentValue(session, parameter));
         }
 
         if (LetCoercionProvider is null)
@@ -736,10 +736,12 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return foldResult;
         }
 
+        // the type the parameter has where the member is used: a class of the library not read when the member was, resolved (ParameterTypes).
+        var type = ParameterTypes.Current(session.Symbols.Resolver, parameter);
         var folded = foldResult.Result!;
         if ((folded is VBVariantValue { TypedValue: var held } ? held : folded) is VBObjectValue nothing && nothing.IsNothing())
         {
-            switch (parameter.ResolvedType)
+            switch (type)
             {
                 case VBObjectType or VBClassType:
                     return RuntimeSemanticsEvaluationResult.Success(nothing);
@@ -750,7 +752,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
         // the conversion is located at the default itself, the expression it converts, which is in the callee's declaration.
         var defaultFrame = new LetCoercionStackFrame(declaredDefault.Identity, InputIndex.CoercionSourceValue,
-            folded, new VBTypeDescValue(parameter.ResolvedType), ConversionSite.Argument);
+            folded, new VBTypeDescValue(type), ConversionSite.Argument);
         var defaultCoercion = LetCoercionProvider.EvaluateLetCoercionSemantics(session.Symbols.Resolver, declaredDefault, defaultFrame);
         if (!defaultCoercion.IsApplicable)
         {
@@ -1615,7 +1617,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         // the value parameter is the last one, and the ones before it are what the property is indexed by.
         var valueParameter = parameters[^1];
         // a library reads a class at a time: a name it could not bind then, as the class that declares the member, is resolved here, where the member is used.
-        var valueType = valueParameter.ResolvedType is VBUnresolvedType ? CurrentTypes.Of(session.Symbols.Resolver, valueParameter.ResolvedType) : valueParameter.ResolvedType;
+        var valueType = ParameterTypes.Current(session.Symbols.Resolver, valueParameter);
         if (BindArguments(session, context, parameters.RemoveAt(parameters.Length - 1), indexArguments, out var arguments, out _, borrowed,
                 dispatchedThrough: dispatchedThrough) is { } bindingError)
         {
@@ -2827,7 +2829,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         bound = null!;
 
         // a library reads a class at a time: a name it could not bind then, as the class of its own, is resolved here, where the member is used.
-        var parameterType = parameter.ResolvedType is VBUnresolvedType ? CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType) : parameter.ResolvedType;
+        var parameterType = ParameterTypes.Current(session.Symbols.Resolver, parameter);
 
         // a scalar or a String a call returned, passed to a Variant: the Variant holds it as it is, of its own type (MS-VBAL §5.5.1.2.12).
         if (!external && parameterType is VBVariantType && TryHoldInVariant(value, out var held))
