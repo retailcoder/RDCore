@@ -1,5 +1,4 @@
 ﻿using RDCore.External.Automation;
-using RDCore.Runtime.Semantics;
 using RDCore.Runtime.LanguageCore.StdLib;
 using RDCore.Runtime.LanguageCore.StdLib.Abstract;
 using RDCore.SDK.Model;
@@ -277,7 +276,7 @@ public sealed class AutomationCallProvider(IRuntimeSession session, IAutomationS
             }
 
             // a name the library could not bind as a class it had not read yet is resolved where the member is used (see RuntimeExpressionEvaluator.InvokeAssignment).
-            var parameterType = ParameterTypes.Current(resolver, parameter);
+            var parameterType = CurrentTypes.Of(resolver, parameter.ResolvedType);
 
             IBindingHandle? addressed = null;
             VBType? referenced = null;

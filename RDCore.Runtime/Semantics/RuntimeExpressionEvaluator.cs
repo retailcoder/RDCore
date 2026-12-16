@@ -736,8 +736,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return foldResult;
         }
 
-        // the type the parameter has where the member is used: a class of the library not read when the member was, resolved (ParameterTypes).
-        var type = ParameterTypes.Current(session.Symbols.Resolver, parameter);
+        // the type the parameter has where the member is used: a class of the library not read when the member was, resolved (CurrentTypes).
+        var type = CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType);
         var folded = foldResult.Result!;
         if ((folded is VBVariantValue { TypedValue: var held } ? held : folded) is VBObjectValue nothing && nothing.IsNothing())
         {
@@ -1616,8 +1616,9 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
         // the value parameter is the last one, and the ones before it are what the property is indexed by.
         var valueParameter = parameters[^1];
-        // a library reads a class at a time: a name it could not bind then, as the class that declares the member, is resolved here, where the member is used.
-        var valueType = ParameterTypes.Current(session.Symbols.Resolver, valueParameter);
+        // a library reads a class at a time: a name it could not bind then, as the class that declares the member, is resolved here, where the member is used: any
+        // other type is asked nothing, as for an argument (BindValue).
+        var valueType = valueParameter.ResolvedType is VBUnresolvedType unresolved ? CurrentTypes.Of(session.Symbols.Resolver, unresolved) : valueParameter.ResolvedType;
         if (BindArguments(session, context, parameters.RemoveAt(parameters.Length - 1), indexArguments, out var arguments, out _, borrowed,
                 dispatchedThrough: dispatchedThrough) is { } bindingError)
         {
@@ -2828,8 +2829,9 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     {
         bound = null!;
 
-        // a library reads a class at a time: a name it could not bind then, as the class of its own, is resolved here, where the member is used.
-        var parameterType = ParameterTypes.Current(session.Symbols.Resolver, parameter);
+        // a library reads a class at a time: a name it could not bind then, as the class of its own, is resolved here, where the member is used. Any other
+        // type is asked nothing: a class would be looked up, and a copy of its type made, at every call.
+        var parameterType = parameter.ResolvedType is VBUnresolvedType unresolved ? CurrentTypes.Of(session.Symbols.Resolver, unresolved) : parameter.ResolvedType;
 
         // a scalar or a String a call returned, passed to a Variant: the Variant holds it as it is, of its own type (MS-VBAL §5.5.1.2.12).
         if (!external && parameterType is VBVariantType && TryHoldInVariant(value, out var held))
@@ -3902,7 +3904,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // array's declared type is an array of its element type, whether it has fixed bounds or none (§5.2.3.1.3): a fixed-size array is passed to an
     // `A() As Long` parameter by reference, as a resizable one is. The element types match as they are, but for two Enums: an array of an Enum is no array
     // of Long, and is an array of another Enum (observed in Excel).
-    private static bool IsOfDeclaredType(VBParameterSymbol parameter, VBType variableType)
+    internal static bool IsOfDeclaredType(VBParameterSymbol parameter, VBType variableType)
         => (parameter.ResolvedType, variableType) is (VBArrayType parameterArray, VBArrayType variableArray)
             ? IsSameDeclaredType(parameterArray.ItemType, variableArray.ItemType) || parameterArray.ItemType is VBEnumType && variableArray.ItemType is VBEnumType
             : IsSameDeclaredType(VBEnumType.AsDeclaredType(parameter.ResolvedType), VBEnumType.AsDeclaredType(variableType));

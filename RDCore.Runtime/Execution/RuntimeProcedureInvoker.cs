@@ -49,7 +49,7 @@ namespace RDCore.Runtime.Execution;
 public sealed class RuntimeProcedureInvoker(IRuntimeSession Session, IReadOnlyDictionary<SemanticId, InstructionList> Bodies, ProcedureExecutor Executor) : IProcedureInvoker
 {
     // the interpreter this invoker runs the procedures with.
-    private ProcedureExecutor Executor { get; } = Executor;
+    internal ProcedureExecutor Executor { get; } = Executor;
 
     /// <inheritdoc/>
     public RuntimeSemanticsEvaluationResult Invoke(VBTypeMemberSymbol procedure, IRuntimeSymbolResolver resolver, IRuntimeValue[] arguments)
@@ -971,7 +971,7 @@ public sealed class RuntimeProcedureInvoker(IRuntimeSession Session, IReadOnlyDi
     /// </remarks>
     internal static VBTypedValue OmittedArgumentValue(IRuntimeSession session, VBParameterSymbol parameter)
     {
-        var type = ParameterTypes.Current(session.Symbols.Resolver, parameter);
+        var type = CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType);
         return type is VBVariantType ? new VBVariantValue(VBMissingValue.Missing) : type.DefaultValue;
     }
 
@@ -989,5 +989,5 @@ public sealed class RuntimeProcedureInvoker(IRuntimeSession Session, IReadOnlyDi
     internal static RuntimeSemanticsEvaluationResult OmittedArgument(IRuntimeSession session, VBParameterSymbol parameter)
         => session.Callables is RuntimeCallableBindingFactory { Invoker: RuntimeProcedureInvoker invoker }
             ? invoker.Executor.Expressions.OmittedArgument(session, parameter)
-            : RuntimeSemanticsEvaluationResult.Success(parameter.DefaultValue is null ? OmittedArgumentValue(session, parameter) : ParameterTypes.Current(session.Symbols.Resolver, parameter).DefaultValue);
+            : RuntimeSemanticsEvaluationResult.Success(parameter.DefaultValue is null ? OmittedArgumentValue(session, parameter) : CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType).DefaultValue);
 }
