@@ -76,6 +76,48 @@ public sealed class LateBoundClassTests
         ],
     };
 
+    // classes whose members name their own class (a node's peer, as a tree node's parent), and two classes that name each other.
+    private static readonly LibraryDescription Ring = new()
+    {
+        Name = "Ring",
+        Classes =
+        [
+            new ClassDescription
+            {
+                Name = "Node",
+                ProgId = "Ring.Node",
+                IsCreatable = true,
+                Members =
+                [
+                    new MemberDescription { Name = "Peer", Kind = MemberKind.PropertyGet, Type = "Node" },
+                    new MemberDescription { Name = "Peer", Kind = MemberKind.PropertySet, Parameters = [new ParameterDescription { Name = "Value", Type = "Node", IsByVal = true }] },
+                    new MemberDescription { Name = "Link", Kind = MemberKind.Method, Parameters = [new ParameterDescription { Name = "Other", Type = "Node", IsByVal = true }] },
+                    new MemberDescription
+                    {
+                        Name = "Tag", Kind = MemberKind.PropertyLet,
+                        Parameters =
+                        [
+                            new ParameterDescription { Name = "Index", Type = "Node", IsByVal = true },
+                            new ParameterDescription { Name = "Value", Type = "String", IsByVal = true },
+                        ],
+                    },
+                    new MemberDescription { Name = "Mate", Kind = MemberKind.PropertyGet, Type = "Twin" },
+                    new MemberDescription { Name = "Mate", Kind = MemberKind.PropertySet, Parameters = [new ParameterDescription { Name = "Value", Type = "Twin", IsByVal = true }] },
+                ],
+            },
+            new ClassDescription
+            {
+                Name = "Twin",
+                ProgId = "Ring.Twin",
+                Members =
+                [
+                    new MemberDescription { Name = "Mate", Kind = MemberKind.PropertyGet, Type = "Node" },
+                    new MemberDescription { Name = "Mate", Kind = MemberKind.PropertySet, Parameters = [new ParameterDescription { Name = "Value", Type = "Node", IsByVal = true }] },
+                ],
+            },
+        ],
+    };
+
     private sealed class Shelf
     {
         public string Label { get; set; } = "empty";
@@ -85,6 +127,13 @@ public sealed class LateBoundClassTests
 
         // an object a member with arguments returns, as Excel's Cells(1, 1) returns a Range.
         public Shelf Child(int index) => new() { Label = $"child {index}" };
+
+        // the objects of the classes that name their own: a node's peer, a method that takes another node.
+        public object? Peer { get; set; }
+
+        public object? Mate { get; set; }
+
+        public void Link(object other) => Peer = other;
     }
 
     private sealed class FakeServer(bool tells, string[]? alsoInstanceOf = null) : IAutomationServer
@@ -111,6 +160,11 @@ public sealed class LateBoundClassTests
         {
             Calls.Enqueue(member);
             var name = member == "[DISPID=0]" ? nameof(Shelf.Value) : member;
+            if (name == "Tag")
+            {
+                return null;
+            }
+
             var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase | invocation switch
             {
                 AutomationInvocation.Get => BindingFlags.GetProperty | BindingFlags.InvokeMethod,
@@ -422,6 +476,78 @@ public sealed class LateBoundClassTests
 
         Assert.AreEqual("70", ran.Output.Select(line => line.Trim()).Last(), ran.ErrorMessage);
         CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
+    }
+
+    private static readonly (string Name, string Source)[] RingClasses =
+    [
+        ("Other", ClassModule("Other", "Public X As Long")),
+        ("Box", ClassModule("Box",
+            "Public N As Ring.Node",
+            "Public Sub Init()", "    Set N = GetObject(\"C:\\Data\\Shelf.lab\")", "End Sub",
+            "Public Sub Go()", "    On Error Resume Next", "    Set Me.N.Peer = N", "    Debug.Print Err.Number", "End Sub")),
+    ];
+
+    private static async Task<(string[] Output, FakeServer Server)> RunRing(VBExecutionEngine engine, string statement)
+    {
+        if (engine is VBExecutionEngine.Compiled)
+        {
+            CompiledExecutionTests.RequirePayloads();
+        }
+
+        var server = new FakeServer(tells: true, alsoInstanceOf: ["Node", "Twin"]);
+        var output = await RunAsync(RingClasses,
+            "Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\nDim c As New Box, n As Ring.Node, w As Ring.Twin, o As Object\r\nc.Init\r\n" +
+            "Set w = GetObject(\"C:\\Data\\Shelf.lab\")\r\nSet o = GetObject(\"C:\\Data\\Shelf.lab\")\r\n" +
+            $"On Error Resume Next\r\n{statement}\r\nDebug.Print Err.Number\r\nEnd Sub\r\n",
+            new WorkspaceLibraries(["Ring"], new InMemoryLibrarySource(Ring), server, true), engine);
+        return (output, server);
+    }
+
+    // a member of a library's class that names the class itself - the value of a Property Set, a parameter of a method or the index of a Property Let - takes an
+    // object of the class, whichever way the class is reached; the library is read a class at a time, so the name is resolved where the member is used.
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter, "Set n = c.N: Set n.Peer = n", "Peer")]
+    [DataRow(VBExecutionEngine.Compiled, "Set n = c.N: Set n.Peer = n", "Peer")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: Set .N.Peer = .N: End With", "Peer")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: Set .N.Peer = .N: End With", "Peer")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.Go", "Peer")]
+    [DataRow(VBExecutionEngine.Compiled, "c.Go", "Peer")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c.N: Set .Peer = Nothing: End With", "Peer")]
+    [DataRow(VBExecutionEngine.Compiled, "With c.N: Set .Peer = Nothing: End With", "Peer")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.Link c.N", "Link")]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.Link c.N", "Link")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.Tag(c.N) = \"x\"", "Tag")]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.Tag(c.N) = \"x\"", "Tag")]
+    [DataRow(VBExecutionEngine.Interpreter, "Set c.N.Mate = w: Set w.Mate = c.N", "Mate")]
+    [DataRow(VBExecutionEngine.Compiled, "Set c.N.Mate = w: Set w.Mate = c.N", "Mate")]
+    [DataRow(VBExecutionEngine.Interpreter, "Set c.N.Peer = o", "Peer")]
+    [DataRow(VBExecutionEngine.Compiled, "Set c.N.Peer = o", "Peer")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.Link o", "Link")]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.Link o", "Link")]
+    [DataRow(VBExecutionEngine.Interpreter, "Set c.N.Mate = o", "Mate")]
+    [DataRow(VBExecutionEngine.Compiled, "Set c.N.Mate = o", "Mate")]
+    public async Task AMemberOfALibraryClassThatNamesItsOwnClass_TakesAnObjectOfTheClass(VBExecutionEngine engine, string statement, string reached)
+    {
+        var (output, server) = await RunRing(engine, statement);
+
+        Assert.AreEqual("0", output.First().Trim(), string.Join(",", output));
+        Assert.AreEqual(reached, server.Calls.LastOrDefault() ?? "");
+    }
+
+    // an object of an unrelated class is a type mismatch there, as it is for a parameter of any other library class: the member is not called.
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter, "Set c.N.Peer = New Other")]
+    [DataRow(VBExecutionEngine.Compiled, "Set c.N.Peer = New Other")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: Set .N.Peer = New Other: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: Set .N.Peer = New Other: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.N.Link New Other")]
+    [DataRow(VBExecutionEngine.Compiled, "c.N.Link New Other")]
+    public async Task AnObjectOfAnotherClass_IsATypeMismatchForAParameterOfTheDeclaringClass(VBExecutionEngine engine, string statement)
+    {
+        var (output, server) = await RunRing(engine, statement);
+
+        Assert.AreEqual("13", output.First().Trim(), string.Join(",", output));
+        Assert.AreEqual("", server.Calls.LastOrDefault() ?? "");
     }
 
     // a library class that declares no default member has no declared one for the rule to match: the object's own is assigned, as it is when the variable
