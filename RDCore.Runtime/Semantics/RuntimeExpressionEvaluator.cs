@@ -1456,8 +1456,11 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return null;
         }
 
-        var scope = new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
-        return ExpressionStaticSemanticsEvaluator.Evaluate(new StaticEvaluationContext(session.Symbols.Resolver, scope), ownerExpression).Result
+        // typed in the scope the session has for the procedure, with the With target of the block it is written in, as every other expression is.
+        var scope = session.Symbols.Scopes.TryGetScope(context.Scope, out var known)
+            ? known
+            : new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
+        return ExpressionStaticSemanticsEvaluator.Evaluate(StaticContextOf(session, scope, context) with { Facts = null, Bindings = null }, ownerExpression).Result
             is VBClassType { Symbol: var declared } ? declared : null;
     }
 

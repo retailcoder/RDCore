@@ -50,6 +50,28 @@ public sealed class LateBoundClassTests
                     },
                 ],
             },
+            new ClassDescription
+            {
+                Name = "Rack",
+                ProgId = "Lab.Rack",
+                Members =
+                [
+                    new MemberDescription
+                    {
+                        Name = "Item", Kind = MemberKind.PropertyGet, Type = "Variant", DispId = 0,
+                        Parameters = [new ParameterDescription { Name = "Index", Type = "Long", IsByVal = true, IsOptional = true }],
+                    },
+                    new MemberDescription
+                    {
+                        Name = "Item", Kind = MemberKind.PropertyLet, DispId = 0,
+                        Parameters =
+                        [
+                            new ParameterDescription { Name = "Index", Type = "Long", IsByVal = true, IsOptional = true },
+                            new ParameterDescription { Name = "Value", Type = "Variant", IsByVal = true },
+                        ],
+                    },
+                ],
+            },
             new ClassDescription { Name = "Crate", ProgId = "Lab.Crate", Members = [] },
         ],
     };
@@ -65,7 +87,7 @@ public sealed class LateBoundClassTests
         public Shelf Child(int index) => new() { Label = $"child {index}" };
     }
 
-    private sealed class FakeServer(bool tells) : IAutomationServer
+    private sealed class FakeServer(bool tells, string[]? alsoInstanceOf = null) : IAutomationServer
     {
         private int _asked;
 
@@ -80,8 +102,14 @@ public sealed class LateBoundClassTests
 
         public object GetObject(ExternalObjectRequest request) => new Shelf();
 
+        /// <summary>
+        /// The members the server was asked to call, by name.
+        /// </summary>
+        public System.Collections.Concurrent.ConcurrentQueue<string> Calls { get; } = [];
+
         public object? Invoke(object target, string member, AutomationInvocation invocation, object?[] arguments, bool[] byReference, CultureInfo culture)
         {
+            Calls.Enqueue(member);
             var name = member == "[DISPID=0]" ? nameof(Shelf.Value) : member;
             var flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase | invocation switch
             {
@@ -100,7 +128,7 @@ public sealed class LateBoundClassTests
         }
 
         // what the object answers to (QueryInterface), when the server tells; null leaves it to the class the object is.
-        public bool? IsInstanceOf(object target, string library, string className) => tells ? target is Shelf && className == "Shelf" : null;
+        public bool? IsInstanceOf(object target, string library, string className) => tells ? target is Shelf && (className == "Shelf" || alsoInstanceOf?.Contains(className) == true) : null;
 
         public void Release(object handle)
         {
@@ -252,7 +280,7 @@ public sealed class LateBoundClassTests
     [DataRow(VBExecutionEngine.Compiled)]
     public async Task ARuleOnTheLibrary_RefusesAReadAndAnAssignmentThroughAVariableOfItsClass_AndNotThroughAnObject(VBExecutionEngine engine)
     {
-        var ran = await RanUnderABlockOfLabAsync(engine,
+        var (ran, _) = await RanUnderABlockOfLabAsync(engine, "Shelf", [],
             "Debug.Print t.Label",
             "Debug.Print Err.Number: Err.Clear",
             "t.Label = \"x\"",
@@ -265,27 +293,102 @@ public sealed class LateBoundClassTests
     }
 
     // the default member of the library's class, reached through an expression declared as that class: matched by the rules for the library when it is
-    // indexed and when the object is assigned a value; the object's own value, as Print reads it, is read through DISPID_VALUE late, and only the category
-    // decides it.
+    // indexed and when the object is assigned a value, with or without an index, and through a With block.
     [TestMethod]
-    [TestCategory(TestCategories.Slow)]
-    [DataRow(VBExecutionEngine.Interpreter, "Debug.Print t(1)", "70")]
-    [DataRow(VBExecutionEngine.Compiled, "Debug.Print t(1)", "70")]
-    [DataRow(VBExecutionEngine.Interpreter, "t = 7", "70")]
-    [DataRow(VBExecutionEngine.Compiled, "t = 7", "70")]
-    [DataRow(VBExecutionEngine.Interpreter, "Debug.Print t", "42|0")]
-    [DataRow(VBExecutionEngine.Compiled, "Debug.Print t", "42|0")]
+    [DataRow(VBExecutionEngine.Interpreter, "Shelf", "Debug.Print t(1)")]
+    [DataRow(VBExecutionEngine.Compiled, "Shelf", "Debug.Print t(1)")]
+    [DataRow(VBExecutionEngine.Interpreter, "Shelf", "t = 7")]
+    [DataRow(VBExecutionEngine.Compiled, "Shelf", "t = 7")]
+    [DataRow(VBExecutionEngine.Interpreter, "Rack", "t(1) = 7")]
+    [DataRow(VBExecutionEngine.Compiled, "Rack", "t(1) = 7")]
+    [DataRow(VBExecutionEngine.Interpreter, "Shelf", "With t: .Value = 7: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "Shelf", "With t: .Value = 7: End With")]
     public async Task ARuleOnTheLibrary_RefusesTheDefaultMemberThroughAVariableOfItsClass_IndexedOrAssigned(
-        VBExecutionEngine engine, string statement, string expected)
+        VBExecutionEngine engine, string declaredAs, string statement)
     {
-        var ran = await RanUnderABlockOfLabAsync(engine, statement, "Debug.Print Err.Number");
+        var (ran, server) = await RanUnderABlockOfLabAsync(engine, declaredAs, [], statement, "Debug.Print Err.Number");
 
-        CollectionAssert.AreEqual(("0|" + expected).Split('|'), ran.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
+        CollectionAssert.AreEqual(new[] { "0", "70" }, ran.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
+        CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
     }
 
-    // a program that holds the server's object, which GetObject gives by its path, in a variable t of its class, under a rule of the settings that blocks the
-    // library; it goes on after an error, and prints the error of the GetObject first.
-    private static async Task<ExecuteResult> RanUnderABlockOfLabAsync(VBExecutionEngine engine, params string[] lines)
+    // the object's own value, which Print reads through its default member, is read late and only the category decides it: a rule on the library would
+    // refuse it as it refuses the indexed read.
+    [TestMethod]
+    [Ignore("not implemented: a rule on the library refuses the value of an object of its class read through its default member")]
+    public async Task ARuleOnTheLibrary_RefusesTheValueOfAnObjectOfItsClass()
+    {
+        var (ran, _) = await RanUnderABlockOfLabAsync(VBExecutionEngine.Interpreter, "Shelf", [], "Debug.Print t", "Debug.Print Err.Number");
+
+        CollectionAssert.AreEqual(new[] { "0", "70" }, ran.Output.Select(line => line.Trim()).ToArray(), ran.ErrorMessage);
+    }
+
+    // a member of a With block's target and of Me is declared as the type of the expression it is a member of, as any other is: the rule applies.
+    private static readonly string Holder = ClassModule("Holder",
+        "Public F As Lab.Rack",
+        "Public Sub Init()", "    Set F = GetObject(\"C:\\Data\\Shelf.lab\")", "End Sub",
+        "Public Sub Go(ByVal n As Long)",
+        "    On Error Resume Next",
+        "    Dim x As Variant",
+        "    Select Case n",
+        "    Case 1: Me.F = 7",
+        "    Case 2: Me.F(1) = 7",
+        "    Case 3: Me.F.Item = 7",
+        "    Case 4: x = Me.F(1)",
+        "    End Select",
+        "    Debug.Print Err.Number",
+        "End Sub");
+
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: .F = 7: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: .F = 7: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: .F(1) = 7: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: .F(1) = 7: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: .F.Item = 7: End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: .F.Item = 7: End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "With c: x = .F(1): End With")]
+    [DataRow(VBExecutionEngine.Compiled, "With c: x = .F(1): End With")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.Go 1")]
+    [DataRow(VBExecutionEngine.Compiled, "c.Go 1")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.Go 2")]
+    [DataRow(VBExecutionEngine.Compiled, "c.Go 2")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.Go 3")]
+    [DataRow(VBExecutionEngine.Compiled, "c.Go 3")]
+    [DataRow(VBExecutionEngine.Interpreter, "c.Go 4")]
+    [DataRow(VBExecutionEngine.Compiled, "c.Go 4")]
+    public async Task ARuleOnTheLibrary_RefusesAMemberReachedThroughWithOrMe_AsThroughAVariable(VBExecutionEngine engine, string statement)
+    {
+        var (ran, server) = await RanUnderABlockOfLabAsync(
+            engine, "Rack", [("Holder", Holder)], "Dim c As New Holder, x As Variant", "c.Init", statement, "Debug.Print Err.Number");
+
+        // the first line is the error of the GetObject; the second the error of the statement, which Go prints where it is written in Me's class.
+        Assert.AreEqual("70", ran.Output.Select(line => line.Trim()).Skip(1).First(), ran.ErrorMessage);
+        CollectionAssert.AreEqual(Array.Empty<string>(), server.Calls.ToArray());
+    }
+
+    // a library class that declares no default member has no declared one for the rule to match: the object's own is assigned, as it is when the variable
+    // is declared Object.
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter)]
+    [DataRow(VBExecutionEngine.Compiled)]
+    public async Task AValueAssignedToAVariableOfALibraryClassWithNoDefaultMember_IsAssignedToTheObjectsDefaultMember(VBExecutionEngine engine)
+    {
+        if (engine is VBExecutionEngine.Compiled)
+        {
+            CompiledExecutionTests.RequirePayloads();
+        }
+
+        var libraries = new WorkspaceLibraries(["Lab"], new InMemoryLibrarySource(Lab), new FakeServer(tells: true, alsoInstanceOf: ["Crate"]), true);
+        var output = await RunAsync([], "Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\n" +
+            "Dim t As Lab.Crate, o As Object\r\nSet t = GetObject(\"C:\\Data\\Shelf.lab\")\r\nt = 7\r\nSet o = t\r\nDebug.Print o.Value\r\nEnd Sub\r\n", libraries, engine);
+
+        CollectionAssert.AreEqual(new[] { "7" }, output.Select(line => line.Trim()).ToArray());
+    }
+
+    // a program that holds the server's object, which GetObject gives by its path, in a variable t of the class declaredAs, under a rule of the settings that
+    // blocks the library; it goes on after an error, and prints the error of the GetObject first.
+    private static async Task<(ExecuteResult Ran, FakeServer Server)> RanUnderABlockOfLabAsync(
+        VBExecutionEngine engine, string declaredAs, IReadOnlyList<(string Name, string Source)> classes, params string[] lines)
     {
         if (engine is VBExecutionEngine.Compiled)
         {
@@ -299,19 +402,20 @@ public sealed class LateBoundClassTests
         string[] program =
         [
             "On Error Resume Next",
-            "Dim t As Lab.Shelf, o As Object",
+            $"Dim t As Lab.{declaredAs}, o As Object",
             "Set t = GetObject(\"C:\\Data\\Shelf.lab\")",
             "Debug.Print Err.Number: Err.Clear",
             .. lines,
         ];
 
         ExecuteResult? ran = null;
-        await InspectAsync([], $"Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\n{string.Join("\r\n", program)}\r\nEnd Sub\r\n", (_, run, _) =>
+        var server = new FakeServer(tells: true, alsoInstanceOf: ["Rack"]);
+        await InspectAsync(classes, $"Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\n{string.Join("\r\n", program)}\r\nEnd Sub\r\n", (_, run, _) =>
         {
             ran = run;
             return Task.CompletedTask;
-        }, libraries: new WorkspaceLibraries(["Lab"], new InMemoryLibrarySource(Lab), new FakeServer(tells: true), true), engine: engine,
+        }, libraries: new WorkspaceLibraries(["Lab"], new InMemoryLibrarySource(Lab), server, true), engine: engine,
             environment: profile => profile with { Policy = policy });
-        return ran!;
+        return (ran!, server);
     }
 }
