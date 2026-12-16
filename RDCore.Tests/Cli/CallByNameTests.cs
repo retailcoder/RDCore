@@ -364,6 +364,64 @@ public sealed class CallByNameTests
 
     #endregion
 
+    #region what a parameter of no simple type is given: what it can hold, or a type mismatch, and the member is not entered
+
+    private static readonly (string Name, string Source)[] Takers =
+    [
+        ("Dot", ClassModule("Dot", "Option Explicit", "Public X As Long")),
+        ("Taker", ClassModule("Taker",
+            "Option Explicit",
+            "Private Sub Took(ByVal d As Dot)", "    If d Is Nothing Then Debug.Print \"none\" Else Debug.Print d.X", "End Sub",
+            "Public Sub ByValue(ByVal d As Dot)", "    Took d", "End Sub",
+            "Public Sub ByReference(d As Dot)", "    Took d", "End Sub",
+            "Public Property Set Held(ByVal d As Dot)", "    Took d", "End Property",
+            "Public Sub AnyObject(ByVal o As Object)", "    Took o", "End Sub",
+            "Public Sub Shade(ByVal c As Tint)", "    Debug.Print c + 1", "End Sub",
+            "Public Sub Shades(c As Tint)", "    c = c + 1", "End Sub",
+            "Public Sub Listed(a() As Long)", "    Debug.Print UBound(a)", "End Sub")),
+    ];
+
+    // the statement run with `t` a new Taker and `d` a new Dot of X = 7, an error resumed, then the error printed.
+    private static Task<string[]> ProbeTaker(string statement)
+        => RunAsync(Takers, string.Join("\r\n",
+            "Attribute VB_Name = \"Program\"",
+            "Public Enum Tint", "    Red = 1", "End Enum",
+            "Public Sub Main()",
+            "    Dim t As New Taker, d As Dot, c As Tint, a(2) As Long",
+            "    Set d = New Dot",
+            "    d.X = 7",
+            "    On Error Resume Next",
+            "    " + statement,
+            "    Debug.Print \"e\" & Err.Number",
+            "End Sub",
+            string.Empty));
+
+    [TestMethod]
+    [DataRow("5", "e13", DisplayName = "a number")]
+    [DataRow("Empty", "e13", DisplayName = "Empty")]
+    [DataRow("New Collection", "e13", DisplayName = "an object of another class")]
+    [DataRow("d", "7,e0", DisplayName = "an object of the class")]
+    [DataRow("Nothing", "none,e0", DisplayName = "Nothing")]
+    public async Task AParameterOfAClass_IsGivenAnObjectOfTheClassOrNothing(string value, string printed)
+    {
+        foreach (var call in (string[])["\"ByValue\", VbMethod", "\"ByReference\", VbMethod", "\"Held\", VbSet"])
+        {
+            Assert.AreEqual(printed, string.Join(",", await ProbeTaker($"CallByName t, {call}, {value}")), call);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("CallByName t, \"AnyObject\", VbMethod, 5", "e13", DisplayName = "a number, to Object")]
+    [DataRow("CallByName t, \"AnyObject\", VbMethod, d", "7,e0", DisplayName = "an object, to Object")]
+    [DataRow("CallByName t, \"Shade\", VbMethod, \"x\"", "e13", DisplayName = "text, to an Enum")]
+    [DataRow("c = 1: CallByName t, \"Shades\", VbMethod, c: Debug.Print c", "2,e0", DisplayName = "an Enum's variable, by reference")]
+    [DataRow("CallByName t, \"Listed\", VbMethod, 5", "e13", DisplayName = "a number, to an array")]
+[DataRow("CallByName t, \"Listed\", VbMethod, a", "2,e0", DisplayName = "an array's variable, by reference")]
+    public async Task AParameterOfNoSimpleType_IsGivenWhatItCanHold(string statement, string printed)
+        => Assert.AreEqual(printed, string.Join(",", await ProbeTaker(statement)));
+
+    #endregion
+
     #region a variable declared As New, given to a ParamArray or a Variant parameter, is given an object (MS-VBAL §5.2.3.1.4)
 
     private static readonly (string Name, string Source)[] Nums =

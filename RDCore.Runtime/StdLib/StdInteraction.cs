@@ -4,7 +4,9 @@ using RDCore.Runtime.Execution;
 using RDCore.Runtime.Execution.Frames;
 using RDCore.Runtime.LanguageCore.StdLib.Abstract;
 using RDCore.Runtime.LanguageCore.Symbols;
+using RDCore.Runtime.Semantics;
 using RDCore.Runtime.Semantics.Conversion;
+using RDCore.Runtime.Semantics.LetCoercion;
 using RDCore.SDK.Model.Errors;
 using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols;
@@ -285,6 +287,7 @@ public sealed class StdInteraction(
                 $"'{target.Name}' takes {parameters.Length} argument(s), and was given {args.Length}.");
         }
 
+        var isLibraryMember = RuntimeCallableBindingFactory.IsLibraryMember(target);
         var bound = new IRuntimeValue[parameters.Length];
         for (var index = 0; index < parameters.Length; index++)
         {
@@ -320,35 +323,33 @@ public sealed class StdInteraction(
             // caller's variable, or the element of its array (observed in Excel). A Variant parameter is given a variable of
             // any type, which keeps its type (a Long incremented is a Long); a variable of another type than the parameter's, a Variant among them, is a type
             // mismatch, and the member is not called.
+            // A library's member knows no cell of the session's: it is given the variable's value.
+            var type = CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType);
             if (!isValue && RuntimeProcedureInvoker.IsByRef(parameter.ParameterKind) && args[argument].Handle is VariantReferenceBindingHandle variable)
             {
-                if (variable.DeclaredType.Equals(parameter.ResolvedType))
+                var isOfItsType = RuntimeExpressionEvaluator.IsOfDeclaredType(parameter, variable.DeclaredType);
+                if (!isLibraryMember && (isOfItsType || type is VBVariantType))
                 {
-                    bound[index] = new CellReference(variable.Variable);
-                    continue;
-                }
-
-                if (parameter.ResolvedType is VBVariantType)
-                {
-                    bound[index] = new CellReference(variable.Variable, variable.DeclaredType);
+                    bound[index] = new CellReference(variable.Variable, isOfItsType ? null : variable.DeclaredType);
                     continue;
                 }
 
                 // an object variable given an object parameter of another class is unmeasured, and passed as it was: by value.
-                if (variable.DeclaredType is VBVariantType || !(IsOfObjects(variable.DeclaredType) || IsOfObjects(parameter.ResolvedType)))
+                if (!isOfItsType && type is not VBVariantType
+                    && (variable.DeclaredType is VBVariantType || !(IsOfObjects(variable.DeclaredType) || IsOfObjects(type))))
                 {
                     return Fail<VBVariantValue>(VBRuntimeErrorId.TypeMismatch,
-                        $"'{target.Name}' takes '{parameter.Name}' by reference as {parameter.ResolvedType.Name}, and was given a {variable.DeclaredType.Name}.");
+                        $"'{target.Name}' takes '{parameter.Name}' by reference as {type.Name}, and was given a {variable.DeclaredType.Name}.");
                 }
             }
 
-            var coerced = Coerce(args[argument], parameter.ResolvedType);
+            var coerced = Coerce(args[argument], type);
             if (!coerced.IsSuccess)
             {
-                return RuntimeSemanticsEvaluationResult<VBVariantValue>.Error(coerced.ErrorInfo!);
+                return CallFailed(coerced);
             }
 
-            bound[index] = coerced.Result!.RuntimeValue;
+            bound[index] = SymbolAddressTable.BoxedValue(coerced.Result!);
         }
 
         var called = callables.ForMember(target, objectValue.RuntimeValue).Call(session.Symbols.Resolver, bound);
@@ -396,18 +397,14 @@ public sealed class StdInteraction(
                 return Fail<VBVariantValue>(VBRuntimeErrorId.PropertyLetNotDefinedPropertyGetDidNotReturnObject, $"'{variable.Name}' is a {declared.Name}, which holds no object to Set.");
             }
 
-            if (value is not VBObjectValue assignedObject)
+            // a Variant is Set an object, as a variable of Object is.
+            var assignedObject = Coerce(args[0], holdsAnObject ? declared : VBObjectType.TypeInfo);
+            if (!assignedObject.IsSuccess)
             {
-                return Fail<VBVariantValue>(VBRuntimeErrorId.TypeMismatch, $"What is Set into '{variable.Name}' is no object.");
+                return CallFailed(assignedObject);
             }
 
-            if (declared is VBClassType { Symbol: var classModule } && !assignedObject.IsNothing()
-                && (!session.Symbols.TryGetInstance(assignedObject.Value, out var assignedInstance) || !IsOrImplements(assignedInstance!.ClassModule, classModule, [])))
-            {
-                return Fail<VBVariantValue>(VBRuntimeErrorId.TypeMismatch, $"'{variable.Name}' is a {declared.Name}, and the object Set into it is not one.");
-            }
-
-            stored = declared is VBVariantType ? new VBVariantValue(assignedObject) : assignedObject;
+            stored = declared is VBVariantType ? new VBVariantValue(assignedObject.Result!) : assignedObject.Result!;
         }
         else if (holdsAnObject)
         {
@@ -440,7 +437,7 @@ public sealed class StdInteraction(
             var coerced = Coerce(assigned, declared);
             if (!coerced.IsSuccess)
             {
-                return RuntimeSemanticsEvaluationResult<VBVariantValue>.Error(coerced.ErrorInfo!);
+                return CallFailed(coerced);
             }
 
             stored = coerced.Result!;
@@ -463,11 +460,6 @@ public sealed class StdInteraction(
 
         return Succeed(new VBVariantValue(VBEmptyValue.Empty));
     }
-
-    // whether a class is, or implements, another.
-    private static bool IsOrImplements(VBClassModuleSymbol classModule, VBClassModuleSymbol target, HashSet<string> visited)
-        => classModule.Uri.AbsoluteUri == target.Uri.AbsoluteUri
-            || visited.Add(classModule.Uri.AbsoluteUri) && classModule.ImplementedInterfaces.Any(implemented => IsOrImplements(implemented, target, visited));
 
     private static VBTypeMemberSymbol? MemberOf(IReadOnlyList<VBTypeMemberSymbol> candidates, VBCallType callType)
     {
@@ -499,37 +491,31 @@ public sealed class StdInteraction(
         return new VBRuntimeValue<VBRuntimeArrayValue>(new VBRuntimeArrayValue(collected));
     }
 
-    // what the argument of a call written in source is Let-coerced to, from the value alone: a Variant takes it as it is, an object parameter the object
-    // as the reference it is, and a parameter of any other type the object's simple data value (MS-VBAL §5.5.1.2.13).
-    private RuntimeSemanticsEvaluationResult<VBTypedValue> Coerce(VBVariantValue argument, VBType declared)
+    // what a parameter or a variable of the declared type holds of the argument, by the session's own coercion: a Variant takes it as it is; Object and a
+    // class take an object of theirs, or Nothing, as a Set does (MS-VBAL §5.5.2.2), and anything else is a type mismatch, as it is to the IDispatch the
+    // member is called through; any other type is let-coerced to, an object through its default member (MS-VBAL §5.5.1.2.13).
+    private RuntimeSemanticsEvaluationResult Coerce(VBVariantValue argument, VBType declared)
     {
         var value = Unwrapped(argument);
-        if (declared is VBVariantType)
+        if (declared is VBVariantType or VBUnknownType)
         {
-            return RuntimeSemanticsEvaluationResult<VBTypedValue>.Success(argument);
+            return RuntimeSemanticsEvaluationResult.Success(declared is VBVariantType ? argument : value);
         }
 
-        if (value is VBObjectValue && !IsOfObjects(declared))
+        if (session.Callables is not RuntimeCallableBindingFactory { Invoker: RuntimeProcedureInvoker { Executor.Expressions: var expressions } }
+            || expressions is not { LetCoercionProvider: { } letCoercion, SetCoercion: { } setCoercion })
         {
-            var read = ObjectDefaultMember.ValueOf(session, value);
-            if (!read.IsSuccess)
-            {
-                return RuntimeSemanticsEvaluationResult<VBTypedValue>.Error(read.ErrorInfo!);
-            }
-
-            value = read.Result!;
+            return RuntimeSemanticsEvaluationResult.InternalError();
         }
 
-        Func<VBTypedValue, ValueConversionResult>? conversion = value is VBObjectValue ? null : declared switch
+        if (!IsOfObjects(declared))
         {
-            VBNumericType numeric => source => ValueConversions.ToNumeric(source, numeric, session.Environment.Regional),
-            VBStringType => source => ValueConversions.ToText(source, session.Environment.Culture, session.Environment.Regional),
-            VBBooleanType => source => ValueConversions.ToBoolean(source, session.Environment.Regional),
-            VBDateType => source => ValueConversions.ToDate(source, session.Environment.Regional),
-            _ => null,
-        };
+            return ValueLetCoercion.Coerce(letCoercion, session, value, declared, default);
+        }
 
-        return conversion is null ? RuntimeSemanticsEvaluationResult<VBTypedValue>.Success(value) : Convert(value, conversion, declared.Name);
+        return value is VBObjectValue reference && setCoercion.SetCoerces(session, reference.Value, declared)
+            ? RuntimeSemanticsEvaluationResult.Success(value)
+            : Fail(VBRuntimeErrorId.TypeMismatch, $"A value of type {value.TypeInfo.Name} is no object of {declared.Name}.");
     }
 
     #endregion

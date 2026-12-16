@@ -66,7 +66,7 @@ public sealed record class RuntimeCallableBindingFactory(
     private readonly ConcurrentDictionary<VBTypeMemberSymbol, ICallableBinding> _libraryMembers = new(ReferenceEqualityComparer.Instance);
 
     // a member of a library the platform describes: never a symbol the session defines, so never defined again.
-    private static bool IsLibraryMember(VBTypeMemberSymbol member) => member.GetProperty(SymbolProperties.ExternalTarget) is { Length: > 0 };
+    internal static bool IsLibraryMember(VBTypeMemberSymbol member) => member.GetProperty(SymbolProperties.ExternalTarget) is { Length: > 0 };
 
     // a Declare names a native library: it has no body in the workspace and no target the standard library knows, and what it is is in its type.
     private static bool IsDeclare(VBTypeMemberSymbol member) => member is VBExternalFunctionMemberSymbol or VBExternalSubMemberSymbol;
