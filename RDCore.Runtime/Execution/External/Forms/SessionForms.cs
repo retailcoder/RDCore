@@ -838,6 +838,13 @@ internal static class FormHandlers
 
         // MS-VBAL §5.4.2.20: an argument passed by reference is a location the handler can write to, which is where the cancellation is read from.
         var parameters = MemberParameters.WithoutMe(MemberParameters.Of(handler)).ToArray();
+
+        // MS-VBAL §5.3.1.8: the event's parameters are Integers, and a procedure of its name that declares others is no handler of it (RDC00407).
+        if (parameters.Length != given.Length || parameters.Any(parameter => parameter.ResolvedType is not VBIntegerType))
+        {
+            return RuntimeSemanticsEvaluationResult.Success(VBVoidValue.Void);
+        }
+
         var values = given.Select(value => new VBIntegerValue(value)).ToArray();
         var temporaries = new List<MemoryAddress>();
         var arguments = new List<IRuntimeValue> { new VBObjectValue(form).RuntimeValue };
@@ -846,7 +853,7 @@ internal static class FormHandlers
         {
             for (var index = 0; index < parameters.Length; index++)
             {
-                var value = index < values.Length ? values[index] : new VBIntegerValue(0);
+                var value = values[index];
                 if (RuntimeProcedureInvoker.IsByRef(parameters[index].ParameterKind)
                     && session.Storage.TryAllocate(VBIntegerType.TypeInfo.DefaultValue.Size, new ValueBindingHandle(value.RuntimeValue), out var address))
                 {

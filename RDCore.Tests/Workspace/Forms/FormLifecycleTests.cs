@@ -81,6 +81,13 @@ public sealed class FormLifecycleTests
             new[] { "Initialize", "QueryClose1", "kept 7" },
             await RunAsync("CancelClose = True", "LifeForm.Counter = 7", "Unload LifeForm", "CancelClose = False", "Debug.Print \"kept\"; LifeForm.Counter"));
 
+    // MS-VBAL §5.3.1.8: a procedure of the event's name that does not declare its parameters is no handler of it, and is not called (RDC00407).
+    [TestMethod]
+    public async Task AQueryCloseThatDeclaresOtherParameters_IsNotCalled()
+        => CollectionAssert.AreEqual(
+            new[] { "Initialize", "Terminate" },
+            await RunWithFormAsync(LifeForm().Replace("(Cancel As Integer, CloseMode As Integer)", "(ByVal Cancel As Object, CloseMode As Integer)"), "Unload LifeForm"));
+
     // L12, L55: the default instance, once unloaded, is let go of: the next reference loads another, and a variable that held the first holds it still.
     [TestMethod]
     public async Task AnUnloadedDefaultInstance_IsMadeAgainByTheNextReference()
