@@ -867,7 +867,9 @@ public sealed partial class CompiledActivation : ILightActivation
             return invoked.Member;
         }
 
-        if (InvokedOf(called, actual) is not { } member)
+        // a library's member knows no cell of the activation (CellReference): the interpreter gives it a variable by reference, at the variable's address.
+        if (InvokedOf(called, actual) is not { } member
+            || called.ByReference.Contains(true) && RuntimeCallableBindingFactory.IsLibraryMember(member))
         {
             return null;
         }

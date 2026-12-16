@@ -596,6 +596,19 @@ public sealed class LateBoundClassTests
         CollectionAssert.AreEqual(error == "0" ? new[] { "Link", "LinkOptRef", "Peer" } : [], server.Calls.ToArray());
     }
 
+    // MS-VBAL §5.3.1.11: compiled code holds a variable it passes by reference in a cell, which a library's member knows nothing of: the member is given the
+    // variable, early bound and late bound, where a class of the workspace has a member of the same name and parameters.
+    [TestMethod]
+    [DataRow("n.Mark i", DisplayName = "early bound")]
+    [DataRow("Set o = n: o.Mark i", DisplayName = "late bound")]
+    public async Task ANumericVariable_GivenByReferenceToALibrarysMember_IsGivenByCompiledCode(string statement)
+    {
+        var (output, server) = await RunRing(VBExecutionEngine.Compiled, $"Dim i As Long\r\ni = 5\r\nSet n = New Ring.Node\r\n{statement}");
+
+        Assert.AreEqual("0", output.First().Trim(), string.Join(",", output));
+        CollectionAssert.AreEqual(new[] { "Mark" }, server.Calls.ToArray());
+    }
+
     // an object of an unrelated class is a type mismatch there, as it is for a parameter of any other library class: the member is not called.
     [TestMethod]
     [DataRow(VBExecutionEngine.Interpreter, "Set c.N.Peer = New Other")]
