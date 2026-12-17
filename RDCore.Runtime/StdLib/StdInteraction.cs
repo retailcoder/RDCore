@@ -324,7 +324,7 @@ public sealed class StdInteraction(
             // any type, which keeps its type (a Long incremented is a Long); a variable of another type than the parameter's, a Variant among them, is a type
             // mismatch, and the member is not called.
             // A library's member knows no cell of the session's: it is given the variable's value.
-            var type = CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType);
+            var type = parameter.ResolvedType;
             if (!isValue && RuntimeProcedureInvoker.IsByRef(parameter.ParameterKind) && args[argument].Handle is VariantReferenceBindingHandle variable)
             {
                 var isOfItsType = RuntimeExpressionEvaluator.IsOfDeclaredType(parameter, variable.DeclaredType);

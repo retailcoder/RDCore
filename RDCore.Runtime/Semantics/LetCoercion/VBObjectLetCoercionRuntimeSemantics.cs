@@ -5,7 +5,6 @@ using RDCore.SDK;
 using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Expressions;
 using RDCore.SDK.Model.Errors;
-using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.VBProject;
 using RDCore.SDK.Model.Types;
@@ -146,8 +145,8 @@ public record class VBObjectLetCoercionRuntimeSemantics(
         => Expressions is { } expressions
             ? expressions.OmittedArgument(session, parameter)
             : RuntimeSemanticsEvaluationResult.Success(parameter.DefaultValue is null
-                ? RuntimeProcedureInvoker.OmittedArgumentValue(session, parameter)
-                : CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType).DefaultValue);
+                ? RuntimeProcedureInvoker.OmittedArgumentValue(parameter)
+                : parameter.ResolvedType.DefaultValue);
 
     /// <summary>
     /// 💥 Creates and returns a new <see cref="RuntimeSemanticsEvaluationResult"/> with a <see cref="VBRuntimeErrorId.ObjectVariableOrWithBlockVariableNotSet"/> error.

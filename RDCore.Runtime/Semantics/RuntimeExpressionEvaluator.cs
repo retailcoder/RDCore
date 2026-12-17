@@ -722,7 +722,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
         if (parameter.DefaultValue is not { } declaredDefault)
         {
-            return RuntimeSemanticsEvaluationResult.Success(RuntimeProcedureInvoker.OmittedArgumentValue(session, parameter));
+            return RuntimeSemanticsEvaluationResult.Success(RuntimeProcedureInvoker.OmittedArgumentValue(parameter));
         }
 
         if (LetCoercionProvider is null)
@@ -736,12 +736,10 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return foldResult;
         }
 
-        // the type the parameter has where the member is used: a class of the library not read when the member was, resolved (CurrentTypes).
-        var type = CurrentTypes.Of(session.Symbols.Resolver, parameter.ResolvedType);
         var folded = foldResult.Result!;
         if ((folded is VBVariantValue { TypedValue: var held } ? held : folded) is VBObjectValue nothing && nothing.IsNothing())
         {
-            switch (type)
+            switch (parameter.ResolvedType)
             {
                 case VBObjectType or VBClassType:
                     return RuntimeSemanticsEvaluationResult.Success(nothing);
@@ -752,7 +750,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
         // the conversion is located at the default itself, the expression it converts, which is in the callee's declaration.
         var defaultFrame = new LetCoercionStackFrame(declaredDefault.Identity, InputIndex.CoercionSourceValue,
-            folded, new VBTypeDescValue(type), ConversionSite.Argument);
+            folded, new VBTypeDescValue(parameter.ResolvedType), ConversionSite.Argument);
         var defaultCoercion = LetCoercionProvider.EvaluateLetCoercionSemantics(session.Symbols.Resolver, declaredDefault, defaultFrame);
         if (!defaultCoercion.IsApplicable)
         {
@@ -1616,9 +1614,6 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
         // the value parameter is the last one, and the ones before it are what the property is indexed by.
         var valueParameter = parameters[^1];
-        // a library reads a class at a time: a name it could not bind then, as the class that declares the member, is resolved here, where the member is used: any
-        // other type is asked nothing, as for an argument (BindValue).
-        var valueType = valueParameter.ResolvedType is VBUnresolvedType unresolved ? CurrentTypes.Of(session.Symbols.Resolver, unresolved) : valueParameter.ResolvedType;
         if (BindArguments(session, context, parameters.RemoveAt(parameters.Length - 1), indexArguments, out var arguments, out _, borrowed,
                 dispatchedThrough: dispatchedThrough) is { } bindingError)
         {
@@ -1633,7 +1628,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
                 return RuntimeSemanticsEvaluationResult.InternalError();
             }
 
-            var setResult = SetCoercion.EvaluateSetCoercion(session, source, value, valueType);
+            var setResult = SetCoercion.EvaluateSetCoercion(session, source, value, valueParameter.ResolvedType);
             if (!setResult.IsSuccess)
             {
                 return setResult;
@@ -1641,13 +1636,13 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
             coerced = setResult.Result!;
         }
-        else if (valueType is VBVariantType or VBObjectType or VBClassType && HeldObject(value) is { } given && SetCoercion is { } objectCoercion)
+        else if (valueParameter.ResolvedType is VBVariantType or VBObjectType or VBClassType && HeldObject(value) is { } given && SetCoercion is { } objectCoercion)
         {
             // RD-VBAL §5.4.3.8: MS-VBA gives a Variant value parameter the object a Let assigns as it is, early bound or late bound, where MS-VBAL evaluates
             // it as a simple data value: what happens to it is up to the procedure, or the server (observed in Excel: Range.Value = Nothing is Excel's
             // error 1004, a Dictionary's Item reads the object's default member itself). A value parameter of a class or Object is given the object, or
             // Nothing, as a Set would give it, where MS-VBAL Let-coerces its default member's value to the object type (§5.5.1.2.13: 424, 91 for Nothing).
-            var passed = objectCoercion.EvaluateSetCoercion(session, source, given, valueType);
+            var passed = objectCoercion.EvaluateSetCoercion(session, source, given, valueParameter.ResolvedType);
             if (!passed.IsSuccess)
             {
                 return passed;
@@ -1659,7 +1654,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         {
             var letResult = LetCoercionProvider.EvaluateLetCoercionSemantics(
                 session.Symbols.Resolver, source,
-                new LetCoercionStackFrame(source.Identity, InputIndex.CoercionSourceValue, value, new VBTypeDescValue(valueType), ConversionSite.Argument));
+                new LetCoercionStackFrame(source.Identity, InputIndex.CoercionSourceValue, value, new VBTypeDescValue(valueParameter.ResolvedType), ConversionSite.Argument));
             if (!letResult.IsApplicable)
             {
                 return RuntimeSemanticsEvaluationResult.InternalError();
@@ -1672,7 +1667,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
                 // a value that is no object, given late bound to a value parameter of a class or Object, is a type mismatch too, not error 424 (observed in
                 // Excel).
                 return RuntimeSemanticsEvaluationResult.Error(
-                    valueType is VBObjectType or VBClassType && HeldObject(value) is null
+                    valueParameter.ResolvedType is VBObjectType or VBClassType && HeldObject(value) is null
                         && letResult.ErrorInfo!.ErrorId == (int)VBRuntimeErrorId.ObjectRequired && IsLateBound(session, context, reachedThrough)
                         ? VBRuntimeErrorInfo.For(VBRuntimeErrorId.TypeMismatch, source.SourceLocation, letResult.ErrorInfo.Verbose)
                     : HeldObject(value) is not null && letResult.ErrorInfo!.ErrorId == (int)VBRuntimeErrorId.ObjectDoesntSupportThisPropertyOrMethod
@@ -2829,12 +2824,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     {
         bound = null!;
 
-        // a library reads a class at a time: a name it could not bind then, as the class of its own, is resolved here, where the member is used. Any other
-        // type is asked nothing: a class would be looked up, and a copy of its type made, at every call.
-        var parameterType = parameter.ResolvedType is VBUnresolvedType unresolved ? CurrentTypes.Of(session.Symbols.Resolver, unresolved) : parameter.ResolvedType;
-
         // a scalar or a String a call returned, passed to a Variant: the Variant holds it as it is, of its own type (MS-VBAL §5.5.1.2.12).
-        if (!external && parameterType is VBVariantType && TryHoldInVariant(value, out var held))
+        if (!external && parameter.ResolvedType is VBVariantType && TryHoldInVariant(value, out var held))
         {
             bound = held;
             return null;
@@ -2848,10 +2839,10 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         // a parameter passed by address (ObjPtr) is given the object where it is, or in a temporary (below).
         if (SetCoercion is { } setCoercion
             && HeldObject(value) is { } passedObject
-            && parameterType is VBClassType or VBObjectType or VBVariantType
+            && parameter.ResolvedType is VBClassType or VBObjectType or VBVariantType
             && !(anyByAddress && parameter.GetProperty(SymbolProperties.PassedByAddress)))
         {
-            var setResult = setCoercion.EvaluateSetCoercion(session, argumentNode, passedObject, parameterType);
+            var setResult = setCoercion.EvaluateSetCoercion(session, argumentNode, passedObject, parameter.ResolvedType);
             if (!setResult.IsSuccess)
             {
                 return setResult;
@@ -2862,7 +2853,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         }
 
         // `As Any` has no type to coerce to: the argument is passed as what it is.
-        if (external && parameterType is VBUnknownType)
+        if (external && parameter.ResolvedType is VBUnknownType)
         {
             bound = value.RuntimeValue;
             return null;
@@ -2871,7 +2862,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         // a library member's `As Any` is given an address (VarPtr): what is no variable is passed in a temporary of the statement, which has one until
         // the statement is over (MS-VBA: VarPtr(1) is not 0, and two of one statement differ - ArgumentTemporary).
         var typedByAddress = anyByAddress && parameter.GetProperty(SymbolProperties.PassedByAddress);
-        if (anyByAddress && parameterType is VBUnknownType || typedByAddress)
+        if (anyByAddress && parameter.ResolvedType is VBUnknownType || typedByAddress)
         {
             var passed = value;
 
@@ -2885,10 +2876,10 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             // a parameter of a type of its own is given a temporary of that type: StrPtr(5) is the address of the characters of "5"
             // (StdLibByAddressAttribute).
             // An object is one as it is: ObjPtr(New Thing) is the address of the new object's interface.
-            if (typedByAddress && !(parameterType is VBObjectType && HeldObject(passed) is not null))
+            if (typedByAddress && !(parameter.ResolvedType is VBObjectType && HeldObject(passed) is not null))
             {
                 var temporaryFrame = new LetCoercionStackFrame(argumentNode.Identity, InputIndex.CoercionSourceValue,
-                    passed, new VBTypeDescValue(parameterType), ConversionSite.Argument);
+                    passed, new VBTypeDescValue(parameter.ResolvedType), ConversionSite.Argument);
                 var coerced = LetCoercionProvider!.EvaluateLetCoercionSemantics(session.Symbols.Resolver, argumentNode, temporaryFrame);
                 if (!coerced.IsSuccess)
                 {
@@ -2917,14 +2908,14 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         // this exact same path (MS-VBAL §5.3.1.11's own "otherwise" case) - a fresh local, never a
         // reported error.
         // by its plan when it can be: a number, a Boolean, a date or a String let-coerced to a parameter of a type a plan converts to.
-        if (TryConvertUnobserved(value, parameterType, out var planned))
+        if (TryConvertUnobserved(value, parameter.ResolvedType, out var planned))
         {
             bound = planned.RuntimeValue;
             return null;
         }
 
         var coercionFrame = new LetCoercionStackFrame(argumentNode.Identity, InputIndex.CoercionSourceValue,
-            value, new VBTypeDescValue(parameterType), ConversionSite.Argument);
+            value, new VBTypeDescValue(parameter.ResolvedType), ConversionSite.Argument);
         var coercionResult = LetCoercionProvider!.EvaluateLetCoercionSemantics(session.Symbols.Resolver, argumentNode, coercionFrame);
         if (!coercionResult.IsApplicable)
         {
@@ -2936,7 +2927,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             // goes through makes it, and not error 424; the member is not entered (observed in VB6: a class's method and PaintPicture's picture).
             var error = coercionResult.ErrorInfo!;
             return RuntimeSemanticsEvaluationResult.Error(
-                error.ErrorId == (int)VBRuntimeErrorId.ObjectRequired && parameterType is VBObjectType or VBClassType
+                error.ErrorId == (int)VBRuntimeErrorId.ObjectRequired && parameter.ResolvedType is VBObjectType or VBClassType
                     && HeldObject(value) is null && IsLateBound(session, context, reachedThrough)
                     ? VBRuntimeErrorInfo.For(VBRuntimeErrorId.TypeMismatch, error.Location, error.Verbose)
                     : AsDispatched(session, context, dispatchedThrough, error));
@@ -3904,7 +3895,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // array's declared type is an array of its element type, whether it has fixed bounds or none (§5.2.3.1.3): a fixed-size array is passed to an
     // `A() As Long` parameter by reference, as a resizable one is. The element types match as they are, but for two Enums: an array of an Enum is no array
     // of Long, and is an array of another Enum (observed in Excel).
-    internal static bool IsOfDeclaredType(VBParameterSymbol parameter, VBType variableType)
+    private static bool IsOfDeclaredType(VBParameterSymbol parameter, VBType variableType)
         => (parameter.ResolvedType, variableType) is (VBArrayType parameterArray, VBArrayType variableArray)
             ? IsSameDeclaredType(parameterArray.ItemType, variableArray.ItemType) || parameterArray.ItemType is VBEnumType && variableArray.ItemType is VBEnumType
             : IsSameDeclaredType(VBEnumType.AsDeclaredType(parameter.ResolvedType), VBEnumType.AsDeclaredType(variableType));

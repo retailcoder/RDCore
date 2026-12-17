@@ -275,12 +275,9 @@ public sealed class AutomationCallProvider(IRuntimeSession session, IAutomationS
                 continue;
             }
 
-            // a name the library could not bind as a class it had not read yet is resolved where the member is used (see RuntimeExpressionEvaluator.InvokeAssignment).
-            var parameterType = CurrentTypes.Of(resolver, parameter.ResolvedType);
-
             IBindingHandle? addressed = null;
             VBType? referenced = null;
-            while (argument is VBRuntimeReference reference && resolver.TryRead(reference, parameterType, out var cell))
+            while (argument is VBRuntimeReference reference && resolver.TryRead(reference, parameter.ResolvedType, out var cell))
             {
                 addressed ??= cell;
                 referenced ??= reference.DeclaredType;
@@ -288,11 +285,11 @@ public sealed class AutomationCallProvider(IRuntimeSession session, IAutomationS
             }
 
             // MS-VBAL §5.3.1.11: a variable passed to a Variant parameter is the variable, of the type it is declared - which is what the server is given, by reference.
-            var declared = referenced ?? parameterType;
+            var declared = referenced ?? parameter.ResolvedType;
 
             var typed = TypedAs(declared, argument);
             // an object of the session is given as MS-VBA gives one: the server holds a stand-in for it (SessionObjectHost).
-            var converted = AutomationMarshaller.ToAutomation(typed, _objects.ToServer, omitEmpty: parameter.IsOptional && parameterType is VBVariantType);
+            var converted = AutomationMarshaller.ToAutomation(typed, _objects.ToServer, omitEmpty: parameter.IsOptional && parameter.ResolvedType is VBVariantType);
             passed.Add(converted, declared, parameter.ParameterKind is ParameterKind.ImplicitByRef or ParameterKind.ExplicitByRef ? addressed : null);
         }
 
