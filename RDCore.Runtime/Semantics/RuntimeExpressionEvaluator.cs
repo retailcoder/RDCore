@@ -3077,7 +3077,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             && named.Variable is ITypedSymbol { ResolvedType: var declaredAs } && BindingOf(session, named) is (var variableCell, null)
             && variableCell.BindingCapabilities.HasFlag(BindingCapabilities.SetValue))
         {
-            if (declaredAs is VBArrayType or VBUserDefinedType or VBFixedStringType)
+            if (declaredAs is VBUserDefinedType or VBFixedStringType)
             {
                 return false;
             }
@@ -3100,7 +3100,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return false;
         }
 
-        if (reference.DeclaredType is VBArrayType or VBUserDefinedType or VBFixedStringType)
+        if (reference.DeclaredType is VBUserDefinedType or VBFixedStringType)
         {
             return false;
         }
