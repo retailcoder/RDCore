@@ -15,8 +15,8 @@ using System.Collections.Immutable;
 namespace RDCore.Runtime.Compiled;
 
 // what compiled code does of a call of a member of a class of the standard library on an object it reaches: the member called as the interpreter calls it
-// (CompiledActivation.CallLibraryMember), on the object of an object variable of the activation, of an object field of one of its records, or of the
-// enclosing With block.
+// (CompiledActivation.CallLibraryMember), on the object of an object variable of the activation, of an object field of one of its records, of an
+// element of an array, or of the enclosing With block.
 internal sealed partial class ProcedureAnalysis
 {
     // the members of the standard library's classes compiled code calls on an object, each pure: what it returns is computed from the object and the
@@ -32,8 +32,8 @@ internal sealed partial class ProcedureAnalysis
             && CompiledLibraryMembers.Contains(target) && StandardLibrary.IsLibraryMember(symbol);
 
     // a call of such a member, as the binder binds it: named (`C.Count`, `C.Item(1)`, `.Count` in a With block), or the default member of an object an
-    // object variable or a record's object field holds, given the arguments that index it (`C(1)`, `this.Values(this.Index)`, MS-VBAL §5.6.13). The
-    // member, its arguments, and the object it is called on; none for anything else.
+    // object variable, a record's object field or an element of an array holds, given the arguments that index it (`C(1)`, `this.Values(this.Index)`, MS-VBAL
+    // §5.6.13). The member, its arguments, and the object it is called on; none for anything else.
     private (VBTypeMemberSymbol Member, ImmutableArray<BoundArgument> Arguments, int? Receiver, int? With, FieldPath? Held)? LibraryMemberCallOf(BoundNode node)
     {
         switch (node)
@@ -50,9 +50,8 @@ internal sealed partial class ProcedureAnalysis
                     && DefaultLibraryMemberOf(declared) is { } member && ArgumentsOf(member, index) is { } indexing:
                 return (member, indexing, slot, null, null);
 
-            case BoundMember { IsLateBound: false, DeclaredClass: null, Member: null, Arguments: { } index, Access: var access }
-                when ObjectFieldOf(Bind(access)) is { } path
-                    && _evaluator.DeclaredTypeOf(_session, access, new RuntimeEvaluationContext(_procedure.Uri)) is VBClassType { Symbol: var declared }
+            case BoundMember or BoundIndex
+                when IndexedObjectOf(node) is var (path, declared, index)
                     && DefaultLibraryMemberOf(declared) is { } member && ArgumentsOf(member, index) is { } fieldIndexing:
                 return (member, fieldIndexing, null, null, path);
 
