@@ -265,8 +265,8 @@ internal sealed partial class ProcedureEmitter
                 marked = step.Offset;
             }
 
-            // every instruction boundary is a safepoint: under the random walk-back the activation may be handed to the interpreter at any of them, and not
-            // only where it polls for a program to stop - which a step that polls already does, before it.
+            // every instruction boundary is a safepoint: under the random walk-back the activation may be handed to the interpreter at any of them, and not only
+            // where it polls for a program to stop - which a step that polls already does, before it.
             if (CompiledExecution.WalksBackAtRandom && step is not (LoopBackStep or ForNextStep or VariantForNextStep or ForEachNextStep) && !(step is JumpStep jump && jump.Target <= jump.Offset))
             {
                 EmitPoll(step.Offset);
@@ -909,11 +909,11 @@ internal sealed partial class ProcedureEmitter
     // the call made, what it returned in integral or floating, by its kind.
     private (LocalBuilder Integral, LocalBuilder Floating) EmitCallOf(CallStep call, Label failure)
     {
-        // the arguments, each held where it is - a variable, a constant - or in a local of its own; one that fails fails the instruction before anything is
-        // called. A String compiled code reads nothing of - one that ends with a lone byte, or is held in no cell of its own - is the interpreter's: the
-        // instruction is run by it alone, as a Let of one is. They are evaluated in the order of the call (CompiledCallee.Order): of one bound early, the calls
-        // first, left to right, then the others, right to left, an argument that is no call, whose calls no call follows, evaluated whole with the calls; of
-        // one bound late, left to right as written.
+        // the arguments, each held where it is - a variable, a constant - or in a local of its own; one that fails fails the instruction before anything is called.
+        // A String compiled code reads nothing of - one that ends with a lone byte, or is held in no cell of its own - is the interpreter's: the instruction
+        // is run by it alone, as a Let of one is. They are evaluated in the order of the call (CompiledCallee.Order): of one bound early, the calls first, left
+        // to right, then the others, right to left, an argument that is no call, whose calls no call follows, evaluated whole with the calls; of one bound
+        // late, left to right as written.
         var arguments = new Operand[call.Arguments.Count];
         var order = _analysis.Callees[call.Callee].Order;
         Debug.Assert(order.Count == arguments.Length, "the analysis orders every argument of the call");
@@ -1048,8 +1048,8 @@ internal sealed partial class ProcedureEmitter
             _il.Emit(OpCodes.Brfalse, indirect);
             var given = EmitTemporaries(call, arguments);
 
-            // a CLR exception the callee lets out - a defect of the platform, which no handler of the program catches - takes its activation off the stack as
-            // it goes by (CompiledActivation.AbandonDirectCall): what is on the stack after is what was before the call.
+            // a CLR exception the callee lets out - a defect of the platform, which no handler of the program catches - takes its activation off the stack as it
+            // goes by (CompiledActivation.AbandonDirectCall): what is on the stack after is what was before the call.
             _il.BeginExceptionBlock();
 
             // the typed entry takes no String argument: its activation is given the text, or the cell of the variable given by reference, in the slot of
@@ -2272,8 +2272,7 @@ internal sealed partial class ProcedureEmitter
                 return new Operand(result, 0, 0);
             }
 
-            // a Variant of the subtype it is speculated to hold is converted as its payload is (TryConvertExactly's TryConvertPayload); one of another, as any
-            // is.
+            // a Variant of the subtype it is speculated to hold is converted as its payload is (TryConvertExactly's TryConvertPayload); one of another, as any is.
             case UnvariantNode unvariant:
             {
                 var integral = _il.DeclareLocal(typeof(long));
