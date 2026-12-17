@@ -49,7 +49,7 @@ namespace RDCore.Runtime.Execution;
 public sealed class RuntimeProcedureInvoker(IRuntimeSession Session, IReadOnlyDictionary<SemanticId, InstructionList> Bodies, ProcedureExecutor Executor) : IProcedureInvoker
 {
     // the interpreter this invoker runs the procedures with.
-    private ProcedureExecutor Executor { get; } = Executor;
+    internal ProcedureExecutor Executor { get; } = Executor;
 
     /// <inheritdoc/>
     public RuntimeSemanticsEvaluationResult Invoke(VBTypeMemberSymbol procedure, IRuntimeSymbolResolver resolver, IRuntimeValue[] arguments)
