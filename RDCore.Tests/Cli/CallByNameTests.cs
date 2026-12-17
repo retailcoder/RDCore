@@ -416,7 +416,7 @@ public sealed class CallByNameTests
     [DataRow("CallByName t, \"Shade\", VbMethod, \"x\"", "e13", DisplayName = "text, to an Enum")]
     [DataRow("c = 1: CallByName t, \"Shades\", VbMethod, c: Debug.Print c", "2,e0", DisplayName = "an Enum's variable, by reference")]
     [DataRow("CallByName t, \"Listed\", VbMethod, 5", "e13", DisplayName = "a number, to an array")]
-[DataRow("CallByName t, \"Listed\", VbMethod, a", "2,e0", DisplayName = "an array's variable, by reference")]
+    [DataRow("CallByName t, \"Listed\", VbMethod, a", "2,e0", DisplayName = "an array's variable, by reference")]
     public async Task AParameterOfNoSimpleType_IsGivenWhatItCanHold(string statement, string printed)
         => Assert.AreEqual(printed, string.Join(",", await ProbeTaker(statement)));
 
