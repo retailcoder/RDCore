@@ -1216,6 +1216,14 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return (objectValue.RuntimeValue, implementation);
         }
 
+        // an object a server holds, reached through Object or Variant, is asked for the name and given the arguments as they are: the server says what it
+        // takes, whatever its library declares (MS-VBA, observed in Excel with Excel's own objects).
+        if (Execution.External.Automation.LateBinding.IsHeldByAServer(session, objectValue.Value) && IsLateBound(session, context, ownerExpression))
+        {
+            return (objectValue.RuntimeValue,
+                Execution.External.Automation.LateBinding.MemberOf(instance.ClassModule, memberName, RDCore.External.Automation.AutomationInvocation.Get));
+        }
+
         if (InvocableMemberOf(session, context, instance.ClassModule, memberName) is { } member)
         {
             return (objectValue.RuntimeValue, member);

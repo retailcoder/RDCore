@@ -84,6 +84,12 @@ internal static class LateBinding
         => session.Symbols.TryGetInstance(identity, out var instance) && IsLateBound(instance.ClassModule);
 
     /// <summary>
+    /// Whether the object <paramref name="identity"/> is one an automation server holds, whose members are reached by name whatever its class is.
+    /// </summary>
+    public static bool IsHeldByAServer(IRuntimeSession session, SDK.Model.Values.Runtime.VBRuntimeObjectId identity)
+        => session.ExternalObjects.TryGet(identity, out var owner, out _) && owner is IAutomationServer;
+
+    /// <summary>
     /// The member of a late-bound class a name reaches, the way it is reached: read or called (<see cref="AutomationInvocation.Get"/>), or assigned
     /// (<see cref="AutomationInvocation.Let"/>, <see cref="AutomationInvocation.Set"/>).
     /// </summary>

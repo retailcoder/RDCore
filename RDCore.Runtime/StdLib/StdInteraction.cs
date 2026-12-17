@@ -215,7 +215,9 @@ public sealed class StdInteraction(
         }
 
         // a late-bound object is called by the name, as the call type says: its arguments are the member's ParamArray, and an assignment's value is the last.
-        if (Execution.External.Automation.LateBinding.IsLateBound(instance.ClassModule))
+        // So is any object a server holds, whatever its class declares: the server says what it takes (MS-VBA, observed in Excel with Excel's own objects).
+        if (Execution.External.Automation.LateBinding.IsLateBound(instance.ClassModule)
+            || Execution.External.Automation.LateBinding.IsHeldByAServer(session, objectValue.Value))
         {
             var assigns = callType is VBCallType.VBLet or VBCallType.VBSet;
             if (assigns && args.Length == 0)
@@ -287,7 +289,6 @@ public sealed class StdInteraction(
                 $"'{target.Name}' takes {parameters.Length} argument(s), and was given {args.Length}.");
         }
 
-        var isLibraryMember = RuntimeCallableBindingFactory.IsLibraryMember(target);
         var bound = new IRuntimeValue[parameters.Length];
         for (var index = 0; index < parameters.Length; index++)
         {
@@ -300,7 +301,8 @@ public sealed class StdInteraction(
                 continue;
             }
 
-            if (!isValue && index >= given)
+            // an argument skipped is one left out, as in a call written in source; a Variant parameter that declares no default is Missing either way.
+            if (!isValue && (index >= given || Unwrapped(args[argument]) is VBMissingValue))
             {
                 if (!parameter.IsOptional)
                 {
@@ -323,12 +325,11 @@ public sealed class StdInteraction(
             // caller's variable, or the element of its array (observed in Excel). A Variant parameter is given a variable of
             // any type, which keeps its type (a Long incremented is a Long); a variable of another type than the parameter's, a Variant among them, is a type
             // mismatch, and the member is not called.
-            // A library's member knows no cell of the session's: it is given the variable's value.
             var type = parameter.ResolvedType;
             if (!isValue && RuntimeProcedureInvoker.IsByRef(parameter.ParameterKind) && args[argument].Handle is VariantReferenceBindingHandle variable)
             {
                 var isOfItsType = RuntimeExpressionEvaluator.IsOfDeclaredType(parameter, variable.DeclaredType);
-                if (!isLibraryMember && (isOfItsType || type is VBVariantType))
+                if (isOfItsType || type is VBVariantType)
                 {
                     bound[index] = new CellReference(variable.Variable, isOfItsType ? null : variable.DeclaredType);
                     continue;
@@ -352,7 +353,9 @@ public sealed class StdInteraction(
             bound[index] = SymbolAddressTable.BoxedValue(coerced.Result!);
         }
 
-        var called = callables.ForMember(target, objectValue.RuntimeValue).Call(session.Symbols.Resolver, bound);
+        var called = RuntimeCallableBindingFactory.IsLibraryMember(target)
+            ? CellReference.CallAtAddresses(session, bound, 0, given => callables.ForMember(target, objectValue.RuntimeValue).Call(session.Symbols.Resolver, given))
+            : callables.ForMember(target, objectValue.RuntimeValue).Call(session.Symbols.Resolver, bound);
         if (!called.IsSuccess)
         {
             return CallFailed(called);
@@ -485,7 +488,7 @@ public sealed class StdInteraction(
         var collected = new VBResizableArrayValue([(0, values.Length - 1)], VBVariantType.TypeInfo);
         for (var index = 0; index < values.Length; index++)
         {
-            collected.TrySetElement(BindingKnowledge.NewCell(values[index]), index);
+            collected.TrySetElement(values[index].Handle is VariantReferenceBindingHandle variable ? variable : BindingKnowledge.NewCell(values[index]), index);
         }
 
         return new VBRuntimeValue<VBRuntimeArrayValue>(new VBRuntimeArrayValue(collected));
@@ -511,6 +514,12 @@ public sealed class StdInteraction(
         if (!IsOfObjects(declared))
         {
             return ValueLetCoercion.Coerce(letCoercion, session, value, declared, default);
+        }
+
+        // Empty written as an expression is Nothing to a parameter of an object, and a variable that holds it is a type mismatch (MS-VBA, observed in Excel).
+        if (value is VBEmptyValue && argument.Handle is not VariantReferenceBindingHandle)
+        {
+            return RuntimeSemanticsEvaluationResult.Success(VBObjectValue.Nothing);
         }
 
         return value is VBObjectValue reference && setCoercion.SetCoerces(session, reference.Value, declared)

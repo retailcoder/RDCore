@@ -867,9 +867,7 @@ public sealed partial class CompiledActivation : ILightActivation
             return invoked.Member;
         }
 
-        // a library's member knows no cell of the activation (CellReference): the interpreter gives it a variable by reference, at the variable's address.
-        if (InvokedOf(called, actual) is not { } member
-            || called.ByReference.Contains(true) && RuntimeCallableBindingFactory.IsLibraryMember(member))
+        if (InvokedOf(called, actual) is not { } member || called.Site is { IsLateBound: true } && RuntimeCallableBindingFactory.IsLibraryMember(member))
         {
             return null;
         }
@@ -969,7 +967,9 @@ public sealed partial class CompiledActivation : ILightActivation
         arguments[0] = receiver;
         var expressions = _executor.Expressions;
         var result = expressions.Bindings is { } bindings
-            ? bindings.ForMember(member).Call(_session.Symbols.Resolver, arguments)
+            ? called.TakesReferences && RuntimeCallableBindingFactory.IsLibraryMember(member)
+                ? CellReference.CallAtAddresses(_session, arguments, 1, given => bindings.ForMember(member).Call(_session.Symbols.Resolver, given))
+                : bindings.ForMember(member).Call(_session.Symbols.Resolver, arguments)
             : expressions.ProcedureInvoker is { } invoker ? invoker.Invoke(member, _session.Symbols.Resolver, arguments) : RuntimeSemanticsEvaluationResult.InternalError();
         return Returned(called, result, out integral, out floating);
     }
