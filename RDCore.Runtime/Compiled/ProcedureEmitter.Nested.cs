@@ -95,7 +95,7 @@ internal sealed partial class ProcedureEmitter
     private Operand EmitNestedCall(CallNode node, Label failure)
     {
         var offset = _knowingAt;
-        var (integral, floating) = EmitCallOf(new CallStep(offset, node.Callee, node.Arguments, CallStep.NoResult, node.Receiver)
+        var (integral, floating, plainly) = EmitCallOf(new CallStep(offset, node.Callee, node.Arguments, CallStep.NoResult, node.Receiver)
         {
             WithAt = node.WithAt, ReceiverField = node.ReceiverField, ReceiverCall = node.ReceiverCall,
         }, failure);
@@ -103,6 +103,11 @@ internal sealed partial class ProcedureEmitter
         _called = true;
         _known.Add(new KnownLocal(node.Syntax, node.Kind, returned));
         EmitAfterNestedCall(offset);
+        if (plainly is { } ran)
+        {
+            _il.MarkLabel(ran);
+        }
+
         return new Operand(returned, 0, 0);
     }
 

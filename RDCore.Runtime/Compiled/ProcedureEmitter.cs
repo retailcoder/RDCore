@@ -254,7 +254,15 @@ internal sealed partial class ProcedureEmitter
             _instructions[offset] = _il.DefineLabel();
         }
 
-        EmitEntry();
+        if (_isPlain)
+        {
+            EmitPlainEntry();
+        }
+        else
+        {
+            EmitEntry();
+        }
+
         var marked = -1;
         foreach (var step in _analysis.Steps)
         {
@@ -295,6 +303,13 @@ internal sealed partial class ProcedureEmitter
         EmitKnownFailures();
         EmitFailedCalls();
         EmitFailures();
+        if (_isPlain)
+        {
+            Debug.Assert(!_recovers && !_dispatches && !_unreads, "nothing of a plain procedure is the interpreter's alone");
+            EmitPlainWalkBack();
+            return;
+        }
+
         EmitWalkBack();
         EmitRecover();
         EmitDispatch();
@@ -895,8 +910,8 @@ internal sealed partial class ProcedureEmitter
     // one is evaluated before the call it is given to, and what fails after it fails with what was evaluated known (Fail).
     private void EmitCall(CallStep call)
     {
-        var (integral, floating) = EmitCallOf(call, FailureAt(call.Offset));
-        EmitAfterCall(call, integral, floating);
+        var (integral, floating, plainly) = EmitCallOf(call, FailureAt(call.Offset));
+        EmitAfterCall(call, integral, floating, plainly);
     }
 
     // a call of the activation's settlement of the call callee (CompiledActivation.BeginSettling, OpenPiece, SettleCall), given a piece's owner and whether
@@ -914,8 +929,9 @@ internal sealed partial class ProcedureEmitter
         _il.Emit(OpCodes.Call, Activation.GetMethod(method)!);
     }
 
-    // the call made, what it returned in integral or floating, by its kind.
-    private (LocalBuilder Integral, LocalBuilder Floating) EmitCallOf(CallStep call, Label failure)
+    // the call made, what it returned in integral or floating, by its kind; and, when it may be of a plain entry (EmitPlainCall), the label it goes to when
+    // that returned, which the caller marks past what follows any other call.
+    private (LocalBuilder Integral, LocalBuilder Floating, Label? Plainly) EmitCallOf(CallStep call, Label failure)
     {
         // the arguments, each held where it is - a variable, a constant - or in a local of its own; one that fails fails the instruction before anything is called.
         // A String compiled code reads nothing of - one that ends with a lone byte, or is held in no cell of its own - is the interpreter's: the instruction
@@ -1005,6 +1021,14 @@ internal sealed partial class ProcedureEmitter
         var returnsWhole = _analysis.Callees[call.Callee] is { Use: CallUse.Value, Procedure: var valued }
             && ProcedureAnalysis.ReturnedType(valued) is not SDK.Model.Types.VBVariantType;
         var direct = returnsWhole ? null : _directs[call.Callee];
+        Label? plainly = null;
+        if (!holds && PlainEntryOf(call) is { } plain)
+        {
+            var ran = _il.DefineLabel();
+            plainly = ran;
+            EmitPlainCall(call, plain, arguments, integral, floating, ran, returned);
+        }
+
         if (direct is not null || call.IsOfAMember && !_analysis.Callees[call.Callee].Parameters.Contains(null) && !returnsWhole)
         {
             var indirect = _il.DefineLabel();
@@ -1250,7 +1274,7 @@ internal sealed partial class ProcedureEmitter
             _il.Emit(OpCodes.Call, Activation.GetMethod(nameof(CompiledActivation.EndStatement))!);
         }
 
-        return (integral, floating);
+        return (integral, floating, plainly);
     }
 
     // the object argument given, Set-coerced to the parameter's type as the call is made (CompiledActivation.SetObject), with the activation and the argument's
@@ -1281,9 +1305,8 @@ internal sealed partial class ProcedureEmitter
     }
 
     // a call statement, or a call whose result is assigned whole: after it, nothing of its instruction but that assignment.
-    private void EmitAfterCall(CallStep call, LocalBuilder integral, LocalBuilder floating)
+    private void EmitAfterCall(CallStep call, LocalBuilder integral, LocalBuilder floating, Label? plainly)
     {
-
         // after a wait, a variable compiled code cannot read back (EmitReload): the call's result written into the frame, and the activation the interpreter's
         // from after the call.
         var current = _il.DefineLabel();
@@ -1311,26 +1334,43 @@ internal sealed partial class ProcedureEmitter
         _il.Emit(OpCodes.Stloc, _pc);
         _il.Emit(OpCodes.Br, _unread);
         _il.MarkLabel(current);
-
-        if (call.Result != CallStep.NoResult)
-        {
-            var kind = _analysis.Callees[call.Callee].Result!.Value;
-            var returnedValue = new Operand(ScalarKinds.IsIntegral(kind) ? integral : floating, 0, 0);
-            if (call.Result < 0)
-            {
-                Store(returnedValue, kind, _result!);
-            }
-            else
-            {
-                StoreSlot(returnedValue, kind, call.Result);
-            }
-        }
+        EmitAssignReturned(call, integral, floating);
 
         _il.Emit(OpCodes.Ldarg_0);
         _il.Emit(OpCodes.Call, Activation.GetProperty(nameof(CompiledActivation.WantsInterpreterAfterCall))!.GetMethod!);
         // the procedure edited while the program waited in the callee, or the interpreter wanted: the activation is the interpreter's from after the call, in
         // the body it goes on in - never stepped in the body it was compiled from (CompiledActivation.Interpret).
         _il.Emit(OpCodes.Brtrue, WalkBackAt(call.Offset + 1));
+
+        // a plain procedure that ran to its end changed nothing of what is looked at above: what it returned is assigned, and the activation goes on.
+        if (plainly is { } ran)
+        {
+            var over = _il.DefineLabel();
+            _il.Emit(OpCodes.Br, over);
+            _il.MarkLabel(ran);
+            EmitAssignReturned(call, integral, floating);
+            _il.MarkLabel(over);
+        }
+    }
+
+    // what the call returned, assigned to the variable or the function result variable its statement assigns.
+    private void EmitAssignReturned(CallStep call, LocalBuilder integral, LocalBuilder floating)
+    {
+        if (call.Result == CallStep.NoResult)
+        {
+            return;
+        }
+
+        var kind = _analysis.Callees[call.Callee].Result!.Value;
+        var returnedValue = new Operand(ScalarKinds.IsIntegral(kind) ? integral : floating, 0, 0);
+        if (call.Result < 0)
+        {
+            Store(returnedValue, kind, _result!);
+        }
+        else
+        {
+            StoreSlot(returnedValue, kind, call.Result);
+        }
     }
 
     private readonly Dictionary<int, Label> _failedCalls = [];
@@ -1502,6 +1542,12 @@ internal sealed partial class ProcedureEmitter
     // the activation is handed to the interpreter between two instructions, before this one, when the program is to stop or a debugger is attached.
     private void EmitPoll(int offset)
     {
+        if (_isPlain)
+        {
+            EmitPlainPoll(offset);
+            return;
+        }
+
         _il.Emit(OpCodes.Ldarg_0);
         _il.Emit(OpCodes.Call, Activation.GetProperty(nameof(CompiledActivation.ShouldWalkBack))!.GetMethod!);
         _il.Emit(OpCodes.Brtrue, WalkBackAt(offset));
@@ -1635,6 +1681,12 @@ internal sealed partial class ProcedureEmitter
     // the Exit at offset, or the end of the body at its length.
     private void EmitExit(int offset)
     {
+        if (_isPlain)
+        {
+            EmitPlainExit();
+            return;
+        }
+
         if (_result is { } result)
         {
             _il.Emit(OpCodes.Ldarg_0);

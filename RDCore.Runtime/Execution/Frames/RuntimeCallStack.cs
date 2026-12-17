@@ -111,11 +111,21 @@ public sealed class RuntimeCallStack : StackManager<CallStackFrame>, ICallStack
     /// <returns>Whether there was room for it, as for a frame (<see cref="OnBeforeTryPush"/>).</returns>
     internal bool TryPushLight(ILightActivation activation)
     {
-        if (Depth >= MaxDepth || !System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        if (!HasRoom)
         {
             return false;
         }
 
+        PushLight(activation);
+        return true;
+    }
+
+    /// <summary>Whether the stack has room for one more activation.</summary>
+    internal bool HasRoom => Depth < MaxDepth && System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack();
+
+    /// <summary>Puts an activation on the stack as <see cref="TryPushLight"/> does, where its caller found that there is room for it (<see cref="HasRoom"/>).</summary>
+    internal void PushLight(ILightActivation activation)
+    {
         if (_lightCount == _lights.Length)
         {
             Array.Resize(ref _lights, Math.Max(16, _lights.Length * 2));
@@ -129,7 +139,6 @@ public sealed class RuntimeCallStack : StackManager<CallStackFrame>, ICallStack
         }
 
         _lights[_lightCount++] = activation;
-        return true;
     }
 
     /// <summary>

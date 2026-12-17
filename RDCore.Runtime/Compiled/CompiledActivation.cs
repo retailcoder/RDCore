@@ -107,6 +107,7 @@ public sealed partial class CompiledActivation : ILightActivation
         _halt = session.Halt;
         (_sessionHalt, _table) = (session.Halt as SessionHalt, (session.Symbols as SessionSymbols)?.Table);
         _stack = session.CallStack as RuntimeCallStack;
+        _errors = session.Errors as SessionErrorState;
         _cells = body.CellSlots.Count == 0 ? [] : new object?[body.CellSlots.Count];
         _ownsCell = body.CellSlots.Count == 0 ? [] : new bool[body.CellSlots.Count];
         _texts = body.TextSlots.Length == 0 ? [] : new TextCell?[body.TextSlots.Length];
@@ -129,7 +130,7 @@ public sealed partial class CompiledActivation : ILightActivation
         BeginObjects();
         (_entered, _instance, _me) = (null, null, null);
         _scopes = scopes ?? _session.Symbols.Scopes;
-        _directAt = -1;
+        (_directAt, _plainAt) = (-1, -1);
         (_pc, _call, _library, _hasResult, _resultText, _failed, _unspilled) = (0, -1, -1, false, null, null, false);
         _givenCount = 0;
         _errorHandler = ErrorHandlerState.Disabled;
@@ -1096,19 +1097,7 @@ public sealed partial class CompiledActivation : ILightActivation
         }
         else
         {
-            // the context the callee is evaluated in is its procedure's (DirectCall.Context).
-            if (SpareOf(_stack, direct.Procedure, direct.List, body, _invoker) is { } spare)
-            {
-                spare._frame = null;
-                spare.Begin(_scopes);
-                activation = spare;
-            }
-            else
-            {
-                activation = new CompiledActivation(_session, direct.List, _executor, direct.Context, body, _invoker, direct.Procedure);
-                body.CountActivationMade();
-            }
-
+            activation = ActivationOf(direct, body, _stack);
             if (!_stack.TryPushLight(activation))
             {
                 return null;
@@ -1119,6 +1108,21 @@ public sealed partial class CompiledActivation : ILightActivation
         _body.CountDirectCall();
         _suspensionsBeforeCall = Suspensions;
         return activation;
+    }
+
+    // the activation of a call made directly, in the one of the same procedure that last left its place of the stack when there is one. The context the callee
+    // is evaluated in is its procedure's (DirectCall.Context).
+    private CompiledActivation ActivationOf(DirectCall direct, CompiledBody body, RuntimeCallStack stack)
+    {
+        if (SpareOf(stack, direct.Procedure, direct.List, body, _invoker) is { } spare)
+        {
+            spare._frame = null;
+            spare.Begin(_scopes);
+            return spare;
+        }
+
+        body.CountActivationMade();
+        return new CompiledActivation(_session, direct.List, _executor, direct.Context, body, _invoker, direct.Procedure);
     }
 
     // the member of a class the activation is of, entered directly on an object (EnterMemberDirectly): its end lets go of Me and of what its locals hold.
@@ -2208,7 +2212,22 @@ internal sealed record class CompiledBody(Func<CompiledActivation, RuntimeExecut
     private long _indirectCalls;
 
     /// <summary>How many calls the body made of a compiled procedure directly, through its typed entry.</summary>
-    public long DirectCalls => Interlocked.Read(ref _directCalls);
+    public long DirectCalls => Interlocked.Read(ref _directCalls) + Volatile.Read(ref _plainCalls);
+
+    private long _plainCalls;
+
+    /// <summary>
+    /// How many of <see cref="DirectCalls"/> were begun with no activation, of a plain procedure (<see cref="CompiledActivation.MayCallPlainly"/>). It is
+    /// counted at every such call, and not between threads: two sessions that share the body and run at once may count fewer.
+    /// </summary>
+    public long PlainCalls => Volatile.Read(ref _plainCalls);
+
+    internal void CountPlainCall() => _plainCalls++;
+
+    private readonly DirectCall?[] _directs = [.. Directs];
+
+    /// <summary>The compiled callee the call numbered <paramref name="callee"/> is of (<see cref="Directs"/>).</summary>
+    internal DirectCall? DirectAt(int callee) => _directs[callee];
 
     /// <summary>How many calls the body made through the invoker: of a procedure that is not compiled, or not when it was.</summary>
     public long IndirectCalls => Interlocked.Read(ref _indirectCalls);
@@ -2318,6 +2337,9 @@ internal sealed record class CompiledBody(Func<CompiledActivation, RuntimeExecut
 
     /// <summary>The typed entry of the body: its compiled activation, then each parameter. Set once the body's type is created.</summary>
     public System.Reflection.MethodInfo? Entry { get; init; }
+
+    /// <summary>The plain entry of the body (<see cref="ProcedureAnalysis.IsPlain"/>); <see langword="null"/> when its procedure is not plain.</summary>
+    public System.Reflection.MethodInfo? Plain { get; init; }
 
     /// <summary>
     /// The slots its activations hold in cells, by the number compiled code knows each cell by (<see cref="ProcedureAnalysis.CellSlots"/>): each parameter

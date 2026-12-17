@@ -213,19 +213,28 @@ internal sealed class ProcedureCompiler(PersistTarget? persist = null)
         var directs = analysis.Callees.Select(callee => Link(session, evaluator, procedure, entry, list, callee, analysis.NeedsFrame)).ToArray();
         ProcedureEmitter.Emit(analysis, method, entry, directs, lines);
 
+        // a plain procedure has a third, which its compiled callers call with no activation (ProcedureEmitter.EmitPlain).
+        var plain = analysis.IsPlain
+            ? type.DefineMethod(PlainEntry, MethodAttributes.Public | MethodAttributes.Static, ProcedureEmitter.PlainReturnOf(analysis), PlainParametersOf(analysis))
+            : null;
+        if (plain is not null)
+        {
+            ProcedureEmitter.EmitPlain(analysis, plain, lines);
+        }
+
         // a type of the assembly a build saves is created to be saved, and runs only once it is loaded: its typed entry is what its compiled callers call.
         if (persist is not null)
         {
             _ = type.CreateType();
             persist.Add(new PersistedProcedure(type.FullName!, procedure.SemanticId.ToString(), FingerprintOf(persist.FingerprintOf(procedure.SemanticId), analysis, session.Environment.Is64Bit),
                 [.. directs.Select(direct => direct is null ? string.Empty : direct.Entry.DeclaringType!.FullName!)]));
-            return Finish(NotRun, entry, entry, analysis, procedure, directs);
+            return Finish(NotRun, entry, entry, plain, analysis, procedure, directs);
         }
 
         var created = type.CreateType();
         var run = created.GetMethod("Run") ?? throw new MissingMethodException(type.Name, "Run");
         var body = created.GetMethod("Body") ?? throw new MissingMethodException(type.Name, "Body");
-        return Finish(Prepared(run, body), body, entry, analysis, procedure, directs);
+        return Finish(Prepared(run, body, created.GetMethod(PlainEntry)), body, entry, created.GetMethod(PlainEntry), analysis, procedure, directs);
     }
 
     // the type a build compiled the procedure to, when it is this procedure still and the procedures it calls directly are the ones it called: run as it was
@@ -236,7 +245,8 @@ internal sealed class ProcedureCompiler(PersistTarget? persist = null)
         if (_prebuilt?.Find(procedure) is not { } built || built.Links.Count != analysis.Callees.Count
             || _prebuilt.FingerprintOf(procedure.SemanticId) is not { } bodyFingerprint || FingerprintOf(bodyFingerprint, analysis, session.Environment.Is64Bit) != built.Fingerprint
             || built.Type.GetMethod("Run") is not { } run || built.Type.GetMethod("Body") is not { } body
-            || !body.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(ParametersOf(analysis)))
+            || !body.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(ParametersOf(analysis))
+            || built.Type.GetMethod(PlainEntry) is null == analysis.IsPlain)
         {
             return null;
         }
@@ -258,7 +268,7 @@ internal sealed class ProcedureCompiler(PersistTarget? persist = null)
             directs[callee] = direct;
         }
 
-        var bound = Finish(Prepared(run, body), body, body, analysis, procedure, directs);
+        var bound = Finish(Prepared(run, body, built.Type.GetMethod(PlainEntry)), body, body, built.Type.GetMethod(PlainEntry), analysis, procedure, directs);
         _ = Interlocked.Increment(ref _bound);
         return bound;
     }
@@ -339,15 +349,25 @@ internal sealed class ProcedureCompiler(PersistTarget? persist = null)
         text.Append('}');
     }
 
+    private const string PlainEntry = "Plain";
+
+    // the plain entry's parameters: the caller's activation, the call, then each parameter as the typed entry takes it.
+    private static Type[] PlainParametersOf(ProcedureAnalysis analysis) => [typeof(CompiledActivation), typeof(long), .. ParametersOf(analysis).Skip(1)];
+
     // the typed entry's parameters: the compiled activation, then each parameter as compiled code holds it.
     private static Type[] ParametersOf(ProcedureAnalysis analysis)
         => [typeof(CompiledActivation), .. analysis.Parameters.Select(parameter => parameter.ByReference ? typeof(object) : ProcedureEmitter.ClrTypeOf(parameter.Kind))];
 
     // the IL of both methods compiled now, rather than at the first call, so that code the runtime refuses is refused here.
-    private static Func<CompiledActivation, RuntimeExecutionOutcome> Prepared(MethodInfo run, MethodInfo body)
+    private static Func<CompiledActivation, RuntimeExecutionOutcome> Prepared(MethodInfo run, MethodInfo body, MethodInfo? plain)
     {
         RuntimeHelpers.PrepareMethod(run.MethodHandle);
         RuntimeHelpers.PrepareMethod(body.MethodHandle);
+        if (plain is not null)
+        {
+            RuntimeHelpers.PrepareMethod(plain.MethodHandle);
+        }
+
         return run.CreateDelegate<Func<CompiledActivation, RuntimeExecutionOutcome>>();
     }
 
@@ -355,12 +375,12 @@ internal sealed class ProcedureCompiler(PersistTarget? persist = null)
     private static RuntimeExecutionOutcome NotRun(CompiledActivation activation)
         => throw new InvalidOperationException("a procedure compiled into the assembly a build saves runs once the assembly is loaded");
 
-    private static CompiledBody Finish(Func<CompiledActivation, RuntimeExecutionOutcome> run, MethodInfo body, MethodInfo self, ProcedureAnalysis analysis,
+    private static CompiledBody Finish(Func<CompiledActivation, RuntimeExecutionOutcome> run, MethodInfo body, MethodInfo self, MethodInfo? plain, ProcedureAnalysis analysis,
         VBTypeMemberSymbol procedure, DirectCall?[] directs)
     {
         var compiled = new CompiledBody(run, analysis.ResultKind, analysis.Loops, procedure.Name, analysis.Callees, directs, analysis.SlotSymbols)
         {
-            Entry = body, CellSlots = analysis.CellSlots, Fields = analysis.Fields, NeedsFrame = analysis.NeedsFrame, Selects = analysis.Selects,
+            Entry = body, Plain = plain, CellSlots = analysis.CellSlots, Fields = analysis.Fields, NeedsFrame = analysis.NeedsFrame, Selects = analysis.Selects,
             Classes = analysis.Classes, News = analysis.News, EntersWithoutFrame = analysis.EntersWithoutFrame, MeSlot = analysis.MeSlot ?? -1, MemberFields = analysis.MemberFields,
             Libraries = analysis.Libraries, ArithmeticSites = analysis.ArithmeticSites, TextSlots = [.. analysis.TextSlots],
             ObjectSlots = [.. analysis.HeldObjectSlots], AliasSlots = [.. analysis.AliasSlots], ResultIsObject = analysis.ResultIsObject,
