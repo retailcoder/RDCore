@@ -35,6 +35,9 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
     private const int ServerCannotStart = unchecked((int)0x80080005);
     private const int Unspecified = unchecked((int)0x80004005);
 
+    // error 430 of VBA's facility: Class doesn't support Automation.
+    private const int NoAutomation = unchecked((int)0x800A01AE);
+
     private readonly ExternalHost _host;
     private readonly ConcurrentDictionary<(int Incarnation, long Handle), RemoteObject> _objects = new();
     private readonly ConcurrentDictionary<(int Incarnation, long Handle), IAutomationEventSink> _sinks = new();
@@ -55,6 +58,14 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
 
     [ThreadStatic]
     private static long _handlingEvent;
+
+    // the event of the external host the calling thread runs a handler of, 0 for none: what the calls it makes are made for. A thread that makes a call for
+    // another takes it from that one.
+    internal static long HandlingEvent
+    {
+        get => _handlingEvent;
+        set => _handlingEvent = value;
+    }
 
     /// <summary>
     /// Reaches the machine's automation servers through <paramref name="host"/>, and handles the events they raise.
@@ -703,11 +714,14 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
     private RemoteObject ObjectOf(Incarnation incarnation, long handle)
         => _objects.GetOrAdd((incarnation.Number, handle), key => new RemoteObject(incarnation, key.Handle));
 
-    // what crosses for an object: its handle, in the incarnation the call is made to - an object of another is not there to be given.
-    private static long HandleIn(Incarnation incarnation, object value)
-        => value is RemoteObject remote && remote.Incarnation == incarnation
-            ? remote.Handle
-            : throw new AutomationException(ServerUnavailable, ExternalMessages.ObjectHostStopped);
+    // what crosses for an object: its handle, in the incarnation the call is made to - an object of another is not there to be given. An object no external
+    // host ever held is one of this process (a control of an RDForms form), which no automation server can call.
+    private static long HandleIn(Incarnation incarnation, object value) => value switch
+    {
+        RemoteObject remote when remote.Incarnation == incarnation => remote.Handle,
+        RemoteObject => throw new AutomationException(ServerUnavailable, ExternalMessages.ObjectHostStopped),
+        _ => throw new AutomationException(NoAutomation, ExternalMessages.ObjectCannotCross),
+    };
 
     private static RemoteObject Live(object value)
         => value is RemoteObject { Incarnation.IsLost: false } remote

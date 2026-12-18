@@ -1,4 +1,5 @@
-﻿using RDCore.SDK.Runtime.Abstract.Execution;
+﻿using RDCore.External.Client;
+using RDCore.SDK.Runtime.Abstract.Execution;
 
 namespace RDCore.Runtime.Execution;
 
@@ -33,6 +34,9 @@ internal sealed class SessionTurn : ISessionTurn
     private readonly SemaphoreSlim _baton = new(1, 1);
     private readonly ThreadLocal<Role> _role = new();
     private readonly ThreadLocal<Action<TimeSpan>?> _serve = new();
+
+    // the event the thread waits to handle (Waiting), until it takes the turn: from then on it runs, and a program that pumps does not wait for it.
+    private readonly ThreadLocal<WaitingScope?> _waitingHere = new();
     private int _programs;
     private int _pumping;
     private int _yielded;
@@ -183,7 +187,12 @@ internal sealed class SessionTurn : ISessionTurn
             Release();
 
             // the events that waited take their turns, and each says it is done by no longer waiting.
-            SpinWait.SpinUntil(() => Volatile.Read(ref _waiting) == 0);
+            var served = ServedThread.Current;
+            SpinWait.SpinUntil(() =>
+            {
+                served?.Serve();
+                return Volatile.Read(ref _waiting) == 0;
+            });
         }
         finally
         {
@@ -196,7 +205,29 @@ internal sealed class SessionTurn : ISessionTurn
     public IDisposable Waiting()
     {
         _ = Interlocked.Increment(ref _waiting);
-        return new Scope(() => Interlocked.Decrement(ref _waiting));
+        var waiting = new WaitingScope(this, _waitingHere.Value);
+        _waitingHere.Value = waiting;
+        return waiting;
+    }
+
+    // an event that waits: it stops waiting when its thread takes the turn to handle it, or when it gives up.
+    private sealed class WaitingScope(SessionTurn turn, WaitingScope? outer) : IDisposable
+    {
+        private int _over;
+
+        public void Taken()
+        {
+            if (Interlocked.Exchange(ref _over, 1) == 0)
+            {
+                _ = Interlocked.Decrement(ref turn._waiting);
+            }
+        }
+
+        public void Dispose()
+        {
+            Taken();
+            turn._waitingHere.Value = outer;
+        }
     }
 
     /// <inheritdoc/>
@@ -224,6 +255,7 @@ internal sealed class SessionTurn : ISessionTurn
             // a program that runs prints where it prints; an event that nothing runs for prints where the host says.
             var scope = Volatile.Read(ref _programs) == 0 ? EventScope?.Invoke() : null;
             Take();
+            _waitingHere.Value?.Taken();
             var (previousRole, previousServe) = (_role.Value, _serve.Value);
             (_role.Value, _serve.Value) = (role, serve);
             try
@@ -299,9 +331,26 @@ internal sealed class SessionTurn : ISessionTurn
         return new Scope(() => _role.Value = previous);
     }
 
+    // a thread others ask for calls makes them while it waits: who holds the turn may be waiting for one. The turn is never queued for there, so a call made
+    // meanwhile can take it, and it is tried first each time the thread wakes: a thread that gives the turn up, and only then asks for a call, is after it.
     private void Take()
     {
-        _baton.Wait();
+        if (!_baton.Wait(0))
+        {
+            if (ServedThread.Current is { } served)
+            {
+                do
+                {
+                    served.WaitFor(_baton.AvailableWaitHandle);
+                }
+                while (!_baton.Wait(0));
+            }
+            else
+            {
+                _baton.Wait();
+            }
+        }
+
         _held = true;
     }
 

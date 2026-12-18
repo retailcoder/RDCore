@@ -114,6 +114,9 @@ public static class BuiltProgram
     // Named, and not read from its type, which would load it.
     internal const string FormsAssembly = "RDCore.External.Forms";
 
+    // whether the folder this process runs from holds the assembly that hosts RDForms' forms, which a built program with no such form leaves out.
+    internal static bool HostsForms => File.Exists(Path.Combine(AppContext.BaseDirectory, $"{FormsAssembly}.dll"));
+
     public static int Run(Assembly program, string[] args)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -210,6 +213,13 @@ public static class BuiltProgram
             ProgramDialogs.DialogsOf(image.Project.Build, image.NativeDialogs, () => ConsoleDialogsOf(keys, output)) is { } dialogs
                 ? MachineExternal.World with { Interaction = dialogs }
                 : MachineExternal.World) with { Notices = error };
+
+        // its folder holds RDForms when its project has a form of it, and the form's windows are then its own process's.
+        if (HostsForms)
+        {
+            world = InProcessForms.Compose(world);
+        }
+
         using var provider = new EnvironmentSessionProvider(profile, fileSystem, NullLogger<EnvironmentSessionProvider>.Instance,
             libraries ?? new DirectoryLibrarySource(fileSystem, Path.Combine(AppContext.BaseDirectory, LibrariesFolder)),
             extensions.Count > 0 ? world with { ExtensionLibraries = extensions } : world);

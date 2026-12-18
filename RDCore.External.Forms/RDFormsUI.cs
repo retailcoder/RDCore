@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using RDCore.External.Automation;
+using RDCore.External.Client;
 using RDCore.Forms.Avalonia;
 using RDCore.Forms.Avalonia.Rendering;
 using RDCore.SDK.Platform;
@@ -55,8 +56,14 @@ internal static class RDFormsUI
     private static int _holders;
     private static volatile bool _holding;
 
-    // wakes the held UI thread for a call, or for the end of the hold.
-    private static readonly SemaphoreSlim Arrived = new(0);
+    // wakes the UI thread, where it waits for a call rather than for the windows' messages (a hold, Served), for a call or for the end of the hold.
+    private static readonly AutoResetEvent Arrived = new(false);
+
+    // how many handlers of the windows' events the UI thread runs, one inside another. Touched on the UI thread only.
+    private static int _handlers;
+
+    // what is told of an exception of the windows themselves, while a program runs that they end. Touched under Gate.
+    private static readonly List<Action<Exception>> Failures = [];
 
     // whether the UI thread is in its hold, and whether a hold asked for during a call waits for that call to be answered. Touched on the UI thread only.
     private static bool _inHold;
@@ -112,7 +119,14 @@ internal static class RDFormsUI
                 {
                     BuilderFor(platform, applicationName).SetupWithoutStarting();
                     var own = Dispatcher.UIThread;
-                    return own.CheckAccess() ? own : throw new InvalidOperationException("Avalonia's UI thread was set up on another thread of this process.");
+                    if (!own.CheckAccess())
+                    {
+                        throw new InvalidOperationException("Avalonia's UI thread was set up on another thread of this process.");
+                    }
+
+                    ServedThread.Current = new Served();
+                    own.UnhandledException += (_, unhandled) => unhandled.Handled = Fail(unhandled.Exception);
+                    return own;
                 }, (own, token) => own.MainLoop(token));
             }
             catch (Exception failure)
@@ -169,14 +183,40 @@ internal static class RDFormsUI
         var dispatcher = Dispatcher;
         if (dispatcher.CheckAccess())
         {
-            return Make(program, call);
+            // a call a handler makes: what RDForms awaits comes back to the UI thread.
+            var handling = SynchronizationContext.Current as HandlerContext;
+            if (handling is null)
+            {
+                return Make(program, call);
+            }
+
+            SynchronizationContext.SetSynchronizationContext(handling.Windows);
+            try
+            {
+                return Make(program, call);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(handling);
+            }
         }
 
-        var operation = dispatcher.InvokeAsync(() => Make(program, call), DispatcherPriority.Send);
-        if (_holding)
+        // the call is made for the event of the external host its thread handles, if any: what a handler of the form calls there is too.
+        var raised = RemoteAutomationServer.HandlingEvent;
+        var operation = dispatcher.InvokeAsync(() =>
         {
-            _ = Arrived.Release();
-        }
+            var outer = RemoteAutomationServer.HandlingEvent;
+            RemoteAutomationServer.HandlingEvent = raised;
+            try
+            {
+                return Make(program, call);
+            }
+            finally
+            {
+                RemoteAutomationServer.HandlingEvent = outer;
+            }
+        }, DispatcherPriority.Send);
+        _ = Arrived.Set();
 
         // the call completes on the UI thread, which is never the thread that waits for it.
 #pragma warning disable VSTHRD002
@@ -204,10 +244,113 @@ internal static class RDFormsUI
         finally
         {
             Callers.RemoveAt(Callers.Count - 1);
-            if (Callers.Count == 0 && _holdAfterCall)
+            HoldIfAsked();
+        }
+    }
+
+    // raises an event of the windows to the program, whose handlers run on this thread. What they call outside RDForms never waits for a continuation on this
+    // thread, which waits for the call: it is continued on the thread pool, as on any thread of the program's.
+    public static void Raise(IAutomationEventSink sink, string name, object?[] arguments, RDFormsProgram program)
+    {
+        var windows = SynchronizationContext.Current;
+        if (windows is not null and not HandlerContext)
+        {
+            SynchronizationContext.SetSynchronizationContext(new HandlerContext(windows));
+        }
+
+        _handlers++;
+        try
+        {
+            sink.OnEvent(new AutomationEvent(name, arguments, IsInCallOf(program), _ => Serve()));
+        }
+        finally
+        {
+            _handlers--;
+            SynchronizationContext.SetSynchronizationContext(windows);
+            HoldIfAsked();
+        }
+    }
+
+    private static void HoldIfAsked()
+    {
+        if (Callers.Count == 0 && _handlers == 0 && _holdAfterCall)
+        {
+            _holdAfterCall = false;
+            Dispatcher.Post(HoldMessages, DispatcherPriority.Send);
+        }
+    }
+
+    // tells `failed` of an exception of the windows themselves (one no call of the program's made, as a window draws or takes input in) until it is disposed. An
+    // exception nobody is told of ends the process.
+    public static IDisposable OnFailure(Action<Exception> failed)
+    {
+        lock (Gate)
+        {
+            Failures.Add(failed);
+        }
+
+        return new Listening(failed);
+    }
+
+    private static bool Fail(Exception failure)
+    {
+        Action<Exception>[] told;
+        lock (Gate)
+        {
+            told = [.. Failures];
+        }
+
+        foreach (var failed in told)
+        {
+            failed(failure);
+        }
+
+        return told.Length > 0;
+    }
+
+    private sealed class Listening(Action<Exception> failed) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (Gate)
             {
-                _holdAfterCall = false;
-                Dispatcher.Post(HoldMessages, DispatcherPriority.Send);
+                _ = Failures.Remove(failed);
+            }
+        }
+    }
+
+    // the context a handler runs in: its waits are the windows' (which dispatch no message), and what it awaits continues on the thread pool.
+    private sealed class HandlerContext : SynchronizationContext
+    {
+        public HandlerContext(SynchronizationContext windows)
+        {
+            Windows = windows;
+            SetWaitNotificationRequired();
+        }
+
+        public SynchronizationContext Windows { get; }
+
+        public override SynchronizationContext CreateCopy() => this;
+
+        public override int Wait(IntPtr[] waitHandles, bool waitAll, int millisecondsTimeout) => Windows.Wait(waitHandles, waitAll, millisecondsTimeout);
+    }
+
+    // the UI thread as the threads that ask it for calls see it, while it waits for something else than them. Only their calls are made, and none of the
+    // windows' messages: a window raises nothing in the middle of a handler that waits.
+    private sealed class Served : ServedThread
+    {
+        public override void Serve() => Dispatcher.RunJobs(DispatcherPriority.Send);
+
+        public override void WaitFor(WaitHandle done)
+        {
+            WaitHandle[] either = [done, Arrived];
+            while (!done.WaitOne(0))
+            {
+                Dispatcher.RunJobs(DispatcherPriority.Send);
+                if (WaitHandle.WaitAny(either) == 0)
+                {
+                    return;
+                }
             }
         }
     }
@@ -237,13 +380,13 @@ internal static class RDFormsUI
             }
             else
             {
-                _ = Arrived.Release();
+                _ = Arrived.Set();
             }
         }
     }
 
-    // on the UI thread: makes the programs' calls, and runs no other job, until no program runs. A hold asked for while a call is being made begins once it is
-    // answered, since what the call waits on serves the calls meanwhile.
+    // on the UI thread: makes the programs' calls, and runs no other job, until no program runs. A hold asked for while a call is being made, or a handler runs,
+    // begins once it is over, since what it waits on serves the calls meanwhile.
     private static void HoldMessages()
     {
         if (_inHold || !_holding)
@@ -251,7 +394,7 @@ internal static class RDFormsUI
             return;
         }
 
-        if (Callers.Count > 0)
+        if (Callers.Count > 0 || _handlers > 0)
         {
             _holdAfterCall = true;
             return;
@@ -265,7 +408,7 @@ internal static class RDFormsUI
                 Dispatcher.RunJobs(DispatcherPriority.Send);
                 if (_holding)
                 {
-                    Arrived.Wait();
+                    _ = Arrived.WaitOne();
                 }
             }
         }

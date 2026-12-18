@@ -13,7 +13,7 @@ The external host is the `rdc` executable, run in external mode. A built program
 |---|---|
 | A `Declare`d procedure call: its description and its arguments, and what came of it on the way back. The function runs in the external host. | The program, its session, and every value it holds. |
 | Every call to an object of an automation server, and each object's release. The object lives in the external host, and the session holds a handle to it. | The libraries of the platform's extensions, each in a load context of its own. |
-| A form's creation, display and calls, since a form is an object of an automation server. A `MsgBox` or `InputBox` shown while forms are hosted goes there too, beside the forms, and so does `DoEvents`. | `MsgBox` and `InputBox` otherwise, and `Beep`, `AppActivate`, `SendKeys` and `Shell`. |
+| A form's creation, display and calls, since a form is an object of an automation server; except the RDForms forms of a program that hosts them itself ([below](#rdforms-forms)). A `MsgBox` or `InputBox` shown while forms are hosted goes there too, beside the forms, and so does `DoEvents`. | `MsgBox` and `InputBox` otherwise, and `Beep`, `AppActivate`, `SendKeys` and `Shell`. |
 | From the external host back: an event a server raises, a server's call to an object of the session through its stand-in, and the release of that stand-in. | |
 
 A value crosses as one of the kinds of `ExternalValueKind`: each intrinsic type, an array with its bounds, an object of the external host by its handle,
@@ -59,6 +59,22 @@ stopped took its objects with it, and the next call that needs one starts a new 
 | The external host cannot be started, for `CreateObject`, `GetObject` or `New` | 429, "ActiveX component can't create object". |
 
 The session survives each of these, and the program's next call to the outside world starts a new incarnation.
+
+## RDForms forms
+
+`rdc run` and a built program show the program's RDForms and Visual Basic 6.0 forms in their own process, and the `MsgBox` and `InputBox` shown over
+them: these calls do not cross, and a program with no other outside call starts no external host. A debug launch, the REPL and `rdc mcp` still show
+the forms in the external host.
+
+The handlers of the forms' events run on the thread of the windows. While that thread waits for the external host, or for its turn to run the
+program's code, it still makes the calls other threads ask of it. So a handler of a server's event can read a control while a button's handler waits
+for that server.
+
+| Failure | What the program sees |
+|---|---|
+| An exception in the windows themselves, such as in drawing a control | The run ends, with the exception's type and message on standard error. |
+| A control of an RDForms form passed to an automation server | 430, "Class does not support Automation or does not support expected interface". Pass the value of its property instead. |
+| A crash in native code of the windows, such as a graphics driver's | The whole run ends at once, as a trusted library's crash does. |
 
 ## Trusted libraries
 

@@ -88,6 +88,15 @@ namespace RDCore.External {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to An object of this process, such as a control of an RDForms form, cannot be passed to an automation server. Pass the value of its property instead..
+        /// </summary>
+        internal static string ObjectCannotCross {
+            get {
+                return ResourceManager.GetString("ObjectCannotCross", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The external host that held the object has stopped..
         /// </summary>
         internal static string ObjectHostStopped {

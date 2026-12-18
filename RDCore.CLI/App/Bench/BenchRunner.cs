@@ -451,9 +451,18 @@ internal sealed class BenchRunner(
         // a program reaches the outside world of the machine, as the built program does: its automation servers, its native libraries and its dialogs; and it
         // calls the libraries its policy trusts in this process, which runs it alone.
         var outside = MachineExternal.InProcess(dialogs is null ? MachineExternal.World : MachineExternal.World with { Interaction = dialogs });
+        if (HasForms(workspace) || workspace.ReferencedAtAnyDepth.Any(referenced => HasForms(referenced.Workspace)))
+        {
+            outside = InProcessForms.Compose(outside);
+        }
+
         var load = await _loader.LoadAsync(workspace, profile ?? environment, outside, token);
         return (load.Provider, [.. load.Loaded.Select(loaded => loaded.Name)], load.Problems);
     }
+
+    // whether a project has a form RDForms hosts, a Visual Basic 6.0 form or its own: what decides it for a built program (BuildCommand).
+    private static bool HasForms(ProgramWorkspace workspace) => workspace.Modules.Any(
+        module => FormDesigner.Read(module.RelativePath, module.Source, module.Companion, out _) is { HasVisualBasic6FormModel: true });
 
     private static bool Selected(string name, string? filter) => filter is not { Length: > 0 } || name.Contains(filter, StringComparison.OrdinalIgnoreCase);
 

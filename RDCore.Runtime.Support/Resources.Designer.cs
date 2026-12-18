@@ -115,6 +115,15 @@ namespace RDCore.Runtime.Support {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to {0} in the windows of the program&apos;s forms: {1}. The program was ended..
+        /// </summary>
+        public static string Run_WindowsFailed {
+            get {
+                return ResourceManager.GetString("Run_WindowsFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to a program is running.
         /// </summary>
         public static string Host_AProgramIsRunning {

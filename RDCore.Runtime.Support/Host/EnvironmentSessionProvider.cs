@@ -396,7 +396,7 @@ public sealed class EnvironmentSessionProvider(
         // a project that references a library can make a call to its objects as soon as it runs, and what makes the call is got ready now; one that references none
         // makes no such call, and nothing is started for it. A console application's user interface is its console: what makes the call, which hosts its forms
         // too, is started when the program first makes one.
-        if (!_environment.ExecutionPolicy.Automation.Refuses && !referenced.Libraries.IsEmpty
+        if (!_environment.ExecutionPolicy.Automation.Refuses && !referenced.Libraries.IsEmpty && ReachesTheExternalHost(project)
             && !RDCore.Runtime.Support.Build.ProgramDialogs.IsConsole(project.Build))
         {
             Outside.Automation.Prepare();
@@ -411,6 +411,15 @@ public sealed class EnvironmentSessionProvider(
 
         return _session;
     }
+
+    // whether a library the project itself references can have objects of the external host: its forms' and those that come with them have none there when the
+    // forms are hosted in this process.
+    private bool ReachesTheExternalHost(RDCoreProject project)
+        => Outside.InProcessFormsFailure is null || project.References.Any(reference => !FormLibraries.Contains(reference.Name));
+
+    // the libraries an RDForms or a Visual Basic 6.0 project references for its forms, and those every project has: the runtime and RDForms provide their
+    // objects. A library one of them needs (DAO, which VB does) is not the project's own reference.
+    private static readonly HashSet<string> FormLibraries = new(StringComparer.OrdinalIgnoreCase) { "VBA", "VB", "VBRUN", "stdole", "RDForms" };
 
     /// <summary>
     /// Composes a session of a project: its precompiler constants, the standard library, the libraries the project references and its modules, which is what

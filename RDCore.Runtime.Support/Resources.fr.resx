@@ -354,6 +354,9 @@
   <data name="Run_RuntimeError" xml:space="preserve">
     <value>{0} '{1}' : {2} ({3})</value>
   </data>
+  <data name="Run_WindowsFailed" xml:space="preserve">
+    <value>{0} dans les fenêtres des formulaires du programme : {1}. Le programme a été arrêté.</value>
+  </data>
   <data name="UnnamedClient" xml:space="preserve">
     <value>Le client</value>
   </data>

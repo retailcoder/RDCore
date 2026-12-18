@@ -69,6 +69,20 @@ internal static class ProgramRunner
     public static async Task<int> RunAsync(EnvironmentSessionProvider provider, VBTypeMemberSymbol entryPoint, IReadOnlyList<string> arguments,
         IErrorDetailsRecorder errorDetails, TextWriter output, TextWriter error, bool unattended, CancellationToken token)
     {
+        // an exception of the forms' windows, in this process, ends the run: it is stopped as Ctrl+C stops it, and says why.
+        Exception? failure = null;
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var listening = provider.Outside.InProcessFormsFailure?.Invoke(failed =>
+        {
+            _ = Interlocked.CompareExchange(ref failure, failed, null);
+            ending.Cancel();
+        });
+        return await RunAsync(provider, entryPoint, arguments, errorDetails, output, error, unattended, () => failure, ending.Token);
+    }
+
+    private static async Task<int> RunAsync(EnvironmentSessionProvider provider, VBTypeMemberSymbol entryPoint, IReadOnlyList<string> arguments,
+        IErrorDetailsRecorder errorDetails, TextWriter output, TextWriter error, bool unattended, Func<Exception?> failure, CancellationToken token)
+    {
         var outside = provider.Outside with { CommandLine = CommandLineOf(arguments) };
         var pipeline = RuntimeExecutionPipeline.Create(provider.Session, provider.Image, errorDetails, token, outside: outside);
         var result = await provider.Execution.RunAsync(pipeline, entryPoint, arguments, output.WriteLine, token, unattended);
@@ -77,6 +91,12 @@ internal static class ProgramRunner
         foreach (var line in result.Output)
         {
             await output.WriteLineAsync(line);
+        }
+
+        if (failure() is { } failed)
+        {
+            await error.WriteLineAsync(string.Format(CultureInfo.CurrentCulture, Resources.Run_WindowsFailed, failed.GetType().Name, failed.Message));
+            return Failed;
         }
 
         // an End ends the program, and so does a Stop in a release build (RD-VBAL §5.4.2.11): it ended, and no error ended it. A program that said the code
