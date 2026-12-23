@@ -20,7 +20,7 @@ using MemberDeclarationNode = RDCore.SDK.Model.AST.Declarations.MemberDeclaratio
 namespace RDCore.Symbols;
 
 // what the code of a VB6 form is rewritten to: its classes are RDForms', and its positions and sizes, which it goes on giving and reading in twips, are
-// given and read in pixels.
+// given and read in pixels. A member RDForms only names otherwise takes its new name, in a VB6 form's code and a UserForm's.
 internal sealed partial class FormPortCode
 {
     private const string MoveMethod = "Move";
@@ -28,6 +28,9 @@ internal sealed partial class FormPortCode
     private static readonly HashSet<string> Extents = new(StringComparer.OrdinalIgnoreCase) { "Left", "Top", "Width", "Height", MoveMethod };
     private static readonly HashSet<string> Scales
         = new(StringComparer.OrdinalIgnoreCase) { "ScaleMode", "ScaleLeft", "ScaleTop", "ScaleWidth", "ScaleHeight" };
+
+    // a TextBox's or a ComboBox's Value is a Variant, and Text a String: more than a name differs.
+    private const string TextMember = "Text";
 
     // what an object is known to be, whose position or size is converted.
     private enum Placed
@@ -54,6 +57,11 @@ internal sealed partial class FormPortCode
             return IsPortedValue(node, name.IdentifierName) ? Use(name, name.IdentifierName) : null;
         }
 
+        if (RenameEdits(node, name, receiver) is { } renamed)
+        {
+            return Use(name, name.IdentifierName, renamed);
+        }
+
         if (_map.LegacyUnit != LegacyUnit.Twips || !Extents.Contains(name.IdentifierName))
         {
             return Use(name, name.IdentifierName);
@@ -64,6 +72,55 @@ internal sealed partial class FormPortCode
         {
             IsInAScale = placed == Placed.Control,
         };
+    }
+
+    // the new name of a member RDForms has under another; none for a member that keeps its name, for one whose values or unit are others, and where the object
+    // is not shown to be the form or a control of it, by a class that has the member.
+    private IReadOnlyList<FormCodeEdit>? RenameEdits(ExpressionNode node, SimpleNameExpressionNode name, ExpressionNode? receiver)
+    {
+        if (_bindings.Value(node) is not { } binding)
+        {
+            return null;
+        }
+
+        // a member of a library's class may be several classes' (a class of another version, such as ComboBox2): those the map ports say how.
+        var isAControls = _described.Contains(binding);
+        List<MemberPort?> ports = isAControls
+            ? [.. _described[binding].Where(each => IsOfLibrary(each.Class) && _map.TypeOf(each.Class.Name) is not null)
+                .Select(each => _map.MemberOf(each.Class.Name, name.IdentifierName))]
+            : [];
+        if (ports.FirstOrDefault() is not { IsRenamed: true, Unit: PortUnit.None, Value: null, Diagnostic: null } port
+            || port.RDFormsName == TextMember
+            || ports.Any(other => !string.Equals(other?.RDFormsName, port.RDFormsName, StringComparison.OrdinalIgnoreCase))
+            || !IsAnObjectOfTheForm(receiver))
+        {
+            return null;
+        }
+
+        return [new FormCodeEdit(name.SourceLocation.Uri, name.SourceLocation.Range, "", "", port.RDFormsName)];
+    }
+
+    // the object is the form or a control of it, and is not found through an object of the library's own, such as Screen or Forms, which gives any form's.
+    private bool IsAnObjectOfTheForm(ExpressionNode? receiver)
+    {
+        if (receiver is null || PlacedOf(receiver) == Placed.Unknown)
+        {
+            return false;
+        }
+
+        var root = receiver;
+        while (root switch
+        {
+            IndexExpressionNode index => index.Callee,
+            MemberAccessExpressionNode access => ReceiverOf(access),
+            DictionaryAccessExpressionNode keyed => keyed.Owner,
+            _ => null,
+        } is { } outer)
+        {
+            root = outer;
+        }
+
+        return SymbolOf(root) is not { } symbol || !IsOfLibrary(symbol);
     }
 
     private IReadOnlyList<FormCodeEdit>? LengthEdits(ExpressionNode node, string member)

@@ -9,7 +9,7 @@ namespace RDCore.External.Forms.RDForms;
 internal static class RDFormsValues
 {
     private const int TypeMismatch = unchecked((int)0x80020005);
-    private const int Overflow = unchecked((int)0x8002000A);
+    public const int Overflow = unchecked((int)0x8002000A);
 
     // VB error 380, which a control raises for a value its property cannot take.
     public const int InvalidPropertyValue = unchecked((int)0x800A017C);

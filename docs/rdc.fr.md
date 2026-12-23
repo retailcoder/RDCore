@@ -246,6 +246,10 @@ réécrit le code d'un formulaire VB6 pour les deux, dans son module et dans les
 |`cmdOK.Move x, y`|`cmdOK.Move x / 15, y / 15`|
 |`Dim box As VB.Label`|`Dim box As RDForms.Label`|
 |`Controls.Add("VB.Label", "box")`|`Controls.Add("RDForms.Label", "box")`|
+|`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
+|`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
+
+Les deux derniers sont des membres que RDForms a sous un autre nom.
 
 Un contrôle RDForms déclenche `Changed` quand sa valeur change, `SelectionChanged` quand l'élément choisi d'une liste change, et `Validate` et `Validated`
 quand le focus le quitte. Le portage déplace les gestionnaires de Change et de Click, et ceux de BeforeUpdate, AfterUpdate, Enter et Exit d'un UserForm, vers
@@ -256,7 +260,7 @@ ils le représentent :
 
 ```vb
 Private Sub Combo1_Changed()
-    If Combo1.ListIndex = -1 Then Combo1_Change_Legacy
+    If Combo1.SelectedIndex = -1 Then Combo1_Change_Legacy
 End Sub
 ```
 
@@ -266,11 +270,12 @@ bibliothèque du formulaire les déclenchait : Change avant Click, et BeforeUpda
 n'est pas 0 est gardé de la même façon, sous son nom suivi de `_Legacy`, et rien ne l'appelle : Excel ne le déclenche jamais. Le gestionnaire Click d'une ListBox
 de VB6 garde son nom, car RDForms déclenche Click pour une ListBox comme VB6 le fait.
 
-Il ne réécrit une longueur que là où l'objet est assurément le formulaire ou l'un de ses contrôles. Il refuse un formulaire, et nomme chaque fichier et chaque
-ligne, quand le code contient un de ces éléments :
+Il ne réécrit une longueur ou le nom d'un membre que là où l'objet est assurément le formulaire ou l'un de ses contrôles. Il refuse un formulaire, et nomme
+chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 
 - une position ou une taille d'un objet qui peut ne pas être du formulaire, comme un paramètre `Object` d'une procédure publique;
 - la position ou la taille d'un contrôle, quand le formulaire ou le code choisit un `ScaleMode` autre que les twips;
+- un membre que RDForms renomme, comme `ListIndex`, d'un objet dont la classe n'est pas connue (un `Object`, un `Control`, `Controls("List1")`);
 - `CallByName` avec le nom d'un tel membre, ou avec un nom que le code calcule;
 - la `Value` d'une CheckBox de VB6, une `Appearance` ou le `Stretch` d'une Image;
 - un gestionnaire `DblClick` de VB6;
@@ -278,9 +283,10 @@ ligne, quand le code contient un de ces éléments :
 - le `Cancel` d'un gestionnaire d'un UserForm employé autrement que pour sa valeur, comme `Cancel.Value` ou un argument;
 - une classe de la bibliothèque du formulaire dans un autre module.
 
-Un UserForm est refusé quand son code contient un autre membre, une autre classe ou un autre gestionnaire qui est autre dans RDForms, comme `Width` ou `UserForm_Initialize`. Un
-formulaire est aussi refusé quand un module de son projet a une erreur de syntaxe, et quand un `.rdform` ou un `.xaml` de son nom existe. Un `MDIForm`, un
-`UserControl` et une `PropertyPage` ne sont pas portés.
+Un UserForm est refusé quand son code contient un autre membre, une autre classe ou un autre gestionnaire qui est autre dans RDForms, comme `Width`,
+`UserForm_Initialize`. Un formulaire est
+aussi refusé quand un module de son projet a une erreur de syntaxe, et quand un `.rdform` ou un `.xaml` de son nom existe. Un `MDIForm`, un `UserControl` et une
+`PropertyPage` ne sont pas portés.
 
 Chaque formulaire est porté en entier ou pas du tout, et un formulaire refusé n'empêche pas de porter les autres. Le code de sortie est 0 quand chaque formulaire a
 été porté, et 1 sinon. Aucune commande ne ramène un formulaire porté à un `.frm` : validez d'abord le projet dans votre gestionnaire de versions.

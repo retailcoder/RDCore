@@ -235,6 +235,10 @@ code for both, in its module and in the others that use it, and lists the lines 
 |`cmdOK.Move x, y`|`cmdOK.Move x / 15, y / 15`|
 |`Dim box As VB.Label`|`Dim box As RDForms.Label`|
 |`Controls.Add("VB.Label", "box")`|`Controls.Add("RDForms.Label", "box")`|
+|`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
+|`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
+
+The last two are members RDForms has under another name.
 
 An RDForms control raises `Changed` when its value changes, `SelectionChanged` when a list's selected item changes, and `Validate` and `Validated` as the
 focus leaves it. The port moves the handlers of Change and Click, and a UserForm's BeforeUpdate, AfterUpdate, Enter and Exit, to the event RDForms raises in
@@ -244,7 +248,7 @@ writes a handler of the RDForms event that calls it where they do:
 
 ```vb
 Private Sub Combo1_Changed()
-    If Combo1.ListIndex = -1 Then Combo1_Change_Legacy
+    If Combo1.SelectedIndex = -1 Then Combo1_Change_Legacy
 End Sub
 ```
 
@@ -253,11 +257,12 @@ and BeforeUpdate before Exit, which is not called once `Cancel` is True. A UserF
 Click handler of a UserForm's ListBox whose `MultiSelect` is not 0 is kept the same way under its name with `_Legacy` added, and nothing calls it: Excel never
 raises it. The Click handler of a VB6 ListBox keeps its name, as RDForms raises Click for a ListBox as VB6 does.
 
-It rewrites a length only where the object is shown to be the form or a control of it. It refuses a form, and names each file and line, when the code has one of
-these:
+It rewrites a length or a member's name only where the object is shown to be the form or a control of it. It refuses a form, and names each file and line,
+when the code has one of these:
 
 - a position or a size of an object that may not be the form's, such as an `Object` parameter of a public procedure;
 - a control's position or size, when the form or the code sets a `ScaleMode` other than twips;
+- a member RDForms renames, such as `ListIndex`, of an object whose class is not known (an `Object`, a `Control`, `Controls("List1")`);
 - `CallByName` with the name of such a member, or with one the code computes;
 - a VB6 CheckBox's `Value`, an `Appearance`, or an Image's `Stretch`;
 - a VB6 `DblClick` handler;
@@ -265,9 +270,8 @@ these:
 - a UserForm handler's `Cancel` used for anything but its value, such as `Cancel.Value` or an argument;
 - a class of the form's library in another module.
 
-A UserForm is refused when its code has any other member, class or handler that is another in RDForms, such as `Width` or `UserForm_Initialize`. A form is also
-refused when a module of its project has a syntax error, and when a `.rdform` or a `.xaml` of its name exists. An `MDIForm`, a `UserControl` and a
-`PropertyPage` are not ported.
+A UserForm is refused when its code has any other member, class or handler that is another in RDForms, such as `Width`, `UserForm_Initialize`. A form is also refused when a module of its project has a syntax
+error, and when a `.rdform` or a `.xaml` of its name exists. An `MDIForm`, a `UserControl` and a `PropertyPage` are not ported.
 
 Each form is ported whole or not at all, and a refused form does not keep the others from being ported. The exit code is 0 when every form was ported, and 1
 otherwise. There is no command that takes a ported form back to a `.frm`: commit the project first.

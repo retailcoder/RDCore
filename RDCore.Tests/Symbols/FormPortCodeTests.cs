@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using RDCore.Parsing;
 using RDCore.SDK.Client;
 using RDCore.SDK.Platform.Protocol;
+using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Runtime.Libraries;
@@ -26,11 +27,13 @@ public sealed class FormPortCodeTests
 
     internal static Uri ModuleOf(string name) => SymbolUri.Module(Root, name);
 
-    // what the port reads of a UserForm whose ListBox List1 has the given MultiSelect: which map rows' NeverRaisedWhen hold for its controls.
-    internal static Func<string, RDCore.Forms.Porting.EventSuppression, bool> SuppressionsOfAList1(RDCore.Forms.Model.ListBoxMultiSelect multiSelect)
+    // what the port reads of a UserForm whose ListBox List1 has the given SelectionMode, MSForms' MultiSelect: which map rows' NeverRaisedWhen hold for its
+    // controls.
+    internal static Func<string, RDCore.Forms.Porting.EventSuppression, bool> SuppressionsOfAList1(RDCore.Forms.Model.SelectionMode selectionMode)
     {
         var root = new RDCore.Forms.Model.ComponentInstance(RDCore.Forms.Model.ComponentClasses.Form, "Dialog");
-        new RDCore.Forms.Model.ComponentInstance(RDCore.Forms.Model.ComponentClasses.ListBox, "List1").Set(RDCore.Forms.Model.Properties.MultiSelect, multiSelect).SetContainer(root);
+        new RDCore.Forms.Model.ComponentInstance(RDCore.Forms.Model.ComponentClasses.ListBox, "List1")
+            .Set(RDCore.Forms.Model.Properties.SelectionMode, selectionMode).SetContainer(root);
         return FormPorter.SuppressionsOf(new RDCore.Forms.Model.FormDefinition(root));
     }
 
@@ -172,6 +175,56 @@ public sealed class FormPortCodeTests
 
     private static Task<string> RewrittenInBoard(string statements, params string[] more)
         => Rewritten("Board", "Board.rdform", ("Board.frm", Board([.. Procedure(statements), .. more])));
+
+    // a form with a control of each class that has a member RDForms renames.
+    private static string Pad(params string[] code) => Lines([
+        "VERSION 5.00",
+        "Begin VB.Form Pad ",
+        "   Caption         =   \"Pad\"",
+        .. new[] { "CommandButton cmdOK", "CheckBox Check1", "OptionButton Option1", "ListBox List1", "ComboBox Combo1", "FileListBox File1", "PictureBox Picture1",
+            "Shape Shape1", "Line Line1" }.SelectMany(control => new[] { $"   Begin VB.{control} ", "   End" }),
+        "End",
+        "Attribute VB_Name = \"Pad\"",
+        "Attribute VB_PredeclaredId = True",
+        "Option Explicit",
+        .. code]);
+
+    // a member RDForms has under another name, its values the same, takes that name wherever its object is shown to be the form or a control of it.
+    [TestMethod]
+    [DataRow("List1.ListIndex = 0", "List1.SelectedIndex = 0")]
+    [DataRow("n = Me.List1.ListIndex + Combo1.ListCount", "n = Me.List1.SelectedIndex + Combo1.ItemCount", DisplayName = "two on one line")]
+    [DataRow("With List1 | .ListIndex = .ListCount - 1 | End With", "With List1 | .SelectedIndex = .ItemCount - 1 | End With")]
+    [DataRow("For n = 0 To List1.ListCount - 1 | Next", "For n = 0 To List1.ItemCount - 1 | Next")]
+    [DataRow("Dim l As ListBox | Set l = List1 | l.ListIndex = 0", "Dim l As RDForms.ListBox | Set l = List1 | l.SelectedIndex = 0")]
+    [DataRow("cmdOK.Left = List1.ListIndex", "cmdOK.Left = List1.SelectedIndex / 15", DisplayName = "a length")]
+    public async Task AMemberRDFormsRenames_TakesItsNewName(string statements, string written)
+        => Assert.AreEqual(written, await Rewritten("Pad", "Pad.rdform", ("Pad.frm", Pad(Procedure(statements)))));
+
+    [TestMethod]
+    public async Task AMemberRDFormsRenames_OfAParameterOfTheLibrarysClass_TakesItsNewName()
+        => Assert.AreEqual("Private Sub Fill(ByVal lst As RDForms.ListBox) | lst.SelectedIndex = 0 | End Sub",
+            await BoardAfterPort("Private Sub Fill(ByVal lst As ListBox) | lst.ListIndex = 0 | End Sub"));
+
+    [TestMethod]
+    public async Task AMemberRDFormsRenames_TakesItsNewNameInAnotherModule()
+        => Assert.AreEqual("Pad.List1.SelectedIndex = 0", await Rewritten("Pad", "Helpers.bas", ("Pad.frm", Pad()),
+            ("Helpers.bas", Lines(["Attribute VB_Name = \"Helpers\"", "Option Explicit", .. Procedure("Pad.List1.ListIndex = 0")]))));
+
+    // an object that may be another class's or another form's.
+    [TestMethod]
+    [DataRow("Me.Controls(\"List1\").ListIndex = 0", "", "ListIndex")]
+    [DataRow("Dim c As Control | Set c = List1 | c.ListIndex = 0", "", "ListIndex")]
+    [DataRow("n = CallByName(List1, \"ListIndex\", VbGet)", "", "CallByName")]
+    public void AMemberRDFormsRenames_RefusesTheForm_WhereTheNewNameMayBeAnothers(string statements, string declaration, string written)
+        => Assert.AreEqual(written, RefusedFor("Pad", ("Pad.frm", Pad([declaration, .. Procedure(statements)]))));
+
+    [TestMethod]
+    [DataRow("File1.ListIndex = 0 | n = File1.ListCount", DisplayName = "a FileListBox's, which keep their names")]
+    [DataRow("Dim b As Basket | Set b = New Basket | b.ListIndex = 5", DisplayName = "a class of the project's")]
+    [DataRow("Dim ListIndex As Long | ListIndex = 5", DisplayName = "a variable")]
+    public async Task ANameThatOnlyLooksLikeARenamedMember_Stands(string statements)
+        => Assert.AreEqual(statements, await Rewritten("Pad", "Pad.rdform", ("Pad.frm", Pad(Procedure(statements))),
+            ("Basket.cls", Widget.Replace("Widget", "Basket").Replace("Left", "ListIndex"))));
 
     // a position or a size is in twips for a VB6 form's code and in pixels for an RDForms form's, whichever way the code reaches the control.
     [TestMethod]
@@ -467,8 +520,8 @@ public sealed class FormPortCodeTests
         "Private Sub Opt_Click_Legacy(Index As Integer) | Debug.Print Index | End Sub | Private Sub Opt_Changed(Index As Integer) |     If Opt(Index).Value Then Opt_Click_Legacy Index | End Sub",
         DisplayName = "an OptionButton array's Click: the element that raised it, and its index passed on")]
     [DataRow("Private Sub Combo1_Click() | Debug.Print 2 | End Sub | Private Sub Combo1_Change() | Debug.Print 1 | End Sub",
-        "Private Sub Combo1_Click_Legacy() | Debug.Print 2 | End Sub | Private Sub Combo1_SelectionChanged() |     If Combo1.ListIndex <> -1 Then Combo1_Click_Legacy | End Sub"
-        + " | Private Sub Combo1_Change_Legacy() | Debug.Print 1 | End Sub | Private Sub Combo1_Changed() |     If Combo1.ListIndex = -1 Then Combo1_Change_Legacy | End Sub",
+        "Private Sub Combo1_Click_Legacy() | Debug.Print 2 | End Sub | Private Sub Combo1_SelectionChanged() |     If Combo1.SelectedIndex <> -1 Then Combo1_Click_Legacy | End Sub"
+        + " | Private Sub Combo1_Change_Legacy() | Debug.Print 1 | End Sub | Private Sub Combo1_Changed() |     If Combo1.SelectedIndex = -1 Then Combo1_Change_Legacy | End Sub",
         DisplayName = "a ComboBox's Click and Change: a pick, and typed text")]
     [DataRow("Private Sub Option1_Click() | Debug.Print 1 | End Sub | Public Sub Poke() | Option1_Click | Call Me.Option1_Click | End Sub",
         "Private Sub Option1_Click_Legacy() | Debug.Print 1 | End Sub | Private Sub Option1_Changed() |     If Option1.Value Then Option1_Click_Legacy | End Sub"
@@ -541,7 +594,7 @@ public sealed class FormPortCodeTests
         + " | Private Sub OptionButton1_Changed() |     OptionButton1_Change_Legacy |     If OptionButton1.Value Then OptionButton1_Click_Legacy | End Sub",
         DisplayName = "two handlers on one event")]
     [DataRow("Private Sub ComboBox1_Click() | End Sub", "Private Sub ComboBox1_Click_Legacy() | End Sub"
-        + " | Private Sub ComboBox1_SelectionChanged() |     If ComboBox1.ListIndex <> -1 Then ComboBox1_Click_Legacy | End Sub", DisplayName = "a ComboBox's Click")]
+        + " | Private Sub ComboBox1_SelectionChanged() |     If ComboBox1.SelectedIndex <> -1 Then ComboBox1_Click_Legacy | End Sub", DisplayName = "a ComboBox's Click")]
     public async Task AUserFormsHandler_IsRenamed_OrCalledFromTheRDFormsEventsHandler(string code, string ported)
         => Assert.AreEqual(ported, await CodeAfterPort("ExampleView", "ExampleView.rdform", [ExampleView(code)]));
 
@@ -565,7 +618,7 @@ public sealed class FormPortCodeTests
         var (composition, modules) = Compose([("Dialog.frm", source, ReadOnlyMemory<byte>.Empty)], _ => designer);
 
         var uses = FormPortCode.UsesOf(RDCore.Forms.Porting.FormsPortMap.MSForms, ModuleOf("Dialog"), designer, source, true, modules, composition,
-            SuppressionsOfAList1(multiSelect ? RDCore.Forms.Model.ListBoxMultiSelect.Simple : RDCore.Forms.Model.ListBoxMultiSelect.None));
+            SuppressionsOfAList1(multiSelect ? RDCore.Forms.Model.SelectionMode.Multiple : RDCore.Forms.Model.SelectionMode.Single));
 
         Assert.IsTrue(uses.All(use => use.Edits is not null), "a moved handler is ported, not refused");
         Assert.AreEqual(moved, string.Join(", ", uses.SelectMany(use => use.Edits!).Select(edit => edit.Instead ?? edit.After.Trim().Split('\n')[0].Trim())));

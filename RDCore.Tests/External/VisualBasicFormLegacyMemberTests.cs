@@ -7,8 +7,8 @@ using System.Globalization;
 namespace RDCore.Tests.External;
 
 /// <summary>
-/// The members of a Visual Basic 6.0 form's controls whose values the RDForms model holds otherwise, reached as the code of a form that is not ported writes
-/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c> and a ListBox's <c>Style</c>.
+/// The members of a Visual Basic 6.0 form's controls that the RDForms model names or values otherwise, reached as the code of a form that is not ported writes
+/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>.
 /// </summary>
 [TestClass]
 [TestCategory("External host")]
@@ -163,6 +163,15 @@ public sealed class VisualBasicFormLegacyMemberTests
         Assert.AreEqual((short)1, Get(host, checking, "Style"));
         Assert.AreEqual(VisualBasicError | 382, ErrorOf(() => Let(host, checking, "Style", (short)0)));
     });
+
+    // VB's member is an Integer, and RDForms' SelectedIndex and ItemCount are Longs: a number no Integer holds is VB's error 6.
+    [TestMethod]
+    [DataRow("ListIndex", 40000, 6)]
+    [DataRow("ListIndex", 5, 380)]
+    [DataRow("ListCount", 40000, 6)]
+    [DataRow("ListCount", 1, 383)]
+    public void AListsIndexOrCount_IsRefusedAsVBsIntegerIs(string member, object assigned, int error) => OnForm((host, form)
+        => Assert.AreEqual(VisualBasicError | error, ErrorOf(() => Let(host, Get(host, form, "List1")!, member, assigned))));
 
     [TestMethod]
     public void AMemberThePortMapHasNoValuesFor_IsTheModelsOwn() => OnForm((host, form) =>
