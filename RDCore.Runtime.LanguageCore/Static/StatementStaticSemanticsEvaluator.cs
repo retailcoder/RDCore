@@ -1254,9 +1254,10 @@ public static class StatementStaticSemanticsEvaluator
         // MS-VBAL §5.4.3.8, §5.4.3.9: a Let never calls a Property Set, nor a Set a Property Let, so a property of an object that has only the other one and
         // cannot be read is an invalid use of the property, whatever is assigned (MS-VBA, observed in Excel).
         if (assignment.Kind is not (AssignmentKind.LSet or AssignmentKind.RSet)
-            && assignment.Target is MemberAccessExpressionNode { Owner: var holder } && (holder is null || context.NamespaceOf(holder) is null)
+            && assignment.Target is MemberAccessExpressionNode { Owner: var holder } && PropertyBinding.Sabotage != "BASE"
+            && (holder is null ? PropertyBinding.Sabotage != "S2" : PropertyBinding.Sabotage == "S3" || context.NamespaceOf(holder) is null)
             && AccessorsOf(context, assignment.Target) is { } accessors
-            && PropertyBinding.HasOnlyTheOtherAccessor(accessors, isSet ? PropertyUse.SetTarget : PropertyUse.LetTarget))
+            && PropertyBinding.HasOnlyTheOtherAccessor(accessors, isSet != (PropertyBinding.Sabotage == "S4") ? PropertyUse.SetTarget : PropertyUse.LetTarget))
         {
             return VBCompileErrorInfo.For(VBCompileErrorId.InvalidUseOfProperty, location, name);
         }

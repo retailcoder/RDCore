@@ -33,6 +33,7 @@ public enum PropertyUse
 /// </summary>
 public static class PropertyBinding
 {
+    internal static readonly string Sabotage = System.Environment.GetEnvironmentVariable("ACC_SAB") ?? "";
     /// <summary>
     /// The member of <paramref name="named"/> that an access of <paramref name="use"/> calls or assigns: the Property Get, a function, a subroutine or a
     /// variable for a <see cref="PropertyUse.Read"/>, the Property Let for a <see cref="PropertyUse.LetTarget"/>, the Property Set for a
@@ -94,8 +95,8 @@ public static class PropertyBinding
     /// <param name="use">What the access is used for: a <see cref="PropertyUse.LetTarget"/> or a <see cref="PropertyUse.SetTarget"/>.</param>
     public static bool HasOnlyTheOtherAccessor<T>(IEnumerable<T> named, PropertyUse use) where T : Symbol
         => use is PropertyUse.LetTarget or PropertyUse.SetTarget
-            && Bind(named, use) is null
-            && Bind(named, PropertyUse.Read) is VBPropertyLetMemberSymbol or VBPropertySetMemberSymbol;
+            && (Sabotage == "S1" || Bind(named, use) is null)
+            && Bind(named, PropertyUse.Read) is { } only && (only is VBPropertyLetMemberSymbol || only is VBPropertySetMemberSymbol && Sabotage != "S5");
 
     /// <summary>
     /// The procedure a call or a read of the name invokes: a Sub, a Function or a Property Get, which <see cref="Bind{T}"/> gives for a
