@@ -88,6 +88,13 @@ public sealed class RDFormsFormLifecycleTests
         => CollectionAssert.AreEqual(new[] { "Initialize", "Load", "Text1", "QueryUnload 1", "Unload" },
             await RunAsync(Document, "Debug.Print Form2.Text1.Value", "Unload Form2"));
 
+    // late bound, the control alone is its default member, which only a VB6 form's host names Text.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    public async Task APortedFormsTextBox_Alone_IsItsValue()
+        => CollectionAssert.AreEqual(new[] { "Initialize", "Load", "Text1", "QueryUnload 1", "Unload" },
+            await RunAsync(Document, "Dim c As Object", "Set c = Form2.Text1", "Debug.Print c", "Unload Form2"));
+
     // a property writable in either library is writable on an RDForms form: an RDForms TextBox's MultiLine, which MSForms lets a program set, takes an
     // early-bound assignment that runs, where a VB6 form's is a compile error and, late bound, 382.
     [TestMethod]
