@@ -27,6 +27,9 @@
   <data name="ObjectHostStopped" xml:space="preserve">
     <value>L'hôte externe qui détenait l'objet s'est arrêté.</value>
   </data>
+  <data name="ObjectCannotCross" xml:space="preserve">
+    <value>Un objet de ce processus, comme un contrôle d'un formulaire RDForms, ne peut pas être passé à un serveur Automation. Passez plutôt la valeur de sa propriété.</value>
+  </data>
   <data name="HostFailed" xml:space="preserve">
     <value>L'hôte externe n'a pas pu répondre : {0}</value>
   </data>

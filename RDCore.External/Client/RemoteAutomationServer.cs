@@ -35,6 +35,9 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
     private const int ServerCannotStart = unchecked((int)0x80080005);
     private const int Unspecified = unchecked((int)0x80004005);
 
+    // error 430 of VBA: "Class does not support Automation or does not support expected interface".
+    private const int NoAutomation = unchecked((int)0x800A01AE);
+
     private readonly ExternalHost _host;
     private readonly ConcurrentDictionary<(int Incarnation, long Handle), RemoteObject> _objects = new();
     private readonly ConcurrentDictionary<(int Incarnation, long Handle), IAutomationEventSink> _sinks = new();
@@ -711,11 +714,14 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
     private RemoteObject ObjectOf(Incarnation incarnation, long handle)
         => _objects.GetOrAdd((incarnation.Number, handle), key => new RemoteObject(incarnation, key.Handle));
 
-    // what crosses for an object: its handle, in the incarnation the call is made to - an object of another is not there to be given.
-    private static long HandleIn(Incarnation incarnation, object value)
-        => value is RemoteObject remote && remote.Incarnation == incarnation
-            ? remote.Handle
-            : throw new AutomationException(ServerUnavailable, ExternalMessages.ObjectHostStopped);
+    // what crosses for an object: its handle, in the incarnation the call is made to - an object of another is not there to be given, and one of this process,
+    // such as a control of a form it shows, has no handle there.
+    private static long HandleIn(Incarnation incarnation, object value) => value switch
+    {
+        RemoteObject remote when remote.Incarnation == incarnation => remote.Handle,
+        RemoteObject => throw new AutomationException(ServerUnavailable, ExternalMessages.ObjectHostStopped),
+        _ => throw new AutomationException(NoAutomation, ExternalMessages.ObjectCannotCross),
+    };
 
     private static RemoteObject Live(object value)
         => value is RemoteObject { Incarnation.IsLost: false } remote

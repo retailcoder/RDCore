@@ -68,17 +68,24 @@ public sealed class InProcessFormTests
                     Method("Ask", "Message"),
                     Method("Say", "Message"),
                     Method("Await", "Message"),
+                    Method("Take", "Value", "Variant"),
+                    new MemberDescription
+                    {
+                        Name = "Value",
+                        Kind = MemberKind.PropertyLet,
+                        Parameters = [new ParameterDescription { Name = "Value", Type = "Variant", IsByVal = true }],
+                    },
                 ],
                 Events = [new EventDescription { Name = "Told", Parameters = [new ParameterDescription { Name = "Message", Type = "String", IsByVal = true }] }],
             },
         ],
     };
 
-    private static MemberDescription Method(string name, string parameter) => new()
+    private static MemberDescription Method(string name, string parameter, string type = "String") => new()
     {
         Name = name,
         Kind = MemberKind.Method,
-        Parameters = [new ParameterDescription { Name = parameter, Type = "String", IsByVal = true }],
+        Parameters = [new ParameterDescription { Name = parameter, Type = type, IsByVal = true }],
     };
 
     private static ILibrarySource Libraries() => new CompositeLibrarySource(new InMemoryLibrarySource(Outside), VisualBasicFormLifecycleTests.Shipped);
@@ -309,6 +316,14 @@ public sealed class InProcessFormTests
     [DataRow("On Error Resume Next: Err.Raise 5: Debug.Print Err.Number", "click | 5 | clicked | close", DisplayName = "handles its error")]
     public Task WhatAHandlerDoes_IsDoneInOrder(string click, string expected)
         => AssertPrintsAsync(expected, "Form1.Show", click, "", "", ["Command1", "Command2"]);
+
+    // a control is an object of the program's process, which a server of another cannot call: the program is told so, and passes the value of its property.
+    [TestMethod]
+    [DataRow("Server.Take Text1", "Server.Take Text1.Text", DisplayName = "as an argument")]
+    [DataRow("Server.Value = Text1", "Server.Value = Text1.Text", DisplayName = "let to a property")]
+    public Task AControlGivenToAnOutsideServer_Is430_AndItsTextIsTaken(string control, string text)
+        => AssertPrintsAsync("click | 430 | 0 | clicked | close", "Form1.Show",
+            $"On Error Resume Next: {control}: Debug.Print Err.Number: Err.Clear: {text}: Debug.Print Err.Number", "", "", ["Command1", "Command2"]);
 
     [TestMethod]
     public async Task AMsgBoxInAHandler_IsAnswered_WhileTheHandlerWaits()
