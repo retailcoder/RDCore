@@ -66,7 +66,7 @@ internal sealed partial class ProcedureAnalysis
     // them (ArgumentOf, TextArgumentOf).
     private PayloadNode? ArgumentOf(VBParameterSymbol parameter, ExpressionNode argument, BoundNode bound)
         => IsText(parameter.ResolvedType)
-            ? TextArgumentOf(new BoundArgument(parameter, ArgumentPassing.Value, argument, bound, Plan: null, Elements: [])) as TextArgumentNode
+            ? TextArgumentOf(new BoundArgument(parameter, ArgumentPassing.Value, argument, bound, Plan: null, Elements: []), isOfTheMember: false) as TextArgumentNode
             : ScalarKinds.Of(parameter.ResolvedType) is { } kind ? PayloadAs(bound, kind) : null;
 
     // the event of the name that the class the procedure is a member of declares: the one the interpreter finds on the object of the procedure's Me

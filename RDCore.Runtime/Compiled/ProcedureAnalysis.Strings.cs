@@ -111,7 +111,7 @@ internal sealed partial class ProcedureAnalysis
         => variable is { IsAutoInstantiated: false, Slot: { } slot } && ReferenceEquals(slot.Layout, _layout) && _textSlots.Contains(slot.Index) ? slot.Index : null;
 
     // a String variable of the activation, or a String field it reaches (ProcedureAnalysis.Fields.cs): what compiled code reads the text of and assigns text to.
-    // A Mid statement, a String given by reference and an append are of the activation's own variables only (TextSlotOf).
+    // A Mid statement and an append are of the activation's own variables only (TextSlotOf).
     private int? TextValueSlotOf(BoundVariable variable)
         => TextSlotOf(variable) ?? (FieldSlotOf(variable) is { } field && _textFieldSlots.Contains(field) ? field : null);
 
@@ -305,14 +305,23 @@ internal sealed partial class ProcedureAnalysis
         _ => false,
     };
 
-    // the argument of a String parameter, as the interpreter gives it (MS-VBAL §5.3.1.11): a String variable of the activation given by reference is given
-    // its cell, or its address through the invoker, which the parameter is a second name for; Strings given by value are given their text, of which the
-    // callee makes a cell of its own. Anything else (a Variant, a number, a field given by reference, an element) is let-coerced or passed by the
-    // interpreter, which makes the call.
-    private PayloadNode? TextArgumentOf(BoundArgument argument) => argument switch
+    // the argument of a String parameter, as the interpreter gives it (MS-VBAL §5.3.1.11): a String variable of the activation, or a String field it reaches,
+    // given by reference is given its cell, or its address through the invoker, which the parameter is a second name for; Strings given by value are given
+    // their text, of which the callee makes a cell of its own, and so is the default of a parameter the call leaves out, when the call invokes the very
+    // member it is bound to (isOfTheMember): a member of an object is found as the call is made. Anything else (a Variant, a number, a field of a record, an
+    // element) is let-coerced or passed by the interpreter, which makes the call.
+    private PayloadNode? TextArgumentOf(BoundArgument argument, bool isOfTheMember) => argument switch
     {
-        { Passing: ArgumentPassing.Reference, Value: BoundVariable variable } when TextSlotOf(variable) is { } slot => new TextReferenceNode(slot),
+        { Passing: ArgumentPassing.Reference, Value: BoundVariable variable } when TextValueSlotOf(variable) is { } slot => new TextReferenceNode(slot),
         { Passing: ArgumentPassing.Value, Value: { } given } => Text(given) is { } text ? new TextArgumentNode(text) : null,
+        { Passing: ArgumentPassing.Omitted } when isOfTheMember && OmittedTextOf(argument.Parameter) is { } omitted => new TextArgumentNode(omitted),
         _ => null,
     };
+
+    // the text an optional String parameter the call leaves out is given: the default it declares, let-coerced to String, or the default value of the type
+    // (RuntimeExpressionEvaluator.OmittedArgument). One whose default raises an error, or ends with a lone byte, is the interpreter's to give.
+    private TextConstantNode? OmittedTextOf(VBParameterSymbol parameter)
+        => _evaluator.OmittedArgument(_session, parameter) is { IsSuccess: true, Result: VBStringValue { TrailingByte: null } omitted }
+            ? new TextConstantNode(omitted.IsNullString ? null : omitted.Value)
+            : null;
 }
