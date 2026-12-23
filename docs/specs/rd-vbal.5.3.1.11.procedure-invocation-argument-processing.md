@@ -342,6 +342,14 @@ as the call runs (**MS-VBAL §5.3.1.11**):
 The variable can be a local, a module variable, a parameter, a field of a record, an element of an array, or the result variable of the
 function that makes the call. A procedure that ends with an error leaves it as it was.
 
+An array is not locked while such a parameter is given an element of it. When the procedure resizes the array with `ReDim Preserve`, the element of the
+resized array is the one that is Set (recorded in Excel). RD-VBA does the same after a `ReDim` without `Preserve`, or when the array variable is assigned
+another array: the element at the same subscripts is Set. When the array has no such element, nothing is Set and no error is raised.
+
+> [!NOTE]
+> **Not implemented.** When the array is a field of a record that a subscript selects (`Rows(i).Items(1)`), or the argument is a field of an element
+> (`Rows(1).Child`), what the parameter holds can be lost when the procedure re-dimensions the array.
+
 A variable declared `WithEvents` is passed as a copy instead, as **MS-VBA** passes it (recorded in Excel): it keeps the object it holds and goes on
 handling that object's events, whatever the parameter is Set to.
 

@@ -1626,7 +1626,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         {
             var result = InvokeAssignment(session, context, accessor, receiver, indexArguments, value, source, isSet, borrowed,
                 DispatchedThrough(accessor, reachedThrough), receiver is not null ? reachedThrough : null);
-            if (result.IsSuccess && WriteBack(session, borrowed) is { } failed)
+            if (result.IsSuccess && WriteBack(session, context, borrowed) is { } failed)
             {
                 return failed;
             }
@@ -2478,7 +2478,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             var returned = Bindings is { } bindings
                 ? bindings.ForMember(procedure).Call(session.Symbols.Resolver, callArguments)
                 : ProcedureInvoker.Invoke(procedure, session.Symbols.Resolver, callArguments);
-            if (returned.IsSuccess && WriteBack(session, borrowed) is { } failed)
+            if (returned.IsSuccess && WriteBack(session, context, borrowed) is { } failed)
             {
                 return failed;
             }
@@ -2674,7 +2674,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
                 }
             }
 
-            if (WriteBack(session, temporaries) is { } failed)
+            if (WriteBack(session, context, temporaries) is { } failed)
             {
                 return failed;
             }
@@ -3418,7 +3418,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // "otherwise" case, never an error.
     private bool TryResolveByRefArgument(
         IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode argument, VBParameterSymbol parameter, List<MemoryAddress> borrowed,
-        out VBRuntimeReference reference, out RuntimeSemanticsEvaluationResult? evaluated, bool external = false, bool anyByAddress = false)
+        out VBRuntimeReference reference, out RuntimeSemanticsEvaluationResult? evaluated, bool external = false, bool anyByAddress = false,
+        bool located = false)
     {
         reference = VBRuntimeReference.NullRef;
         evaluated = null;
@@ -3432,7 +3433,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         if (argument is IndexExpressionNode element && (!external || RuntimeProcedureInvoker.IsByRef(parameter.ParameterKind)))
         {
             return TryResolveElementByRefArgument(session, context, element, parameter, borrowed, out reference, out evaluated, external || anyByAddress,
-                atItsAddress: anyByAddress && (parameter.ResolvedType is VBUnknownType || parameter.GetProperty(SymbolProperties.PassedByAddress)));
+                atItsAddress: anyByAddress && (parameter.ResolvedType is VBUnknownType || parameter.GetProperty(SymbolProperties.PassedByAddress)), located);
         }
 
         // `As Any` is a parameter of a Declare, or of a library member (VarPtr), that takes whatever it is given, a variable of any type by reference - and
@@ -3750,14 +3751,15 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // value.
     // Once the subscripts are evaluated, an element that is not bound is passed as what they select - an error, or a value - and they are not evaluated again
     // (MS-VBA evaluates them once: a subscript outside the bounds is error 9, raised by the call's argument).
-    // atItsAddress: the element's address is what is passed (VarPtr), and nothing is lent.
+    // atItsAddress: the element's address is what is passed (VarPtr), and nothing is lent. located: the reference says which element of which array it is.
     // An element of a fixed-size array field of a record is in the record, at the field's offset, and so is a parameter bound to it: the record's place is
     // found first, and the array is the record's field, so that what selects the record is evaluated once. A record element of an array is lent to the call
     // (TryAddressOfRecord). A Declare is given the element of the array as any other (VBArrayElementLocation), and one of an array a record holds where it is
     // in the variable that holds the record (PlaceInVariableBinding).
     private bool TryResolveElementByRefArgument(
         IRuntimeSession session, RuntimeEvaluationContext context, IndexExpressionNode element, VBParameterSymbol parameter, List<MemoryAddress> borrowed,
-        out VBRuntimeReference reference, out RuntimeSemanticsEvaluationResult? evaluated, bool external = false, bool atItsAddress = false)
+        out VBRuntimeReference reference, out RuntimeSemanticsEvaluationResult? evaluated, bool external = false, bool atItsAddress = false,
+        bool located = false)
     {
         reference = VBRuntimeReference.NullRef;
         evaluated = null;
@@ -3905,7 +3907,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         reference = external
             ? new VBRuntimeReference(address, parameter.ResolvedType is VBUnknownType ? itemType : ReferencedType(parameter, itemType),
                 new VBArrayElementLocation(array, indices))
-            : new VBRuntimeReference(address, ReferencedType(parameter, itemType));
+            : new VBRuntimeReference(address, ReferencedType(parameter, itemType), located ? new VBArrayElementLocation(array, indices) : null);
         return true;
     }
 
@@ -3998,7 +4000,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // the variables passed as a variable of the parameter's own, assigned what the parameter holds, in the order they were bound: the call returned. One that
     // raised an error leaves them as they were (MS-VBA, observed in Excel). An object the variable cannot hold is a type mismatch, the call's error; so is
     // what a Class_Terminate run by the assignment left unhandled (ISessionErrorState.Untrappable).
-    private RuntimeSemanticsEvaluationResult? WriteBack(IRuntimeSession session, List<MemoryAddress> borrowed)
+    private RuntimeSemanticsEvaluationResult? WriteBack(IRuntimeSession session, RuntimeEvaluationContext context, List<MemoryAddress> borrowed)
     {
         foreach (var address in borrowed)
         {
@@ -4013,7 +4015,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             {
                 fixedString.WriteBack(session.Symbols.Resolver);
             }
-            else if (passed is ObjectArgument instance && SetBack(session, instance) is { } failed)
+            else if (passed is ObjectArgument instance && SetBack(session, context, instance) is { } failed)
             {
                 return failed;
             }
@@ -4023,7 +4025,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     }
 
     // MS-VBAL §5.3.1.11: the variable Set-assigned what the parameter given it holds.
-    private RuntimeSemanticsEvaluationResult? SetBack(IRuntimeSession session, ObjectArgument passed)
+    private RuntimeSemanticsEvaluationResult? SetBack(IRuntimeSession session, RuntimeEvaluationContext context, ObjectArgument passed)
     {
         var activation = session.CallStack.Current as Execution.Frames.CallStackFrame;
         IBindingHandle? cell = null;
@@ -4034,9 +4036,16 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return null;
         }
 
+        var moved = ElementOfAnotherArray(session, context, passed);
+        if (moved is not null && moved.Array.IndexOf(moved.Subscripts) < 0)
+        {
+            return null;
+        }
+
         // a parameter that still holds the variable's object changes nothing.
         var held = passed.Held;
-        var current = cell is null ? activation!.ReturnValue : passed.DeclaredType.CreateValue(cell);
+        var current = moved is not null ? moved.Array[moved.Subscripts]
+            : cell is null ? activation!.ReturnValue : passed.DeclaredType.CreateValue(cell);
         if (current is VBObjectValue same && same.Value.Equals(held.Value))
         {
             return null;
@@ -4048,7 +4057,11 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return Unvalued(coerced);
         }
 
-        if (cell is null)
+        if (moved is not null)
+        {
+            Statements.LetAssignmentEvaluator.StoreElement(session, moved.Array, moved.Subscripts, coerced.Result!);
+        }
+        else if (cell is null)
         {
             activation!.ReturnValue = ObjectReferences.AssignResult(session, activation.ResultCell, coerced.Result!);
         }
@@ -4061,6 +4074,21 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
         return session.Errors.Untrappable is { } untrappable ? RuntimeSemanticsEvaluationResult.Error(untrappable) : null;
     }
+
+    // where an element given to a parameter of another type is now, when the procedure re-dimensioned its array, erased it or assigned it another: at the
+    // same subscripts of the array the variable holds, which may have no such element. The parameter isn't a second name for the element, and doesn't lock the
+    // array (MS-VBA, observed in Excel). Null when the array holds the elements it held, and for any other variable.
+    private VBArrayElementLocation? ElementOfAnotherArray(IRuntimeSession session, RuntimeEvaluationContext context, ObjectArgument passed)
+        => passed is { Variable: { Element: { } given }, Argument: IndexExpressionNode { Callee: var callee } } && IsNamedWithNoCall(session, context, callee)
+            && HeldIn(EvaluatePlace(session, callee, context, out _, out _)) is VBArrayValue array && !array.SharesElementsWith(given.Array)
+                ? given with { Array = array }
+                : null;
+
+    // whether a variable is written with names alone, no call and no subscript: evaluating it again runs no code and finds the same variable.
+    private bool IsNamedWithNoCall(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode variable)
+        => variable is not IndexExpressionNode && DenotesAVariable(session, context, variable)
+            && (variable is not MemberAccessExpressionNode { Owner: { } owner } access
+                || ResolveNamespaceQualified(session, context, access) is not null || IsNamedWithNoCall(session, context, owner));
 
     // what the arguments of a call were given to be passed as: the call is over, and returned or not. The object a parameter's own variable holds is let go
     // of, unless the program stopped or the error ends it, which unwinds nothing (RuntimeProcedureInvoker.AnErrorEndsTheProgram).
@@ -4107,7 +4135,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         {
             value = (session.CallStack.Current as Execution.Frames.CallStackFrame)?.ReturnValue;
         }
-        else if (TryResolveByRefArgument(session, context, argument, ByRefVariantOf(parameter), borrowed, out var named, out evaluated)
+        else if (TryResolveByRefArgument(session, context, argument, ByRefVariantOf(parameter), borrowed, out var named, out evaluated, located: true)
             && session.Symbols.Resolver.TryRead(named, declared, out var cell))
         {
             variable = named;
