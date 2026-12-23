@@ -11,6 +11,7 @@ using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.VBProject;
 using RDCore.SDK.Model.Types.Complex;
 using RDCore.SDK.Model.Values.Intrinsic;
+using RDCore.SDK.Semantics;
 using RDCore.SDK.Workspace.Forms;
 using System.Collections.Immutable;
 using System.Text.RegularExpressions;
@@ -62,7 +63,7 @@ internal sealed partial class FormPortCode
     // the names the map gives members of the form's own class in RDForms. An event's name is none of the form's scope, and hides nothing.
     private readonly IReadOnlySet<string> _newNamesOfTheForm;
     private readonly IReadOnlyDictionary<SyntaxNode, SyntaxNode> _parents;
-    private readonly Lazy<Func<ExpressionNode, SemanticId?>> _bindings;
+    private readonly Lazy<Func<ExpressionNode, ExpressionFact?>> _facts;
     private readonly string[] _lines;
 
     // the line ending of the form's file, which a procedure the port writes there ends its lines with.
@@ -95,7 +96,7 @@ internal sealed partial class FormPortCode
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _parents = module.Syntax.WrittenParents();
         // a module that writes none of the names is not analyzed.
-        _bindings = new(() => NameOccurrences.BindingsOf(context, module));
+        _facts = new(() => NameOccurrences.ExpressionFactsOf(context, module));
         _own = !_isForm && module.Designer is { } its
             ? new FormPortCode(map, described, context, module, module.Module, its, string.Empty, (_, _) => false)
             : null;
@@ -345,7 +346,7 @@ internal sealed partial class FormPortCode
             return false;
         }
 
-        if (_bindings.Value(node) is not { } binding)
+        if (BindingOf(node) is not { } binding)
         {
             // a name alone is none of a control's: a member of the form, or a variable that is not declared.
             return (node is SimpleNameExpressionNode ? _map.MemberOf(FormClass, name) is not null : MayNameAMember(name)) && MayBeOfTheForm(receiver);
@@ -496,7 +497,9 @@ internal sealed partial class FormPortCode
 
     private bool IsOfTheForm(Symbol symbol) => NameOccurrences.ModuleOf(symbol.Uri).AbsoluteUri == _form.AbsoluteUri;
 
+    private SemanticId? BindingOf(ExpressionNode node) => _facts.Value(node)?.Binding;
+
     private Symbol? SymbolOf(ExpressionNode node)
-        => _bindings.Value(node) is not { } binding ? null
+        => BindingOf(node) is not { } binding ? null
             : _described[binding].Select(each => each.Member).OrderByDescending(IsOfLibrary).FirstOrDefault() ?? NameOccurrences.SymbolOf(_context, binding);
 }

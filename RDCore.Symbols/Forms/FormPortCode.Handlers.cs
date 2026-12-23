@@ -272,7 +272,7 @@ internal sealed partial class FormPortCode
             return null;
         }
 
-        if (_bindings.Value(node) is { } binding)
+        if (BindingOf(node) is { } binding)
         {
             return moves.Renamed.TryGetValue(binding, out var renamed)
                 ? new(name.SourceLocation.Uri, name.SourceLocation.Range, name.IdentifierName, [new(name.SourceLocation.Uri, name.SourceLocation.Range, "", "", renamed)])

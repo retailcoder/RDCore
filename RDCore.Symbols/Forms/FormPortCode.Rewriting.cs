@@ -9,7 +9,9 @@ using RDCore.SDK.Model.AST.Statements;
 using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
+using RDCore.SDK.Model.Symbols.Operators;
 using RDCore.SDK.Model.Symbols.VBProject;
+using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Types.Complex;
 using RDCore.SDK.Model.Values.Intrinsic;
 using System.Collections.Immutable;
@@ -32,8 +34,7 @@ internal sealed partial class FormPortCode
     // the members whose values the port converts too: a CheckBox's or an OptionButton's Alignment, whose numbers MSForms gives the other way round.
     private const string CheckAlignMember = "CheckAlign";
 
-    // a TextBox's or a ComboBox's Value is a Variant, and Text a String: more than a name differs.
-    private const string TextMember = "Text";
+    private const string TextBoxClass = "TextBox";
 
     // what an object is known to be, whose position or size is converted.
     private enum Placed
@@ -57,7 +58,9 @@ internal sealed partial class FormPortCode
     {
         if (!IsPortedMember(node, name.IdentifierName, receiver))
         {
-            return IsPortedValue(node, name.IdentifierName) ? Use(name, name.IdentifierName) : null;
+            return IsPortedValue(node, name.IdentifierName) || IsATextBoxValueComparedUntyped(node, name.IdentifierName, receiver)
+                ? Use(name, name.IdentifierName)
+                : null;
         }
 
         if (RenameEdits(node, name, receiver) is { } renamed)
@@ -77,11 +80,42 @@ internal sealed partial class FormPortCode
         };
     }
 
+    // MSForms' Value of a TextBox is a Variant, and RDForms' a String: VBA compares the two otherwise with a Variant or an Object (MS-VBAL §5.6.9.5), and
+    // what is not typed may be either. The port has no edit for such a comparison.
+    private bool IsATextBoxValueComparedUntyped(ExpressionNode node, string name, ExpressionNode? receiver)
+        => string.Equals(name, ValueMember, StringComparison.OrdinalIgnoreCase) && BindingOf(node) is { } binding
+            && _described[binding].Any(each => IsOfLibrary(each.Class) && string.Equals(each.Class.Name, TextBoxClass, StringComparison.OrdinalIgnoreCase))
+            && MayBeOfTheForm(receiver)
+            && ComparedWith(node).Any(other => _facts.Value(other)?.DeclaredType is null or VBVariantType or VBUnknownType or VBObjectType or VBClassType);
+
+    // what a value is compared with: the other operand of a comparison, the values of a Select Case's clauses, or a clause's Select Case expression.
+    private IEnumerable<ExpressionNode> ComparedWith(SyntaxNode value)
+    {
+        while (_parents[value] is VBUnaryOperatorExpressionNode
+               { Token: OperatorSymbolNames.UnaryArithmeticPrecedenceOp or OperatorSymbolNames.UnaryLetCoerceOp } parentheses)
+        {
+            value = parentheses;
+        }
+
+        return _parents[value] switch
+        {
+            VBBinaryOperatorExpressionNode
+            {
+                Token: Tokens.CompareEqualOp or Tokens.CompareNotEqualOp or Tokens.CompareLessThanOp or Tokens.CompareLessThanOrEqualOp
+                    or Tokens.CompareGreaterThanOp or Tokens.CompareGreaterThanOrEqualOp,
+            } compared => [ReferenceEquals(compared.Left, value) ? compared.Right : compared.Left],
+            SelectCaseStatementNode select => select.CaseExpressionBlocks.SelectMany(block => block.RangeClauses)
+                .SelectMany(clause => clause.Children.OfType<ExpressionNode>()),
+            CaseRangeClauseNode clause when _parents[_parents[clause]] is SelectCaseStatementNode select => [select.ControlExpression],
+            _ => [],
+        };
+    }
+
     // the new name of a member RDForms has under another; none for a member that keeps its name, for one whose values or unit are others, and where the object
     // is not shown to be the form or a control of it, by a class that has the member.
     private IReadOnlyList<FormCodeEdit>? RenameEdits(ExpressionNode node, SimpleNameExpressionNode name, ExpressionNode? receiver)
     {
-        if (_bindings.Value(node) is not { } binding)
+        if (BindingOf(node) is not { } binding)
         {
             return null;
         }
@@ -93,7 +127,6 @@ internal sealed partial class FormPortCode
                 .Select(each => _map.MemberOf(each.Class.Name, name.IdentifierName))]
             : [_map.MemberOf(FormClass, name.IdentifierName)];
         if (ports.FirstOrDefault() is not { IsRenamed: true, Unit: PortUnit.None, Diagnostic: null } port
-            || port.RDFormsName == TextMember
             || ports.Any(other => !string.Equals(other?.RDFormsName, port.RDFormsName, StringComparison.OrdinalIgnoreCase))
             || (isAControls ? !IsAnObjectOfTheForm(receiver) : IsHiddenInTheForm(port.RDFormsName, node)))
         {
