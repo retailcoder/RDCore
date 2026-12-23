@@ -344,13 +344,12 @@ public sealed class FormPortCodeTests
     public void AUserFormsMemberWhoseValuesDiffer_RefusesTheForm(string statements, string written)
         => Assert.AreEqual("refused: " + written, PortedInUserForm(statements));
 
-    // a UserForm's new names are its members' and its events', such as ViewScroll; a control's handler moves to Validate, which the form is not given.
+    // an event's name, such as ViewScroll, is none of the form's scope: the project's own name of that spelling stands.
     [TestMethod]
     [DataRow("n = ScaleWidth", "refused: ScaleWidth")]
     [DataRow("Appearance = 1", "refused: Appearance")]
-    [DataRow("ViewScroll = 1", "refused: ViewScroll")]
-    [DataRow("Call Validate", "Call Validate", DisplayName = "a new name of a control's event")]
-    public void OnlyANewNameOfTheUserFormItself_WrittenAlone_RefusesTheForm(string statements, string written)
+    [DataRow("ViewScroll = 1", "ViewScroll = 1", DisplayName = "a new name of the form's event")]
+    public void ANewNameOfAUserFormsMember_WrittenAlone_RefusesTheForm_AndAnEventsDoesNot(string statements, string written)
         => Assert.AreEqual(written, PortedInUserForm(statements));
 
     // a form with the scroll bars given, by their VB classes: an HScrollBar is HBar, and a VScrollBar VBar.

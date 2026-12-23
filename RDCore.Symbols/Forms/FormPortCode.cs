@@ -59,7 +59,7 @@ internal sealed partial class FormPortCode
     private readonly IReadOnlySet<string> _membersOfTheForm;
     private readonly IReadOnlySet<string> _valued;
 
-    // the names the map gives members and events of the form's own class in RDForms.
+    // the names the map gives members of the form's own class in RDForms. An event's name is none of the form's scope, and hides nothing.
     private readonly IReadOnlySet<string> _newNamesOfTheForm;
     private readonly IReadOnlyDictionary<SyntaxNode, SyntaxNode> _parents;
     private readonly Lazy<Func<ExpressionNode, SemanticId?>> _bindings;
@@ -92,7 +92,6 @@ internal sealed partial class FormPortCode
         _membersOfTheForm = designer is null or { IsMissingState: true } ? _members : MembersOf(designer);
         _valued = (designer?.AllControls() ?? []).Where(HasPortedValue).Select(control => control.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _newNamesOfTheForm = map.Members.Where(member => member.IsRenamed && IsFormClass(member.LegacyClass)).Select(member => member.RDFormsName)
-            .Concat(map.Events.Where(raised => raised.IsRenamed && IsFormClass(raised.LegacyClass)).Select(raised => raised.RDFormsName))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _parents = module.Syntax.WrittenParents();
         // a module that writes none of the names is not analyzed.

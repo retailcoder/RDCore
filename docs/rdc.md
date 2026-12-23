@@ -271,8 +271,8 @@ when the code has one of these:
 - a member RDForms renames, such as `ListIndex` or `Style`, of an object whose class is not known (an `Object`, a `Control`, `Controls("List1")`), when the form or
   one of its controls has a member of that name, or the code adds controls to the form or uses its `Controls` as a value;
 - a renamed member of the form, such as `DrawWidth`, where the form's code already has the new name;
-- a new name RDForms gives a member or an event of the form, such as `LineWidth`, written alone in the form's code where neither the procedure nor the form's
-  module declares it;
+- a new name RDForms gives a member of the form, such as `LineWidth`, written alone in the form's code where neither the procedure nor the form's module
+  declares it;
 - `CallByName` with the name of such a member, or with one the code computes;
 - a VB6 CheckBox's `Value`, a VB6 ListBox's `Style`, or an Image's `Stretch`;
 - `TypeOf` with one of VB6's two scroll bars, when the form has the other or the code may add controls to it;
