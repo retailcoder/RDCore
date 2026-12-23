@@ -5,6 +5,7 @@ using NSubstitute;
 using RDCore.CLI;
 using RDCore.CLI.App.Bench;
 using RDCore.CLI.App.Commands;
+using RDCore.Runtime.Composer;
 using RDCore.Runtime.Semantics;
 using RDCore.Runtime.Support.Build;
 using RDCore.SDK.Runtime;
@@ -12,6 +13,7 @@ using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Libraries;
 using RDCore.SDK.Workspace;
 using RDCore.Tests.Cli.Repl;
+using RDCore.Tests.Runtime.Libraries;
 
 namespace RDCore.Tests.Cli;
 
@@ -111,6 +113,38 @@ public sealed class ReferencedProjectRunTests
 
         Assert.AreEqual(0, exit, error);
         CollectionAssert.AreEqual(Printed, output, string.Join("|", output));
+    }
+
+    // NavalConsole, which has no form, and NavalLib, which has a Visual Basic 6.0 form or none.
+    private static MockFileSystem WithAForm(bool form)
+    {
+        var fileSystem = new MockFileSystem();
+        var form1 = string.Join("\r\n", "VERSION 5.00", "Begin VB.Form Form1 ", "   ClientHeight    =   3195", "End",
+            "Attribute VB_Name = \"Form1\"", "Attribute VB_PredeclaredId = True", string.Empty);
+        (string File, string Text)[] library = form ? [("Greetings.bas", Greetings), ("Form1.frm", form1)] : [("Greetings.bas", Greetings)];
+        WriteWorkspace(fileSystem, Root, ["NavalConsole", "NavalLib"],
+            ("NavalConsole", "NavalConsole", ["NavalLib"],
+                [("Program.bas", ModuleWorkspace.StandardModule("Program", "Public Sub Main()", "    Debug.Print Greeting(\"crew\")", "End Sub"))]),
+            ("NavalLib", "NavalLib", [], library));
+        return fileSystem;
+    }
+
+    // the forms of the projects a program references are the program's: its process hosts them, though its own project has none.
+    [TestMethod]
+    [DataRow(true, DisplayName = "a form")]
+    [DataRow(false, DisplayName = "no form")]
+    public async Task TheFormOfAReferencedProject_IsHostedInTheProgramsProcess(bool form)
+    {
+        var fileSystem = WithAForm(form);
+        var workspace = await ProgramWorkspace.LoadAsync(
+            fileSystem, TestProjectFileLoader.Of(fileSystem), Path.Combine(Root, "NavalConsole"), CancellationToken.None, inItsProject: true);
+        var runner = new BenchRunner(RuntimeEnvironmentProfile.Default, fileSystem, Substitute.For<IErrorDetailsRecorder>(), NullLoggerFactory.Instance,
+            ShippedLibrariesTests.Platform);
+
+        var (provider, _, _) = await runner.LoadProgramAsync(workspace);
+        using var session = provider;
+
+        Assert.AreEqual(form, provider.Outside.InProcessFormsFailure is not null);
     }
 
     private static readonly string Ship = ModuleWorkspace.ClassModule("Ship",
