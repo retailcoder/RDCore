@@ -27,8 +27,8 @@ An object with no default member has no simple data value, which raises error 43
 (MS-VBAL §5.6.2.2, as MS-VBA has it), and `Nothing` raises error 91. `TypeOf` tests an object as it is written:
 `TypeOf (o) Is T` is a syntax error.
 
-But for [that late-bound exception](#a-variant-given-to-a-late-bound-member), neither operator deviates from MS-VBAL: the precedence operator is what it specifies, and the explicit let-coercion
-operator makes structural what it leaves implicit - what parentheses do to an argument, a classic trap. See
+But for [that late-bound exception](#a-variant-given-to-a-late-bound-member), neither operator deviates from MS-VBAL: the precedence
+operator is what it specifies, and the explicit let-coercion operator makes structural what it leaves implicit - what parentheses do to an argument, a classic trap. See
 [**RD-VBAL §3.3.1** Unary Operators](rd-vbal.3.3.1.unary-operators.md) and
 [**RD-VBAL §5.5.1** Let-coercion](rd-vbal.5.5.1.let-coercion.md).
 
