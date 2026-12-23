@@ -7,7 +7,8 @@ namespace RDCore.Tests.Cli;
 /// <summary>
 /// A <c>LongPtr</c> is an alias of <c>LongLong</c> in a 64-bit environment and of <c>Long</c> in a 32-bit one (<strong>MS-VBAL §2.2</strong>), so a variable
 /// declared as either name is one a <c>ByRef</c> parameter declared as the other is a second name for (<strong>MS-VBAL §5.3.1.11</strong>), in both engines,
-/// and a variable of any other type is a mismatch.
+/// and a variable of any other type is a mismatch. A <c>LongPtr</c> counts a loop, selects a <c>Case</c> and is converted as what it
+/// is an alias of.
 /// </summary>
 /// <remarks>
 /// Each variable is 41, and the procedure given it adds 1: 42 is a variable passed by reference, 41 a copy. Observed in Excel (64-bit) for a variable, an
@@ -113,6 +114,155 @@ public sealed class ByRefLongPtrAliasTests
             "    At = VarPtr(v)",
             "    Count v",
             "    Debug.Print v",
+            "End Sub"));
+
+    // a LongPtr counts as the integer it is an alias of, wherever it is: up, by a step, down by one, left by an Exit For, and to an end converted to its type.
+    // Each loop prints how many times its body ran, the counter after it, and the counter's type.
+    [TestMethod]
+    [DataRow(true, "", "    Dim i As LongPtr", "i", "LongLong", DisplayName = "64-bit, a local")]
+    [DataRow(true, "Private i As LongPtr", "", "i", "LongLong", DisplayName = "64-bit, a module variable")]
+    [DataRow(true, "", "    Static i As LongPtr", "i", "LongLong", DisplayName = "64-bit, a Static")]
+    [DataRow(true, "", "    Dim a(0 To 1) As LongPtr", "a(1)", "LongLong", DisplayName = "64-bit, an element of an array")]
+    [DataRow(false, "", "    Dim i As LongPtr", "i", "Long", DisplayName = "32-bit, a local")]
+    [DataRow(false, "Private i As LongPtr", "", "i", "Long", DisplayName = "32-bit, a module variable")]
+    [DataRow(false, "", "    Static i As LongPtr", "i", "Long", DisplayName = "32-bit, a Static")]
+    [DataRow(false, "", "    Dim a(0 To 1) As LongPtr", "a(1)", "Long", DisplayName = "32-bit, an element of an array")]
+    public async Task ALongPtr_CountsALoop(bool is64Bit, string ofTheModule, string ofTheProcedure, string counter, string type)
+    {
+        string[] Loop(string clause, string leave) =>
+        [
+            "    n = 0", $"    For {counter} = {clause}", leave, "        n = n + 1", "    Next",
+            $"    Debug.Print n & \" \" & {counter} & \" \" & TypeName({counter})",
+        ];
+
+        await AssertPrintsAsync($"3 4 {type} | 3 13 {type} | 3 -1 {type} | 3 4 {type} | 3 4 {type}", is64Bit, Program(
+        [
+            ofTheModule,
+            "Public Sub Main()",
+            ofTheProcedure,
+            "    Dim n As Long",
+            .. Loop("1 To 3", ""),
+            .. Loop("1 To 10 Step 4", ""),
+            .. Loop("5 To 1 Step -2", ""),
+            .. Loop("1 To 10", $"        If {counter} = 4 Then Exit For"),
+            .. Loop("1 To 2.6", ""),
+            "End Sub",
+        ]));
+    }
+
+    // the loop is compiled in the compiled engine.
+    [TestMethod]
+    [DataRow(true, DisplayName = "64-bit")]
+    [DataRow(false, DisplayName = "32-bit")]
+    public async Task ALoopCountedInALongPtr_IsCompiled(bool is64Bit)
+        => await AssertPrintsAsync("10", is64Bit, Program(
+            "Private Function Added(ByVal n As Long) As LongPtr",
+            "    Dim i As LongPtr, k As LongPtr",
+            "    For i = 1 To n",
+            "        k = k + i",
+            "    Next",
+            "    Added = k",
+            "End Function",
+            "Public Sub Main()",
+            "    Debug.Print Added(4)",
+            "End Sub"), null, "Added");
+
+    // past the largest Long, a 64-bit LongPtr counts on; a 32-bit one overflows at the Next, which leaves it as it was.
+    [TestMethod]
+    [DataRow(true, "2 0 2147483648", DisplayName = "64-bit")]
+    [DataRow(false, "2 6 2147483647", DisplayName = "32-bit")]
+    public async Task ALongPtrCounter_HasTheRangeOfItsAlias(bool is64Bit, string expected)
+        => await AssertPrintsAsync(expected, is64Bit, Program(
+            "Public Sub Main()",
+            "    Dim i As LongPtr, n As Long",
+            "    On Error GoTo Done",
+            "    For i = 2147483646 To 2147483647",
+            "        n = n + 1",
+            "    Next",
+            "Done:",
+            "    Debug.Print n & \" \" & Err.Number & \" \" & i",
+            "End Sub"));
+
+    // a For whose end raised an error has an end of 0, and a step of 1 for a counter of an integer type (RD-VBAL §5.4.2.3): the body runs once. A step of 0
+    // would run it until the Exit For. The Long is a control.
+    [TestMethod]
+    [DataRow(true, "LongPtr", DisplayName = "64-bit, a LongPtr")]
+    [DataRow(false, "LongPtr", DisplayName = "32-bit, a LongPtr")]
+    [DataRow(true, "Colour", DisplayName = "64-bit, an Enum")]
+    [DataRow(true, "Long", DisplayName = "64-bit, a Long")]
+    public async Task ACounterWhoseForFailed_StepsBy1(bool is64Bit, string counter)
+        => await AssertPrintsAsync("1 1", is64Bit, Program(
+            "Private Enum Colour",
+            "    Red = 41",
+            "End Enum",
+            "Public Sub Main()",
+            $"    Dim i As {counter}, n As Long, k As Long",
+            "    On Error Resume Next",
+            "    For i = 1 To 10 \\ n",
+            "        k = k + 1",
+            "        If k > 2 Then Exit For",
+            "    Next",
+            "    Debug.Print i & \" \" & k",
+            "End Sub"));
+
+    // the value of a Case is converted to the type of a LongPtr selector, and "1.6" is 2; a LongPtr is compared with a Single selector at its exact value,
+    // which no Single is (RD-VBAL §5.4.2.10).
+    [TestMethod]
+    [DataRow(true, DisplayName = "64-bit")]
+    [DataRow(false, DisplayName = "32-bit")]
+    public async Task ASelectCase_TakesALongPtrAsItsAlias(bool is64Bit)
+        => await AssertPrintsAsync("match | else", is64Bit, Program(
+            "Public Sub Main()",
+            "    Dim p As LongPtr, s As Single, v As Variant",
+            "    p = 2",
+            "    v = \"1.6\"",
+            "    Select Case p",
+            "        Case v: Debug.Print \"match\"",
+            "        Case Else: Debug.Print \"else\"",
+            "    End Select",
+            "    p = 16777217",
+            "    s = 16777216",
+            "    Select Case s",
+            "        Case p: Debug.Print \"match\"",
+            "        Case Else: Debug.Print \"else\"",
+            "    End Select",
+            "End Sub"));
+
+    // CallByName converts what it gives a ByVal LongPtr parameter, or a LongPtr variable of the object, and a LongPtr it gives a parameter of another type.
+    [TestMethod]
+    [DataRow(true, "LongLong", DisplayName = "64-bit")]
+    [DataRow(false, "Long", DisplayName = "32-bit")]
+    public async Task CallByName_ConvertsToAndFromALongPtr(bool is64Bit, string type)
+        => await AssertPrintsAsync($"3 {type} 41 Double | 41 {type} 41 Double | 7 {type}", is64Bit, Program(
+            "Public Sub Main()",
+            "    Dim t As New Taker, v As LongPtr",
+            "    v = 41",
+            "    CallByName t, \"Take\", VbMethod, \"3\", v",
+            "    CallByName t, \"Take\", VbMethod, v, v",
+            "    CallByName t, \"Held\", VbLet, \"7\"",
+            "    Debug.Print t.Held & \" \" & TypeName(t.Held)",
+            "End Sub"),
+            [
+                ("Taker", ModuleWorkspace.ClassModule("Taker", "Option Explicit", "Public Held As LongPtr",
+                    "Public Sub Take(ByVal p As LongPtr, ByVal d As Double)",
+                    "    Debug.Print p & \" \" & TypeName(p) & \" \" & d & \" \" & TypeName(d)", "End Sub")),
+            ]);
+
+    // a LongPtr operand is read where it is written, before the call right of it changes the variable, as an operand of its alias is (RD-VBAL §5.6.9.2).
+    [TestMethod]
+    [DataRow(true, DisplayName = "64-bit")]
+    [DataRow(false, DisplayName = "32-bit")]
+    public async Task ALongPtrOperand_IsReadBeforeACallThatChangesIt(bool is64Bit)
+        => await AssertPrintsAsync("1 11", is64Bit, Program(
+            "Private Function Changed(ByRef p As LongPtr) As LongPtr",
+            "    p = p + 10",
+            "    Changed = 0",
+            "End Function",
+            "Public Sub Main()",
+            "    Dim v As LongPtr, r As LongPtr",
+            "    v = 1",
+            "    r = v + Changed(v)",
+            "    Debug.Print r & \" \" & v",
             "End Sub"));
 
     // passed on by reference, to a parameter of the first name and to a Variant, it is still the first caller's variable.

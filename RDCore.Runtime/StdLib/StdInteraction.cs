@@ -507,7 +507,8 @@ public sealed class StdInteraction(
     }
 
     // what the argument of a call written in source is Let-coerced to, from the value alone: a Variant takes it as it is, an object parameter the object
-    // as the reference it is, and a parameter of any other type the object's simple data value (MS-VBAL §5.5.1.2.13).
+    // as the reference it is, and a parameter of any other type the object's simple data value (MS-VBAL §5.5.1.2.13). A LongPtr is the type it is an alias
+    // of (§2.2).
     private RuntimeSemanticsEvaluationResult<VBTypedValue> Coerce(VBVariantValue argument, VBType declared)
     {
         var value = Unwrapped(argument);
@@ -527,7 +528,7 @@ public sealed class StdInteraction(
             value = read.Result!;
         }
 
-        Func<VBTypedValue, ValueConversionResult>? conversion = value is VBObjectValue ? null : declared switch
+        Func<VBTypedValue, ValueConversionResult>? conversion = value is VBObjectValue ? null : IntrinsicVBTypes.AliasedTypeOf(declared) switch
         {
             VBNumericType numeric => source => ValueConversions.ToNumeric(source, numeric, session.Environment.Regional),
             VBStringType => source => ValueConversions.ToText(source, session.Environment.Culture, session.Environment.Regional),

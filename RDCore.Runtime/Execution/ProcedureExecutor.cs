@@ -1312,11 +1312,13 @@ public sealed class ProcedureExecutor(IStatementRuntimeSemanticsProvider stateme
     }
 
     // the loop state of a For whose operands were never given to it: a 0 end, and a 0 step, or a step of 1 for a loop that writes none and counts an
-    // Integer, a Long or a LongLong. MS-VBA, observed in Excel: a Byte, Single, Double, Currency or Date counter steps by 0 with no Step clause too.
+    // Integer, a Long or a LongLong. MS-VBA, observed in Excel: a Byte, Single, Double, Currency or Date counter steps by 0 with no Step clause too. A
+    // LongPtr is the type it is an alias of (MS-VBAL §2.2), and an Enum a Long (§5.2.3.4).
     private bool TrySetUnsetState(IRuntimeSession session, int openerOffset, CallStackFrame activation, ForStatementNode forStatement,
         Symbol? counterSymbol, VBType counterType, out ForLoopState state)
     {
-        var stepsBy1 = forStatement.StepExpression is null && counterType is VBIntegerType or VBLongType or VBLongLongType;
+        var stepsBy1 = forStatement.StepExpression is null
+            && VBEnumType.AsDeclaredType(IntrinsicVBTypes.AliasedTypeOf(counterType)) is VBIntegerType or VBLongType or VBLongLongType;
         if (forLoop.Operands(session, forStatement, counterType, new VBIntegerValue(0), new VBIntegerValue(0),
                 stepsBy1 ? null : new VBIntegerValue(0), out var unset) is not null)
         {

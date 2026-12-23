@@ -790,13 +790,16 @@ public sealed partial class RuntimeExpressionEvaluator
             return RuntimeSemanticsEvaluationResult.Success(held.IsIndeterminate ? characters.AsIndeterminate() : characters);
         }
 
-        if (read.Result is not { TypeInfo: VBByteType or VBBooleanType or VBIntegerType or VBLongType or VBLongLongType or VBCurrencyType } value
+        // a LongPtr is of the integral type it is an alias of (MS-VBAL §2.2).
+        if (read.Result is not { } value
+            || IntrinsicVBTypes.AliasedTypeOf(value.TypeInfo)
+                is not (VBByteType or VBBooleanType or VBIntegerType or VBLongType or VBLongLongType or VBCurrencyType)
             || !ScalarPayload.TryOf(value.TypeInfo, value.RuntimeValue, out var payload))
         {
             return read;
         }
 
-        var copy = value.TypeInfo.CreateValue(new ValueBindingHandle(payload.Box()));
+        var copy = payload.Typed();
         return RuntimeSemanticsEvaluationResult.Success(value.IsIndeterminate ? copy.AsIndeterminate() : copy);
     }
 

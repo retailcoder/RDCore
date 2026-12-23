@@ -89,7 +89,8 @@ public static partial class ValueConversions
 
         // if the source value is within the range of the destination type, the result is a copy of the value: a whole number is converted as the whole
         // number it is, which a LongLong past 2^53 is not as a Double.
-        IIntegralNumericType when WholeValueOf(source) is { } whole => FromWhole(whole, destination),
+        // A LongPtr is the whole number of the type it is an alias of (MS-VBAL §2.2).
+        IIntegralNumericType or VBLongPtrType_x64 or VBLongPtrType_x86 when WholeValueOf(source) is { } whole => FromWhole(whole, destination),
 
         IFixedPointNumericType when FloatingOf(source, destination) is { } floating => ValueConversionResult.Success(floating),
 
@@ -276,7 +277,7 @@ public static partial class ValueConversions
     private static decimal CurrencyMaxValue => VBRuntimeValue<VBRuntimeCurrencyValue>.CurrencyMaxValue.Value.Value;
 
     /// <summary>
-    /// The whole number an integral value (a Byte, an Integer, a Long or a LongLong) is, exactly; <see langword="null"/> for any other value.
+    /// The whole number an integral value (a Byte, an Integer, a Long, a LongLong or a LongPtr) is, exactly; <see langword="null"/> for any other value.
     /// </summary>
     /// <param name="value">The value.</param>
     public static long? WholeValueOf(VBTypedValue value) => value switch
@@ -285,6 +286,7 @@ public static partial class ValueConversions
         VBIntegerValue integer => integer.Value,
         VBLongValue longValue => longValue.Value,
         VBLongLongValue longLong => longLong.Value,
+        VBLongPtrValue pointer => pointer.Value,
         _ => null,
     };
 

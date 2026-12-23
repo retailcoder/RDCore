@@ -233,18 +233,19 @@ public sealed class CaseMatchEvaluator(
     // of a fixed length is a String (with f a String * 5 of "ab", Case "ab" does not match, and Case "ab   " does). An integer is not rounded to a
     // Single, which MS-VBA loads at its exact value (as the x87 does, RD-VBAL 5.6.9.3): with s a Single of 16777216, Case 16777217 does not match, and
     // Case Is < 16777217 does - where a Double, a String and a Single are converted to the selector's type. It is
-    // compared as it is, which a Single and an integer are in a Double (RD-VBAL 5.6.9.5).
+    // compared as it is, which a Single and an integer are in a Double (RD-VBAL 5.6.9.5). A LongPtr, of the selector or of the clause, is the type it is an
+    // alias of (MS-VBAL §2.2).
     private static VBType? DestinationOf(VBTypedValue selector, VBTypedValue value)
     {
         var destination = selector switch
         {
             VBVariantValue => null,
             VBStringValue => VBStringType.TypeInfo,
-            { TypeInfo: VBNumericType or VBBooleanType or VBDateType } => selector.TypeInfo,
-            _ => null,
+            _ => IntrinsicVBTypes.AliasedTypeOf(selector.TypeInfo) is var type and (VBNumericType or VBBooleanType or VBDateType) ? type : null,
         };
 
-        return destination is VBSingleType && HeldValueOf(value).TypeInfo is VBByteType or VBIntegerType or VBLongType or VBLongLongType
+        return destination is VBSingleType
+            && IntrinsicVBTypes.AliasedTypeOf(HeldValueOf(value).TypeInfo) is VBByteType or VBIntegerType or VBLongType or VBLongLongType
             ? null
             : destination;
     }

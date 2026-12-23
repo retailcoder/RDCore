@@ -996,9 +996,10 @@ public sealed partial class RuntimeExpressionEvaluator
     }
 
     // the type the value of a Case is converted to, for a selector of a type (RD-VBAL 5.4.2.10): the selector's, but for an integer and a Single selector,
-    // where the integer is compared at its exact value, as CaseMatchEvaluator converts a value that is no payload, and compiled code does.
+    // where the integer - a LongPtr is one (MS-VBAL §2.2) - is compared at its exact value, as CaseMatchEvaluator converts a value that is no payload, and
+    // compiled code does.
     internal static VBType CaseValueTypeOf(VBType selector, VBType value)
-        => selector is VBSingleType && value is VBByteType or VBIntegerType or VBLongType or VBLongLongType ? value : selector;
+        => selector is VBSingleType && IntrinsicVBTypes.AliasedTypeOf(value) is VBByteType or VBIntegerType or VBLongType or VBLongLongType ? value : selector;
 
     // the conversions that are exact - what a value of one numeric scalar type is in another, with no rounding to decide: an integer in the range of an
     // integer type, an integer as a floating-point value, a Single as a Double; a Single or a Double made an integer by Banker's rounding, and a Double (or a

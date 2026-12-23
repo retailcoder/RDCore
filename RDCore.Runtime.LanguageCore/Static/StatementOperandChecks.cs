@@ -59,11 +59,12 @@ internal sealed class StatementOperandChecks(StaticEvaluationContext context)
 
     // The counter of a For statement is declared as a numeric type, a Date, an Enum or a Variant; any other is a compile error, "Type mismatch"
     // (Excel-verified; vb6.exe refuses a Boolean and a String one alike). MS-VBAL §5.4.2.3 has it a numeric
-    // value type or Variant, and counts an Enum a Long (§5.2.3.4, §5.5.1.2.1); a Date loop runs as MS-VBA runs it (RD-VBAL §5.4.2.3).
+    // value type or Variant, and counts an Enum a Long (§5.2.3.4, §5.5.1.2.1); a Date loop runs as MS-VBA runs it (RD-VBAL §5.4.2.3). A LongPtr is the
+    // numeric type it is an alias of (§2.2).
     // A type not known yet is deferred.
     public void RequireNumericOrVariantCounter(ExpressionNode expression, VBType? type)
     {
-        if (type is not null and not (VBNumericType or VBVariantType or VBUnknownType or VBEnumType or VBDateType))
+        if (type is not null && IntrinsicVBTypes.AliasedTypeOf(type) is not (VBNumericType or VBVariantType or VBUnknownType or VBEnumType or VBDateType))
         {
             _errors.Add(VBCompileErrorInfo.For(VBCompileErrorId.TypeMismatch, expression.SourceLocation,
                 $"The control variable of a For statement must be declared as a numeric type or a Variant, and this is a {type.Name} (MS-VBAL §5.4.2.3)."));
