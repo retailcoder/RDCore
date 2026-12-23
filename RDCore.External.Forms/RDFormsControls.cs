@@ -85,7 +85,14 @@ internal static class RDFormsControlsMembers
                     // the form is a Visual Basic 6.0 form, whose code names the control's class by its VB6 ProgID (VB.Label): the RDForms class it ports to
                     // (RDForms.Label). A ProgID the map has no class for is the model's to refuse (711).
                     var type = FormsPortMap.VB6.ProgIdOf(progId) ?? VisualBasicClasses.GetValueOrDefault(progId) ?? progId;
-                    return form.HandleOf(form.Model.AddControl(type, name, container));
+                    var added = form.Model.AddControl(type, name, container);
+                    // VB's two scroll bars are one class of RDForms: the ProgID says which way the bar goes.
+                    if (FormsPortMap.VB6.TypeOf(progId)?.Orientation is { } orientation)
+                    {
+                        added.Set(Properties.Orientation, orientation);
+                    }
+
+                    return form.HandleOf(added);
 
                 case "REMOVE":
                     Takes(collection, member, arguments, 1, 1);

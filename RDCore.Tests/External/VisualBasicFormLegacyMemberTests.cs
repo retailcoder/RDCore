@@ -8,7 +8,8 @@ namespace RDCore.Tests.External;
 
 /// <summary>
 /// The members of a Visual Basic 6.0 form's controls that the RDForms model names or values otherwise, reached as the code of a form that is not ported writes
-/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>, a Shape's <c>BorderStyle</c>.
+/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>, a Shape's <c>BorderStyle</c>; and the
+/// classes of its two scroll bars.
 /// </summary>
 [TestClass]
 [TestCategory("External host")]
@@ -57,6 +58,17 @@ public sealed class VisualBasicFormLegacyMemberTests
         "      TabIndex        =   5\r\n" +
         "   End\r\n" +
         "   Begin VB.Shape Shape1 \r\n" +
+        "   End\r\n" +
+        // each of the other's shape: the class of a scroll bar is not read from its size.
+        "   Begin VB.HScrollBar HScroll1 \r\n" +
+        "      Height          =   1215\r\n" +
+        "      TabIndex        =   6\r\n" +
+        "      Width           =   255\r\n" +
+        "   End\r\n" +
+        "   Begin VB.VScrollBar VScroll1 \r\n" +
+        "      Height          =   255\r\n" +
+        "      TabIndex        =   7\r\n" +
+        "      Width           =   1215\r\n" +
         "   End\r\n" +
         "End\r\n" +
         "Attribute VB_Name = \"Form1\"\r\n";
@@ -202,6 +214,46 @@ public sealed class VisualBasicFormLegacyMemberTests
 
         Assert.AreEqual(assigned, Get(host, target, member));
     });
+
+    private static object? AddTo(RDFormsFormHost host, object form, string progId) => host.Server.Invoke(Get(host, form, "Controls")!, "Add",
+        AutomationInvocation.Method, [progId, "Added"], new bool[2], CultureInfo.InvariantCulture);
+
+    // RDForms has one class for VB's two scroll bars, and a form that is not ported keeps the two, those a program adds included.
+    [TestMethod]
+    [DataRow("HScrollBar", "VScrollBar", "HScroll1")]
+    [DataRow("VScrollBar", "HScrollBar", "VScroll1")]
+    public void AScrollBar_IsOfItsOwnClassOfVBs_DesignedOrAdded(string own, string other, string designed) => OnForm((host, form) =>
+    {
+        foreach (var bar in new[] { Get(host, form, designed)!, AddTo(host, form, $"VB.{own}")! })
+        {
+            Assert.AreEqual($"VB.{own}", host.Server.ClassNameOf(bar));
+            Assert.IsTrue(host.Server.IsInstanceOf(bar, "VB", own));
+            Assert.IsFalse(host.Server.IsInstanceOf(bar, "VB", other));
+        }
+    });
+
+    [TestMethod]
+    [DataRow("HScroll1")]
+    [DataRow("VScroll1")]
+    public void AScrollBarOfAnUnportedForm_HasNoOrientation(string control) => OnForm((host, form) =>
+    {
+        var bar = Get(host, form, control)!;
+
+        Assert.AreEqual(UnknownName, ErrorOf(() => Get(host, bar, "Orientation")));
+        Assert.AreEqual(UnknownName, ErrorOf(() => Let(host, bar, "Orientation", (short)0)));
+    });
+
+    // the ProgID a ported form's code still gives in a variable. The numbers are RDForms' and MSForms': 0 is vertical, and 1 horizontal.
+    [TestMethod]
+    [DataRow("VB.HScrollBar", 1)]
+    [DataRow("VB.VScrollBar", 0)]
+    public void AScrollBarAddedToAnRDFormsFormByItsVB6ProgID_HasItsOrientation(string progId, int orientation) => OnForm((host, form) =>
+    {
+        var bar = AddTo(host, form, progId)!;
+
+        Assert.AreEqual("RDForms.ScrollBar", host.Server.ClassNameOf(bar));
+        Assert.AreEqual(orientation, Convert.ToInt32(Get(host, bar, "Orientation"), CultureInfo.InvariantCulture));
+    }, kind: FormDesignerKind.RDForms);
 
     [TestMethod]
     public void AMemberThePortMapHasNoValuesFor_IsTheModelsOwn() => OnForm((host, form) =>

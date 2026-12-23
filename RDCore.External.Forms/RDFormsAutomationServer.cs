@@ -38,13 +38,6 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     // a control's font is a StdFont, and of the interfaces it implements, as TypeOf reads them in VB6.
     private static readonly string[] FontClasses = ["StdFont", "Font", "IFontDisp", "IFont"];
 
-    // the forms are Visual Basic 6.0 forms, whose code knows a component by its class of the VB library (VB.TextBox): the class each RDForms class
-    // (RDForms.TextBox) ports from, by the RDForms class's name.
-    private static readonly Dictionary<string, TypePort> VisualBasicClasses = FormsPortMap.VB6.Types
-        .Where(type => type.Kind == TypePortKind.Class)
-        .GroupBy(type => type.RDFormsName, StringComparer.OrdinalIgnoreCase)
-        .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-
     // a control's font is also an RDForms.Font: one font object serves as both, as a UserForm control's is a StdFont and an MSForms Font in Excel.
     private static bool? IsFontClass(string library, string className)
         => string.Equals(library, "stdole", StringComparison.OrdinalIgnoreCase)
@@ -131,7 +124,14 @@ public sealed class RDFormsAutomationServer : IAutomationServer
                 member = named;
             }
 
-            return handle.Form.IsVisualBasic && LegacyMemberOf(component, member) is { } port
+            // VB's two scroll bars have no Orientation: each is of one, which its class says.
+            if (handle is { Form.IsVisualBasic: true, VisualBasicClass.Orientation: not null }
+                && string.Equals(member, Properties.Orientation.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new AutomationException(UnknownName, $"{handle} has no member named {member}.");
+            }
+
+            return handle.Form.IsVisualBasic && LegacyMemberOf(handle, member) is { } port
                 ? InvokeLegacy(handle, port, member, invocation, arguments, byReference, culture)
                 : InvokeMember(handle, member, invocation, arguments, byReference, culture);
         });
@@ -139,10 +139,10 @@ public sealed class RDFormsAutomationServer : IAutomationServer
 
     // a member a VB6 form's code knows by another name, or with other values, than the model's, as the port map's row says: a form that is not ported keeps its
     // code. Every other member, a length among them, is the model's own.
-    private static MemberPort? LegacyMemberOf(ComponentInstance component, string member)
-        => VisualBasicClasses.TryGetValue(component.Class.TypeName, out var ported)
+    private static MemberPort? LegacyMemberOf(RDFormsObject handle, string member)
+        => handle is { VisualBasicClass: { } ported, Component.Class: var modelled }
             && FormsPortMap.VB6.MemberOf(ported.LegacyName, member) is { } port
-            && (port.Value is not null || port.IsRenamed && component.Class.Method(member) is null && component.Class.Property(member) is null)
+            && (port.Value is not null || port.IsRenamed && modelled.Method(member) is null && modelled.Property(member) is null)
                 ? port
                 : null;
 
@@ -633,7 +633,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         // the Controls collection and a control array are not of a library's class: a late-bound Object.
         => target is RDFormsFont ? StdFontClass
             : target is RDFormsControls or RDFormsArray ? null
-            : HandleOf(target) is { Form.IsVisualBasic: true } handle && VisualBasicClasses.TryGetValue(handle.Component.Class.TypeName, out var ported)
+            : HandleOf(target) is { Form.IsVisualBasic: true, VisualBasicClass: { } ported }
                 ? $"{ported.LegacyLibrary}.{ported.LegacyName}"
                 : HandleOf(target).Component.Class.TypeName;
 
@@ -655,20 +655,18 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         }
 
         var handle = HandleOf(target);
-        var typeName = handle.Component.Class.TypeName;
         if (handle.Form.IsVisualBasic)
         {
             // VB's Control is the class of every control of a form, a menu included, and not of the form itself (measured in VB6).
             return string.Equals(library, VisualBasicLibrary, StringComparison.OrdinalIgnoreCase)
                 ? string.Equals(className, ControlClass, StringComparison.OrdinalIgnoreCase)
                     ? !handle.IsForm
-                    : VisualBasicClasses.TryGetValue(typeName, out var ported)
-                        && string.Equals(ported.LegacyName, className, StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(handle.VisualBasicClass?.LegacyName, className, StringComparison.OrdinalIgnoreCase)
                 : null;
         }
 
         return string.Equals(library, RDFormsLibrary, StringComparison.OrdinalIgnoreCase)
-            ? string.Equals(typeName, $"{RDFormsLibrary}.{className}", StringComparison.OrdinalIgnoreCase)
+            ? string.Equals(handle.Component.Class.TypeName, $"{RDFormsLibrary}.{className}", StringComparison.OrdinalIgnoreCase)
             : null;
     }
 

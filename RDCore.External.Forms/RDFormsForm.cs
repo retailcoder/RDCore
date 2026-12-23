@@ -17,6 +17,10 @@ internal sealed class RDFormsObject(RDFormsForm form, ComponentInstance componen
 
     public ComponentInstance Component { get; } = component;
 
+    // the class of the VB library a VB6 form's code knows the component by (VB.TextBox), a scroll bar's by its orientation; none where VB has no such class.
+    // It is read as the handle is made, on the UI thread: TypeName and TypeOf ask from the program's own.
+    public TypePort? VisualBasicClass { get; } = FormsPortMap.VB6.LegacyTypeOf(component);
+
     public bool IsForm => ReferenceEquals(Component, Form.Model.Root);
 
     public override string ToString() => Component.ToString();
