@@ -62,4 +62,11 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("h", "CallByName o, \"L\", VbMethod, (ob)", "Long|0|1|HasDef", DisplayName = "CallByName, an Object variable")]
     public async Task AnObjectInParentheses_IsItsDefaultMembersValue(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
+
+    // not recorded in Excel of a Variant that holds an object: what §5.6.6 says of an operand, and what §5.6.9.5 says of a Variant compared with a String.
+    [TestMethod]
+    [DataRow("h", "w = (v) + 1: t.Got = TypeName(w)", "Long|0|1|HasDef", DisplayName = "an operand")]
+    [DataRow("h", "t.Got = ((v) = \"5.0\")", "False|0|1|HasDef", DisplayName = "compared with a String, as text")]
+    public async Task AVariantInParentheses_HoldingAnObject_IsAVariantOperand(string held, string statement, string expected)
+        => await AssertInBothEnginesAsync(held, statement, expected);
 }
