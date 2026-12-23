@@ -23,6 +23,12 @@ internal sealed class RDFormsListItems(RDFormsForm form, ComponentInstance compo
     // the handles have their items as the list has them now, which is what an item reads once it is removed.
     public void Remember()
     {
+        // a program that holds no item, and a Visual Basic form's holds none: the list is not gone through.
+        if (!_handles.Any())
+        {
+            return;
+        }
+
         foreach (var item in Items)
         {
             if (_handles.TryGetValue(item.Identity, out var handle))
