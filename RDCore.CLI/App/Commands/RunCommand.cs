@@ -8,6 +8,7 @@ using RDCore.External.Interaction;
 using RDCore.Runtime.Execution.External.ScriptHost;
 using RDCore.Runtime.Semantics;
 using RDCore.Runtime.Support.Build;
+using RDCore.Runtime.Support.Host;
 using RDCore.SDK.Runtime;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Workspace;
@@ -66,7 +67,19 @@ internal sealed class RunCommand(IFileSystem fileSystem, IProjectFileLoader proj
         }
 
         var profile = runner.Environment with { Configuration = options.Configuration };
-        var (provider, modules, problems) = await runner.LoadProgramAsync(workspace, profile, DialogsOf(workspace.Project.Build), token);
+        EnvironmentSessionProvider provider;
+        IReadOnlyList<string> modules, problems;
+        try
+        {
+            (provider, modules, problems) = await runner.LoadProgramAsync(workspace, profile, DialogsOf(workspace.Project.Build), token);
+        }
+        catch (InvalidDataException exception)
+        {
+            // the settings the program's forms are shown with cannot be read, which a built program says the same way (BuiltProgram.RunAsync).
+            await Error.WriteLineAsync(exception.Message);
+            return ProgramRunner.Refused;
+        }
+
         using var session = provider;
 
         // nothing of the project runs while a module of it does not load (RD-VBAL 2.6.1).

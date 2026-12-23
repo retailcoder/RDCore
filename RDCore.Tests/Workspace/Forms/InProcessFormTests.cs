@@ -35,6 +35,7 @@ using RDCore.Tests.External;
 using RDCore.Tests.Runtime.Libraries;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.IO.Abstractions.TestingHelpers;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -888,5 +889,31 @@ public sealed class InProcessFormTests
         var console = Substitute.For<IUserInteraction>();
 
         Assert.AreSame(console, InProcessForms.DialogsOver(Substitute.For<IUserInteraction>(), console));
+    }
+
+    // a setting of the forms with a value it cannot have refuses the run, naming the setting: it is no error of the program's, nor of rdc's.
+    [TestMethod]
+    public async Task ARunWhoseFormsSettingsCannotBeRead_IsRefused_NamingTheSetting()
+    {
+        const string Setting = "Configuration__Forms__VB";
+        var root = Path.Combine(Path.GetTempPath(), "rdcore-forms-settings-ws");
+        var fileSystem = new MockFileSystem();
+        ReferencedProjectRunTests.WriteWorkspace(fileSystem, root, listed: null,
+            ("Probe", "Probe", [], [("Program.bas", Program("Debug.Print \"ran\"")), ("Form1.frm", Form("Form1"))]));
+        var given = Environment.GetEnvironmentVariable(Setting);
+        Environment.SetEnvironmentVariable(Setting, "Nobody");
+        try
+        {
+            var (exit, printed, error) = await ReferencedProjectRunTests.RunAsync(fileSystem, Path.Combine(root, "Probe"));
+
+            Assert.AreEqual(ProgramRunner.Refused, exit, error);
+            Assert.IsEmpty(printed);
+            StringAssert.Contains(error, "Configuration:Forms:VB");
+            Assert.DoesNotContain(nameof(InvalidOperationException), error);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(Setting, given);
+        }
     }
 }

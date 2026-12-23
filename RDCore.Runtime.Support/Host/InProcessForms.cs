@@ -27,6 +27,7 @@ internal static class InProcessForms
     /// by the external host.
     /// </summary>
     /// <param name="world">The world the program reaches otherwise.</param>
+    /// <exception cref="InvalidDataException">The settings of the forms cannot be read: the message says which file or value.</exception>
     // the only method that names a type of RDForms' host: compiled only when it is called, as in MachineExternalHost.ComposeRDForms.
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static ExternalWorld Compose(ExternalWorld world)
@@ -46,16 +47,26 @@ internal static class InProcessForms
     internal static IUserInteraction DialogsOver(IUserInteraction? forms, IUserInteraction given)
         => given is not RemoteUserInteraction remote ? given : forms is null ? remote.Fallback : new Dialogs(forms, remote.Fallback);
 
-    // Configuration:Forms, as the external host reads it: the platform's settings file, the application's, the user's, and the environment over them.
+    // Configuration:Forms, as the external host reads it: the platform's settings file, the application's, the user's, and the environment over them. A value
+    // the setting cannot be is what is wrong with the settings, as a file that is not JSON is: whoever runs the program is told of either the same way.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static FormsOptions Options()
-        => new ConfigurationBuilder()
+    {
+        var configuration = new ConfigurationBuilder()
             .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: true)
             .AddPlatformSettings(PlatformEnvironment.Default.SettingsPath, SettingsSchema.Platform)
             .AddUserSettings(UserSettingsStore.PathIn(PlatformEnvironment.Default), SettingsSchema.Platform)
             .AddEnvironmentVariables()
-            .Build()
-            .GetSection("Configuration:Forms").Get<FormsOptions>() ?? new FormsOptions();
+            .Build();
+        try
+        {
+            return configuration.GetSection("Configuration:Forms").Get<FormsOptions>() ?? new FormsOptions();
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new InvalidDataException(exception.Message, exception);
+        }
+    }
 
     // the dialogs of RDForms, or the fallback's where its windows cannot be started, as on a machine with no display.
     private sealed class Dialogs(IUserInteraction forms, IUserInteraction fallback) : IUserInteraction
