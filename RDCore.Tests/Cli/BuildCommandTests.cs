@@ -2074,7 +2074,7 @@ public sealed class BuildCommandTests
     }
 
     // a program with a Visual Basic 6.0 form, built into a folder of its own and started there, unattended, with no platform root in its environment or with
-    // one that names a folder that is not there: its folder is its root, and the form is loaded by its external host, which is its own executable. What it
+    // one that names a folder that is not there: its folder is its root, and the form is loaded in its own process, which starts no other. What it
     // runs on is copied from rdc's own folder, as from an rdc whose assemblies are files, or from a folder of a platform beside rdc, as from the runtime
     // folder a single-file rdc ships (ProgramOutput.ShippedRuntimeFolder).
     [TestMethod]
@@ -2121,6 +2121,8 @@ public sealed class BuildCommandTests
                 start.Environment[RDCore.SDK.Platform.PlatformEnvironment.RootEnvironmentVariable] = Path.Combine(workspace.FullName, "no-platform");
             }
 
+            using var processes = new RecordedProcesses();
+            processes.Record(start);
             using var process = System.Diagnostics.Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = await process.StandardError.ReadToEndAsync();
@@ -2130,6 +2132,7 @@ public sealed class BuildCommandTests
             var context = $"{string.Join("\n", printed)}\n{error}";
             Assert.AreEqual(0, process.ExitCode, context);
             CollectionAssert.AreEqual(new[] { "Load", "probe", "Unload", "end" }, printed, context);
+            CollectionAssert.AreEqual(new[] { process.Id }, processes.Ids, "the processes the program ran in");
             Assert.IsFalse(Directory.Exists(Path.Combine(workspace.FullName, "no-platform")), "the program writes nothing under the root it was not given");
         }
         finally
