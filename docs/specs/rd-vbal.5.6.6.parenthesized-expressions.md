@@ -27,6 +27,11 @@ An object with no default member has no simple data value, which raises error 43
 (MS-VBAL §5.6.2.2, as MS-VBA has it), and `Nothing` raises error 91. `TypeOf` tests an object as it is written:
 `TypeOf (o) Is T` is a syntax error.
 
+But for that exception, neither operator deviates from MS-VBAL: the precedence operator is what it specifies, and the explicit let-coercion
+operator makes structural what it leaves implicit - what parentheses do to an argument, a classic trap. See
+[**RD-VBAL §3.3.1** Unary Operators](rd-vbal.3.3.1.unary-operators.md) and
+[**RD-VBAL §5.5.1** Let-coercion](rd-vbal.5.5.1.let-coercion.md).
+
 ## A `Variant` given to a late-bound member
 
 An argument of a member called through an `Object` or a `Variant`, and the value assigned to a property reached through one,
@@ -44,7 +49,4 @@ a function of the standard library, whose arguments in parentheses are read what
 Given as it is to a parameter of another type, such as a `Long`, of a class module's member, the object is read there: once, or
 a type mismatch (error 13) when it has no default member.
 
-Neither operator deviates from MS-VBAL: the precedence operator is what it specifies, and the explicit let-coercion
-operator makes structural what it leaves implicit - what parentheses do to an argument, a classic trap. See
-[**RD-VBAL §3.3.1** Unary Operators](rd-vbal.3.3.1.unary-operators.md) and
-[**RD-VBAL §5.5.1** Let-coercion](rd-vbal.5.5.1.let-coercion.md).
+This deviates from MS-VBAL §5.6.6, which has no exception for a late-bound call.
