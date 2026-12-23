@@ -317,9 +317,13 @@ internal sealed record class TextResultNode : TextNode;
 internal sealed record class ConcatNode(TextNode Left, TextNode Right) : TextNode;
 
 // a Variant variable of the activation let-coerced to String (MS-VBAL §5.5.1.2.4, §5.5.1.2.11), by its slot: the text of what its cell holds
-// (VariantOperations.ReadText), or of what the frame holds it as when it is in no Variant's cell (VariantOperations.TextOf); the interpreter's when it
+// (CompiledActivation.VariantText), or of what the frame holds it as when it is in no Variant's cell (VariantOperations.TextOf); the interpreter's when it
 // holds what neither writes a text of.
 internal sealed record class VariantSlotTextNode(int Slot) : TextNode;
+
+// an element of an array of Variants, or of the array a Variant holds, let-coerced to String as a Variant variable is (VariantSlotTextNode), read where the
+// array holds it (CompiledActivation.HeldText).
+internal sealed record class VariantElementTextNode(VariantElementNode Element) : TextNode;
 
 // a Byte, an Integer, a Long or a LongLong let-coerced to String (MS-VBAL §5.5.1.2.4): its digits, after a minus sign when it is negative, which no
 // regional setting changes (StringOperations.OfWhole). Printed, the output string of the number Debug.Print writes (MS-VBAL §5.4.5.8): a space on each
@@ -758,6 +762,12 @@ internal sealed record class CompiledCallee(SDK.Model.Symbols.Abstract.VBTypeMem
     public bool HoldsWhatItReturns { get; init; }
 
     /// <summary>
+    /// For each argument whose calls are made ahead of the rest of it (<see cref="LanguageCore.Binding.ArgumentOrder.Hoists"/>), those calls, left to
+    /// right; <see langword="null"/> for any other. Empty when the call has no such argument.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<CallAhead>?> CallsAhead { get; init; } = [];
+
+    /// <summary>
     /// Whether more than one of the call's arguments and its target hold objects that calls inside them returned: what each made is put in the order
     /// MS-VBA lets go of it once they are evaluated (<see cref="CompiledActivation.SettleCall"/>), as the interpreter puts it.
     /// </summary>
@@ -988,6 +998,10 @@ internal enum FieldScope
 internal sealed record class CompiledField(int Slot, SDK.Model.Symbols.Abstract.Symbol Symbol, FieldScope Scope)
 {
 }
+
+// a call inside an argument, made ahead of the rest of it (CompiledCallee.CallsAhead): the node it was translated to, and, of a CallValueNode given to a
+// function or a member of the standard library, the number of that call among the body's and which of its arguments it is; -1 otherwise.
+internal sealed record class CallAhead(object Node, int Library, int At);
 
 /// <summary>
 /// A call compiled code makes of a procedure that is compiled too: the callee's typed entry, which the caller's IL calls with the
