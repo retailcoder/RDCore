@@ -13,7 +13,7 @@ The external host is the `rdc` executable, run in external mode. A built program
 |---|---|
 | A `Declare`d procedure call: its description and its arguments, and what came of it on the way back. The function runs in the external host. | The program, its session, and every value it holds. |
 | Every call to an object of an automation server, and each object's release. The object lives in the external host, and the session holds a handle to it. | The libraries of the platform's extensions, each in a load context of its own. |
-| A form's creation, display and calls, since a form is an object of an automation server. A `MsgBox` or `InputBox` shown while forms are hosted goes there too, beside the forms, and so does `DoEvents`. | `MsgBox` and `InputBox` otherwise, and `Beep`, `AppActivate`, `SendKeys` and `Shell`. |
+| A form's creation, display and calls, since a form is an object of an automation server, except the RDForms and Visual Basic 6.0 forms a program shows in its own process ([below](#rdforms-forms)). A `MsgBox` or `InputBox` shown while the external host shows forms goes there too, beside the forms, and so does `DoEvents`. | `MsgBox` and `InputBox` otherwise, and `Beep`, `AppActivate`, `SendKeys` and `Shell`. |
 | From the external host back: an event a server raises, a server's call to an object of the session through its stand-in, and the release of that stand-in. | |
 
 A value crosses as one of the kinds of `ExternalValueKind`: each intrinsic type, an array with its bounds, an object of the external host by its handle,
@@ -40,7 +40,7 @@ connection that started the process carries nothing else.
 
 | Event | What happens |
 |---|---|
-| A program starts, and declares a function that is called in the external host, or its project references a library and is not a console application | The external host is started in the background while the program runs. A call made before it is up waits for it. Later runs of the session do not start it ahead of a call, except after an edit that gives the program its first such `Declare`. |
+| A program starts, and declares a function that is called in the external host, or its project references a library and is not a console application (the libraries of forms the program shows in its own process do not count) | The external host is started in the background while the program runs. A call made before it is up waits for it. Later runs of the session do not start it ahead of a call, except after an edit that gives the program its first such `Declare`. |
 | A workspace is opened, and no program runs | No external host is started. |
 | A call needs the external host and none is running | The call starts one and waits for it to come up. Each process is a numbered _incarnation_, and a handle names the incarnation that holds its object. |
 | The environment host stops | It asks the external host to stop, and waits for it up to 5 seconds. |
@@ -60,6 +60,23 @@ stopped took its objects with it, and the next call that needs one starts a new 
 | The external host cannot be started, for `CreateObject`, `GetObject` or `New` | 429, "ActiveX component can't create object". |
 
 The session survives each of these, and the program's next call to the outside world starts a new incarnation.
+
+## RDForms forms
+
+`rdc run` and a built program show their RDForms and Visual Basic 6.0 forms in the process that runs the program, and so the `MsgBox` and `InputBox` shown
+over them. Calls to these forms do not cross, and a program that reaches nothing else outside its process starts no external host. A debug launch, the REPL
+and `rdc mcp` show the forms in the external host.
+
+The handlers of the forms' events run on the thread of the windows. While that thread waits for the external host, or for its turn to run the program's code,
+it makes the calls other threads ask of it: a handler of a server's event can read a control while a button's handler waits for that server.
+
+A `Declare`d function that is not of a trusted library runs in the external host, so a window handle it is given belongs to another process.
+
+| Failure | What the program sees |
+|---|---|
+| An exception in the windows themselves, such as in drawing a control | The run ends, with the exception's type and message on standard error. |
+| A control passed to an automation server | 430, "Class does not support Automation or does not support expected interface". Pass the value of its property. |
+| A crash in the native code of the windows, such as a graphics driver's | The whole run ends at once, as with a trusted library's crash. |
 
 ## Trusted libraries
 
@@ -100,6 +117,7 @@ not trust or the policy refuses (a statement typed at the prompt of an attached 
 |`ExternalHostProcess`|Starts `rdc` in external mode through a `ChildConnection`, and connects to its calls pipe.|
 |`ExternalHostApp`|The external host's side: opens the calls pipe, and serves the automation servers and the native libraries on it.|
 |`RemoteNativeLibraryHost`, `RemoteAutomationServer`|What the runtime's `ExternalWorld` calls: each sends its calls to the external host.|
+|`InProcessForms`|Has `rdc run` and a built program show the RDForms and Visual Basic 6.0 forms in the program's process.|
 |`NativeRecords`, `NativeCallService`|The record a `Declare`d function is given: laid out by the runtime, copied in and back out by the external host.|
 |`ExternalProtocol`|The methods of the channel, and the name of the calls pipe.|
 |[`CallChannel`](https://rubberduck-vba.github.io/RDCore.SDK/api/RDCore.SDK.Platform.Channels.CallChannel.html)|The channel: framed calls and answers in both directions over one stream.|
