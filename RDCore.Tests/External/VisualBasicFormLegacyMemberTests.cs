@@ -72,6 +72,9 @@ public sealed class VisualBasicFormLegacyMemberTests
         "      TabIndex        =   7\r\n" +
         "      Width           =   1215\r\n" +
         "   End\r\n" +
+        "   Begin VB.TextBox Text1 \r\n" +
+        "      TabIndex        =   8\r\n" +
+        "   End\r\n" +
         "End\r\n" +
         "Attribute VB_Name = \"Form1\"\r\n";
 
@@ -281,6 +284,46 @@ public sealed class VisualBasicFormLegacyMemberTests
         Assert.AreEqual(assigned, Get(host, target, member));
     });
 
+    private static void AddItems(RDFormsFormHost host, object list, params string[] items)
+    {
+        foreach (var item in items)
+        {
+            _ = host.Server.Invoke(list, "AddItem", AutomationInvocation.Method, [item], [false], CultureInfo.InvariantCulture);
+        }
+    }
+
+    // RDForms' Value of these three is VB's Text, which a form that is not ported keeps, by its name and as the default member.
+    [TestMethod]
+    [DataRow("Text1")]
+    [DataRow("Combo1")]
+    [DataRow("List1")]
+    public void AText_OfAnUnportedForm_IsReadAndSet(string control) => OnForm((host, form) =>
+    {
+        var target = Get(host, form, control)!;
+        if (control != "Text1")
+        {
+            AddItems(host, target, "one", "two");
+        }
+
+        Let(host, target, "Text", "one");
+        Assert.AreEqual("one", Get(host, target, "_Default"));
+        Let(host, target, "_Default", "two");
+        Assert.AreEqual("two", Get(host, target, "Text"));
+    });
+
+    [TestMethod]
+    [DataRow("Text")]
+    [DataRow("_Default")]
+    public void ADropdownListsRefusedText_IsError383_NamingText(string member) => OnForm((host, form) =>
+    {
+        var combo = Get(host, form, "Combo1")!;
+
+        var failure = Assert.ThrowsExactly<AutomationException>(() => Let(host, combo, member, "nobody"));
+
+        Assert.AreEqual(VisualBasicError | 383, failure.HResult);
+        StringAssert.Contains(failure.Message, "Text");
+    });
+
     private static object? AddTo(RDFormsFormHost host, object form, string progId) => host.Server.Invoke(Get(host, form, "Controls")!, "Add",
         AutomationInvocation.Method, [progId, "Added"], new bool[2], CultureInfo.InvariantCulture);
 
@@ -312,6 +355,9 @@ public sealed class VisualBasicFormLegacyMemberTests
     [DataRow("Combo1", "DropDownStyle")]
     [DataRow("Shape1", "LineWidth")]
     [DataRow(null, "LineWidth", DisplayName = "the form's LineWidth")]
+    [DataRow("Text1", "Value")]
+    [DataRow("Combo1", "Value")]
+    [DataRow("List1", "Value")]
     public void AMemberThatOnlyRDFormsHas_IsNoneOfAnUnportedForm(string? control, string member) => OnForm((host, form) =>
     {
         var target = control is null ? form : Get(host, form, control)!;

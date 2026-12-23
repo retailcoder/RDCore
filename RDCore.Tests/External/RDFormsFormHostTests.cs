@@ -132,7 +132,7 @@ public sealed class RDFormsFormHostTests
             var legacy = Get(host, unported, "Text1")!;
 
             Assert.AreEqual("Ported", host.GetCaption(ported));
-            Assert.AreEqual("Text1", Get(host, text, "Text"));
+            Assert.AreEqual("Text1", Get(host, text, "Value"));
             Assert.AreEqual("RDForms.TextBox", host.Server.ClassNameOf(text));
             Assert.AreEqual("RDForms.Form", host.Server.ClassNameOf(ported));
             Assert.IsTrue(host.Server.IsInstanceOf(text, "RDForms", "TextBox"));
@@ -479,7 +479,7 @@ public sealed class RDFormsFormHostTests
         var form = host.Create(PortedForm(CheckBoxDocument));
         try
         {
-            CollectionAssert.AreEqual(new[] { "Changed" }, ValueEventsHeard(host, form, "Text1", "Text", "typed"));
+            CollectionAssert.AreEqual(new[] { "Changed" }, ValueEventsHeard(host, form, "Text1", "Value", "typed"));
         }
         finally
         {
@@ -610,8 +610,8 @@ public sealed class RDFormsFormHostTests
 
             RDFormsUI.Run(first.Server.Program, () =>
             {
-                RDFormsAutomationServer.HandleOf(theirText).Component.Set(RDCore.Forms.Model.Properties.Text, "theirs");
-                RDFormsAutomationServer.HandleOf(myText).Component.Set(RDCore.Forms.Model.Properties.Text, "mine");
+                RDFormsAutomationServer.HandleOf(theirText).Component.Set(RDCore.Forms.Model.Properties.TextValue, "theirs");
+                RDFormsAutomationServer.HandleOf(myText).Component.Set(RDCore.Forms.Model.Properties.TextValue, "mine");
             });
 
             first.DoEvents();
