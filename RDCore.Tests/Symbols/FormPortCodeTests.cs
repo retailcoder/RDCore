@@ -247,12 +247,25 @@ public sealed class FormPortCodeTests
     [DataRow("n = CallByName(ctl, \"Style\", VbGet)", "")]
     [DataRow("ctl.Left = 5", "Left")]
     [DataRow("Me.Controls.Add \"VB.ComboBox\", \"x\" | ctl.Style = 1", "Style", DisplayName = "the form adds controls")]
+    [DataRow("Dim c As Object | Set c = Me.Controls | ctl.Style = 1", "Style", DisplayName = "its Controls assigned")]
+    [DataRow("Debug.Print TypeName(Controls) | ctl.Style = 1", "Style", DisplayName = "its Controls passed")]
+    [DataRow("With Me.Controls | n = .Count | End With | ctl.Style = 1", "Style", DisplayName = "its Controls in a With")]
+    [DataRow("n = Me.Controls.Count | ctl.Style = 1", "", DisplayName = "its Controls counted")]
+    [DataRow("Me.Controls(0).Tag = s | Me.Controls(\"Text2\").Tag = s | ctl.Style = 1", "", DisplayName = "one of its Controls")]
+    [DataRow("Dim c As Object | For Each c In Me.Controls | c.Tag = s | Next | ctl.Style = 1", "", DisplayName = "each of its Controls")]
     public void ALateBoundMember_RefusesTheForm_WhereItMayHaveOne(string statements, string written)
         => Assert.AreEqual(written, RefusedFor("Other", ("Other.frm", Other(Procedure(statements)))));
 
     [TestMethod]
+    public void AFormsControlsReturned_MayBeAddedTo()
+        => Assert.AreEqual("Style", RefusedFor("Other", ("Other.frm",
+            Other([.. Procedure("ctl.Style = 1"), "Public Function All() As Object", "    Set All = Me.Controls", "End Function"]))));
+
+    [TestMethod]
     [DataRow("ctl.Style = 1", "")]
     [DataRow("Other.Controls.Add \"VB.ComboBox\", \"x\" | ctl.Style = 1", "Style", DisplayName = "it adds controls to the form")]
+    [DataRow("Dim c As Object | Set c = Other.Controls | ctl.Style = 1", "Style", DisplayName = "it holds the form's Controls")]
+    [DataRow("n = Other.Controls.Count | ctl.Style = 1", "", DisplayName = "it counts the form's Controls")]
     public void ALateBoundMemberOfAnotherModule_RefusesTheForm_WhereItMayHaveOne(string statements, string written)
         => Assert.AreEqual(written, RefusedFor("Other", ("Other.frm", Other()),
             ("Helpers.bas", Lines(["Attribute VB_Name = \"Helpers\"", "Option Explicit", .. Procedure(statements)]))));

@@ -266,7 +266,7 @@ when the code has one of these:
 - a position or a size of an object that may not be the form's, such as an `Object` parameter of a public procedure;
 - a control's position or size, when the form or the code sets a `ScaleMode` other than twips;
 - a member RDForms renames, such as `ListIndex` or `Style`, of an object whose class is not known (an `Object`, a `Control`, `Controls("List1")`), when the form or
-  one of its controls has a member of that name, or the code adds controls to the form;
+  one of its controls has a member of that name, or the code adds controls to the form or uses its `Controls` as a value;
 - a renamed member of the form, such as `DrawWidth`, where the form's code already has the new name;
 - `CallByName` with the name of such a member, or with one the code computes;
 - a VB6 CheckBox's `Value`, an `Appearance`, or an Image's `Stretch`;

@@ -136,11 +136,18 @@ internal sealed partial class FormPortCode
         return _members.Where(member => classes.Any(type => _map.MemberOf(type, member) is not null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    // a call of the form's Controls.Add, in its module or in another.
+    // a call of the form's Controls.Add, in its module or in another, or its Controls used as a value, whose Add may be called through what holds it.
     private bool AddsControls()
-        => _module.Syntax.WrittenDescendants().OfType<MemberAccessExpressionNode>()
-            .Any(access => string.Equals(access.Member.IdentifierName, AddMethod, StringComparison.OrdinalIgnoreCase)
-                && ReceiverOf(access) is { } collection && IsControls(collection) && (_isForm || !IsOfAnotherForm(OwnerOf(collection))));
+        => _module.Syntax.WrittenDescendants().OfType<ExpressionNode>()
+            .Any(node => IsControls(node) && !(node is SimpleNameExpressionNode name && IsMemberName(name))
+                && _parents[node] switch
+                {
+                    MemberAccessExpressionNode access => string.Equals(access.Member.IdentifierName, AddMethod, StringComparison.OrdinalIgnoreCase),
+                    IndexExpressionNode index => !ReferenceEquals(index.Callee, node),
+                    ForEachStatementNode or DictionaryAccessExpressionNode => false,
+                    _ => true,
+                }
+                && (_isForm || !IsOfAnotherForm(OwnerOf(node))));
 
     // a name that is bound to nothing, or written in a string, may be the member of the map only where the form or a control of it has one of that name.
     private bool MayNameAMember(string name) => _members.Contains(name) && (_isGivenControls || _membersOfTheForm.Contains(name));

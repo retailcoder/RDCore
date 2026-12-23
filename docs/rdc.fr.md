@@ -280,7 +280,7 @@ chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 - une position ou une taille d'un objet qui peut ne pas être du formulaire, comme un paramètre `Object` d'une procédure publique;
 - la position ou la taille d'un contrôle, quand le formulaire ou le code choisit un `ScaleMode` autre que les twips;
 - un membre que RDForms renomme, comme `ListIndex` ou `Style`, d'un objet dont la classe n'est pas connue (un `Object`, un `Control`, `Controls("List1")`), quand
-  le formulaire ou l'un de ses contrôles a un membre de ce nom, ou que le code ajoute des contrôles au formulaire;
+  le formulaire ou l'un de ses contrôles a un membre de ce nom, ou que le code ajoute des contrôles au formulaire ou utilise son `Controls` comme une valeur;
 - un membre renommé du formulaire, comme `DrawWidth`, là où le code du formulaire a déjà le nouveau nom;
 - `CallByName` avec le nom d'un tel membre, ou avec un nom que le code calcule;
 - la `Value` d'une CheckBox de VB6, une `Appearance` ou le `Stretch` d'une Image;
