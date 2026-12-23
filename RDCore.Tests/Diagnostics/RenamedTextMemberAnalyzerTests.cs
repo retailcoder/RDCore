@@ -99,6 +99,7 @@ public sealed class RenamedTextMemberAnalyzerTests
     [DataRow("Form2", "Public Sub Work()|Debug.Print Text2(0).Text|End Sub", "TextBox", 1, DisplayName = "of a control array")]
     [DataRow("Program", "Public Sub Main()|Debug.Print Form2.Combo1.Text|End Sub", "ComboBox", 1, DisplayName = "from another module")]
     [DataRow("Form2", "Public Sub Work()|With List1|Debug.Print .Text|End With|End Sub", "ListBox", 1, DisplayName = "in a With block")]
+    [DataRow("Form2", "Public Sub Work()|With Me|With .List1|Debug.Print .Text|End With|End With|End Sub", "ListBox", 1, DisplayName = "in the inner of two With blocks")]
     [DataRow("Program", "Public Sub Main(ByVal t As RDForms.TextBox)|Debug.Print t.Text|End Sub", "TextBox", 1, DisplayName = "of a parameter")]
     [DataRow("Program", "Private Function Box() As RDForms.TextBox|End Function|Public Sub Main()|Debug.Print Box.Text|End Sub", "TextBox", 1,
         DisplayName = "of a function's result")]
@@ -122,6 +123,8 @@ public sealed class RenamedTextMemberAnalyzerTests
     [DataRow("Form2", "Public Sub Work()|Text1.Value = \"Oak\"|End Sub", DisplayName = "the Value")]
     [DataRow("Form2", "Public Sub Work()|Debug.Print Text1.SelText|End Sub", DisplayName = "another member")]
     [DataRow("Form2", "Public Sub Work()|Debug.Print List1.SelectedItem.Text|End Sub", DisplayName = "a selected item's Text")]
+    [DataRow("Form2", "Public Sub Work()|With List1|With .SelectedItem|Debug.Print .Text|End With|End With|End Sub",
+        DisplayName = "a selected item's Text, in a With block inside the list's")]
     [DataRow("Form2", "Public Sub Work()|Debug.Print List1.Items(0).Text|End Sub", DisplayName = "an item's Text")]
     [DataRow("Form2", "Public Sub Work()|Debug.Print Label1.Text|End Sub", DisplayName = "a Label")]
     [DataRow("Form2", "Public Sub Work()|Debug.Print Check1.Text|End Sub", DisplayName = "a CheckBox")]
