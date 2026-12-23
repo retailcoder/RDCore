@@ -334,6 +334,7 @@ token, which literal, which type) are carried in the diagnostic's verbose detail
 |[RDC00421](rdc00421.md)|Annotation in an incompatible kind of module|An annotation in a kind of module it does not apply to|
 |[RDC00422](rdc00422.md)|Missing annotation argument|An annotation with no argument for a required parameter|
 |[RDC00423](rdc00423.md)|Superfluous annotation argument|An annotation with more arguments than its parameters take|
+|[RDC00426](rdc00426.md)|Renamed Text member|`.Text` on a `TextBox`, `ComboBox` or `ListBox` of RDForms, whose text is its `Value`|
 |[RDC01001](rdc01001.md)|Use meaningful identifier names|A name too short, ending with a digit, or without a vowel|
 |[RDC01002](rdc01002.md)|Hungarian notation|A name that begins with a prefix that states its type|
 |[RDC01003](rdc01003.md)|Empty If block|An `If` or `ElseIf` branch with no statement|

@@ -576,6 +576,8 @@
   href: rdc00422.md
 - name: "RDC00423: Superfluous annotation argument"
   href: rdc00423.md
+- name: "RDC00426: Renamed Text member"
+  href: rdc00426.md
 - name: "RDC01001: Use meaningful identifier names"
   href: rdc01001.md
 - name: "RDC01002: Hungarian notation"

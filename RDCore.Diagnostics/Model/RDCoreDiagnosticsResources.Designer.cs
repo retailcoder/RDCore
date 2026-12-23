@@ -1649,6 +1649,24 @@ namespace RDCore.Diagnostics.Model {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to A {0} of RDForms has no &apos;{1}&apos;: its text is its &apos;{2}&apos;.
+        /// </summary>
+        public static string RenamedTextMember_Message {
+            get {
+                return ResourceManager.GetString("RenamedTextMember_Message", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Use &apos;{0}&apos;.
+        /// </summary>
+        public static string RenamedTextMember_Fix {
+            get {
+                return ResourceManager.GetString("RenamedTextMember_Fix", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The class &apos;{1}&apos; does not declare a member &apos;{0}&apos;: the member is looked up on the object when the code runs, and the access raises run-time error 438 if the object has none..
         /// </summary>
         public static string MemberNotOnDeclaredInterface_Message {
