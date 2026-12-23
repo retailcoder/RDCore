@@ -22,6 +22,8 @@ public sealed class ParenthesizedObjectArgumentTests
             "Public Sub L(ByRef x As Variant)", "    Got = TypeName(x)", "    x = 9", "End Sub",
             "Public Sub LV(ByVal x As Variant)", "    Got = TypeName(x)", "End Sub",
             "Public Sub LV2(ByVal x As Variant, ByVal y As Variant)", "    Got = TypeName(x) & \",\" & TypeName(y)", "End Sub",
+            "Public Sub PutNine(ByRef x As Variant)", "    Got = x(0)", "    x(0) = 9", "End Sub",
+            "Public Sub FirstOf(ByVal x As Variant, ByVal y As Variant)", "    Got = x(0)", "End Sub",
             "Public Sub LO(ByVal x As Object)", "    Got = TypeName(x)", "End Sub",
             "Public Sub LG(ByVal x As Long)", "    Got = TypeName(x) & \" \" & x", "End Sub",
             "Public Function F(ByRef x As Variant) As String", "    Got = TypeName(x)", "    F = Got", "End Function",
@@ -40,8 +42,9 @@ public sealed class ParenthesizedObjectArgumentTests
             "Private Function Made(ByVal x As Variant) As Variant", "    Set Made = x", "End Function",
             "Private Function MadeObject(ByVal x As Object) As Object", "    Set MadeObject = x", "End Function",
             "Private Function Numbered(ByRef x As Variant) As Long", "    x = 7", "End Function",
+            "Private Function Filled(ByRef x As Variant) As Long", "    x(0) = 7", "End Function",
             "Public Sub Main()",
-            "    Dim v As Variant, w As Variant, ob As Object, h As HasDef, n As NoDef, k As Keeper, a(0) As Variant",
+            "    Dim v As Variant, w As Variant, ob As Object, h As HasDef, n As NoDef, k As Keeper, a(0) As Variant, b() As Long",
             "    Set k = New Keeper",
             "    Set t = New Taker",
             "    Set o = t",
@@ -122,6 +125,15 @@ public sealed class ParenthesizedObjectArgumentTests
     public async Task AnObjectVariableInParentheses_GivenToALateBoundMember_IsItsDefaultMembersValue(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
+    // the element the member reads, then the caller's after the call: the member is given a copy of the array (MS-VBAL §5.6.6), made when the argument is
+    // evaluated. Not recorded in Excel.
+    [TestMethod]
+    [DataRow("h", "ReDim b(1): b(0) = 1: o.PutNine (b): t.Got = t.Got & b(0)", "11|0|0|HasDef", DisplayName = "an array variable")]
+    [DataRow("h", "v = Array(1, 2): o.PutNine (v): t.Got = t.Got & v(0)", "11|0|0|Variant()", DisplayName = "a Variant that holds an array")]
+    [DataRow("h", "v = Array(1, 2): o.FirstOf (v), Filled(v): t.Got = t.Got & v(0)", "17|0|0|Variant()", DisplayName = "an argument after it writes an element")]
+    public async Task AnArrayInParentheses_GivenToALateBoundMember_IsACopy(string held, string statement, string expected)
+        => await AssertInBothEnginesAsync(held, statement, expected);
+
     // not recorded in Excel: what the declared type of the expression, and the order the arguments of a late-bound call are evaluated in, make of each.
     [TestMethod]
     [DataRow("h", "With o: .L (v): End With", "HasDef|0|0|HasDef", DisplayName = "a member of the object of a With block")]
@@ -132,6 +144,7 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("n", "Set o = Nothing: o.L (v)", "|91|0|NoDef", DisplayName = "the object the member is called on is Nothing")]
     [DataRow("h", "t.L (v)", "Long|0|1|HasDef", DisplayName = "a member called through a variable of its class")]
     public async Task AnObjectInParentheses_GivenToAMember_FollowsTheDeclaredTypeOfWhatIsEnclosed(string held, string statement, string expected)
+        => await AssertInBothEnginesAsync(held, statement, expected);
 
     // not recorded in Excel of a Variant that holds an object: what §5.6.6 says of an operand, and what §5.6.9.5 says of a Variant compared with a String.
     [TestMethod]

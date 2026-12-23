@@ -8,6 +8,7 @@ using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.Operators;
 using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Values.Abstract;
+using RDCore.SDK.Model.Values.Intrinsic;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Shared;
 using System.Collections.Immutable;
@@ -418,7 +419,8 @@ public sealed partial class RuntimeExpressionEvaluator
                     Gives(value);
                 }
 
-                caller.Hoist(node.Expression, DataValues.Copy(value));
+                // an array in parentheses is a copy already, which nothing else holds (MS-VBAL §5.6.6, §5.5.1.2.7).
+                caller.Hoist(node.Expression, value is VBArrayValue && IsInParentheses(node) ? value : DataValues.Copy(value));
                 _hoisted.Add(node.Expression);
             }
 
