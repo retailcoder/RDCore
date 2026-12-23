@@ -173,8 +173,13 @@ internal static class RDFormsValues
     private static object CurrencyOf(decimal value) => new CurrencyWrapper(value);
 #pragma warning restore CS0618
 
-    // what an event is raised with, as the session's side of it is given it.
-    public static object? ToNeutral(FormValue value, Func<ComponentInstance, object> handleOf) => value.Kind switch
+    // a reference to no object. CA1416: a wrapper of no object asks nothing of COM, whatever the platform.
+#pragma warning disable CA1416
+    public static object Nothing => new DispatchWrapper(null);
+#pragma warning restore CA1416
+
+    // what an event of a component is raised with, or what one of its members returns, as the session's side of it is given it.
+    public static object? ToNeutral(FormValue value, RDFormsForm form, ComponentInstance source) => value.Kind switch
     {
         FormValueKind.Empty => null,
         FormValueKind.Null => DBNull.Value,
@@ -190,7 +195,14 @@ internal static class RDFormsValues
         FormValueKind.Date => value.AsDate(),
         FormValueKind.String => value.AsString(),
         FormValueKind.Error => new ErrorWrapper(value.AsError()),
-        FormValueKind.Object => value.AsObject() is ComponentInstance component ? handleOf(component) : value.AsObject(),
+        FormValueKind.Object => value.AsObject() switch
+        {
+            null => Nothing,
+            ComponentInstance component => form.HandleOf(component),
+            ListItems items => form.ItemsOf(items.Component),
+            ListItem item => form.ItemsOf(source).HandleOf(item),
+            var other => other,
+        },
         _ => null,
     };
 

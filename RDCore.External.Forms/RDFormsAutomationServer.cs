@@ -75,10 +75,11 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     public RDFormsPlatform Platform { get; }
 
     /// <summary>
-    /// Whether an object is one of this server's: a form, one of its controls, or a font one of them hands out.
+    /// Whether an object is one of this server's: a form, one of its controls, or an object one of them hands out, such as a font or a list's item.
     /// </summary>
     /// <param name="handle">The handle of the object.</param>
-    public bool Owns(object handle) => handle is RDFormsObject or RDFormsControls or RDFormsControlsEnumerator or RDFormsArray or RDFormsFont;
+    public bool Owns(object handle) => handle is RDFormsObject or RDFormsControls or RDFormsControlsEnumerator or RDFormsArray or RDFormsFont
+        or RDFormsListItems or RDFormsListItem;
 
     /// <inheritdoc/>
     public bool IsAvailable => true;
@@ -104,6 +105,18 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             {
                 Alive(array.Form.Handle);
                 return RDFormsArrayMembers.Invoke(array, member, invocation, arguments, culture);
+            });
+        }
+
+        if (target is RDFormsListItems or RDFormsListItem)
+        {
+            return RDFormsUI.Run(Program, () =>
+            {
+                var items = target as RDFormsListItems ?? ((RDFormsListItem)target).List;
+                Alive(items.Form.HandleOf(items.Component));
+                return target is RDFormsListItem item
+                    ? RDFormsListItemsMembers.Invoke(item, member, invocation, arguments, culture)
+                    : RDFormsListItemsMembers.Invoke(items, member, invocation, arguments, culture);
             });
         }
 
@@ -282,6 +295,12 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         // before the model's property of the same name (a ListBox's List), which is the designer's.
         if (component.Class.Method(member) is { IsProperty: true } answered)
         {
+            // a list's Items given an argument is its default member, as a late-bound call reaches an item (o.Items(0)) in one call.
+            if (invocation is AutomationInvocation.Get or AutomationInvocation.Method && arguments.Length > 0 && ReferenceEquals(answered, Methods.Items))
+            {
+                return RDFormsListItemsMembers.Invoke(handle.Form.ItemsOf(component), DefaultMemberName, invocation, arguments, culture);
+            }
+
             return invocation is AutomationInvocation.Let or AutomationInvocation.Set
                 ? AssignThroughWindow(handle, answered, arguments, culture)
                 : Call(handle, answered, arguments, culture);
@@ -391,11 +410,20 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     private static object? Call(RDFormsObject handle, MethodDefinition method, object?[] arguments, CultureInfo culture)
     {
         var given = ArgumentsOf(method, arguments, arguments.Length, culture);
+
+        // the items a program holds keep what they are once the list has them no more.
+        if (ReferenceEquals(method, Methods.RemoveItem) || ReferenceEquals(method, Methods.Clear))
+        {
+            handle.Form.ItemsOf(handle.Component).Remember();
+        }
+
         try
         {
             var result = handle.Form.Window.Invoke(handle.Component, method, given, handle.Form.Unit);
             KeepItemPictures(handle);
-            return RDFormsPictures.IsPicture(method) ? ItemPicture(handle, method, result) : RDFormsValues.ToNeutral(result, handle.Form.HandleOf);
+            return RDFormsPictures.IsPicture(method)
+                ? handle.Form.Pictures.ItemPictureOf(handle.Component, result.AsObject() as byte[], handle, method.Name)
+                : RDFormsValues.ToNeutral(result, handle.Form, handle.Component);
         }
         catch (FormErrorException exception)
         {
@@ -432,7 +460,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         }
 
         var given = ArgumentsOf(property, arguments, arguments.Length - 1, culture);
-        var picture = RDFormsPictures.IsPicture(property) ? RDFormsPictures.BytesOf(handle.Component, property, arguments[^1]) : null;
+        var picture = RDFormsPictures.IsPicture(property) ? RDFormsPictures.BytesOf(handle, property.Name, arguments[^1]) : null;
         var value = RDFormsPictures.IsPicture(property) ? FormValue.FromObject(picture) : RDFormsValues.ArgumentOf(arguments[^1], property.Value, culture);
         try
         {
@@ -451,30 +479,12 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         }
     }
 
-    // an item's picture, as the program reads it: its own picture, while the item has what it was given; Nothing for none. One the item has from the
-    // form's file is not given to a program, as a picture property's is not.
-    private static object? ItemPicture(RDFormsObject handle, MethodDefinition property, FormValue result)
-    {
-        var stored = result.AsObject() as byte[];
-        if (handle.Form.Pictures.ItemPictureOf(handle.Component, stored) is { } picture)
-        {
-            return picture;
-        }
-
-        // CA1416: a wrapper of no object asks nothing of COM, whatever the platform.
-#pragma warning disable CA1416
-        return stored is null
-            ? new System.Runtime.InteropServices.DispatchWrapper(null)
-            : throw new AutomationException(NotImplemented, $"{handle}.{property.Name}: a picture of the form's file cannot be given to a program.");
-#pragma warning restore CA1416
-    }
-
     // a list's items changed, or may have: the program's pictures that no item has any more are let go of.
     private static void KeepItemPictures(RDFormsObject handle)
     {
-        if (handle.Component.Class.Has(Properties.ItemIcon))
+        if (handle.Component.Class.Has(Properties.Items))
         {
-            handle.Form.Pictures.KeepItems(handle.Component, handle.Component.Get(Properties.ItemIcon));
+            handle.Form.ItemsOf(handle.Component).KeepPictures();
         }
     }
 
@@ -563,13 +573,10 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         }
 
         // a picture property that holds none is Nothing, which a late-bound read (a Label's Picture, RDForms' own) takes as Nothing too.
-        // CA1416: a wrapper of no object asks nothing of COM, whatever the platform.
-#pragma warning disable CA1416
         if (RDFormsPictures.IsPicture(property) && stored is null)
         {
-            return new System.Runtime.InteropServices.DispatchWrapper(null);
+            return RDFormsValues.Nothing;
         }
-#pragma warning restore CA1416
 
         if (CodeUnits.IsExtent(property))
         {
@@ -651,6 +658,8 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         // the Controls collection and a control array are not of a library's class: a late-bound Object.
         => target is RDFormsFont ? StdFontClass
             : target is RDFormsControls or RDFormsArray ? null
+            : target is RDFormsListItems ? $"{RDFormsLibrary}.ListItems"
+            : target is RDFormsListItem ? $"{RDFormsLibrary}.ListItem"
             : HandleOf(target) is { Form.IsVisualBasic: true, VisualBasicClass: { } ported }
                 ? $"{ported.LegacyLibrary}.{ported.LegacyName}"
                 : HandleOf(target).Component.Class.TypeName;
@@ -672,8 +681,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             return null;
         }
 
-        var handle = HandleOf(target);
-        if (handle.Form.IsVisualBasic)
+        if (target is RDFormsObject { Form.IsVisualBasic: true } handle)
         {
             // VB's Control is the class of every control of a form, a menu included, and not of the form itself (measured in VB6).
             return string.Equals(library, VisualBasicLibrary, StringComparison.OrdinalIgnoreCase)
@@ -684,7 +692,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         }
 
         return string.Equals(library, RDFormsLibrary, StringComparison.OrdinalIgnoreCase)
-            ? string.Equals(handle.Component.Class.TypeName, $"{RDFormsLibrary}.{className}", StringComparison.OrdinalIgnoreCase)
+            ? string.Equals(ClassNameOf(target), $"{RDFormsLibrary}.{className}", StringComparison.OrdinalIgnoreCase)
             : null;
     }
 
@@ -692,14 +700,14 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     public bool MoveNext(object enumerator, out object? current)
         => enumerator is RDFormsControlsEnumerator controls
             ? controls.MoveNext(out current)
-            : throw new AutomationException(NotImplemented, "Only a form's Controls collection has an enumerator.");
+            : throw new AutomationException(NotImplemented, "The object is not an enumerator of RDForms.");
 
     /// <inheritdoc/>
     public void Reset(object enumerator)
     {
         if (enumerator is not RDFormsControlsEnumerator controls)
         {
-            throw new AutomationException(NotImplemented, "Only a form's Controls collection has an enumerator.");
+            throw new AutomationException(NotImplemented, "The object is not an enumerator of RDForms.");
         }
 
         controls.Reset();
@@ -715,7 +723,9 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             return;
         }
 
-        var handle = source is RDFormsControls ? throw new AutomationException(NotImplemented, "A form's Controls collection raises no events.") : HandleOf(source);
+        var handle = source is RDFormsControls or RDFormsListItems or RDFormsListItem
+            ? throw new AutomationException(NotImplemented, "A form's Controls collection and a list's items raise no events.")
+            : HandleOf(source);
         RDFormsUI.Run(Program, () => handle.Form.Advise(handle.Component, sink));
     }
 
@@ -728,7 +738,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             return;
         }
 
-        if (source is RDFormsControls)
+        if (source is RDFormsControls or RDFormsListItems or RDFormsListItem)
         {
             return;
         }
@@ -796,7 +806,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     }
 
     // what a form raises, as the program's Err has it.
-    private static AutomationException FormFailure(FormError error) => new(VisualBasicError | error.Number, error.Description);
+    internal static AutomationException FormFailure(FormError error) => new(VisualBasicError | error.Number, error.Description);
 
     private static bool IsDefaultMember(string member)
         => string.Equals(member, DefaultMemberName, StringComparison.OrdinalIgnoreCase) || string.Equals(member, DefaultMemberDispatchName, StringComparison.Ordinal);
