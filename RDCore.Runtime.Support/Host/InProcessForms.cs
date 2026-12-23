@@ -37,11 +37,14 @@ internal static class InProcessForms
             Automation = automation,
             Forms = forms,
             InProcessFormsFailure = failed => RDFormsHosting.OnFailure(forms, failed),
-            Interaction = world.Interaction is RemoteUserInteraction remote
-                ? RDFormsHosting.DialogsOf(forms) is { } dialogs ? new Dialogs(dialogs, remote.Fallback) : remote.Fallback
-                : world.Interaction,
+            Interaction = DialogsOver(RDFormsHosting.DialogsOf(forms), world.Interaction),
         };
     }
+
+    // the dialogs of the program: those the external host was to show over its forms are RDForms' own, or its fallback's where RDForms shows none; any other,
+    // such as a console application's, are the program's still.
+    internal static IUserInteraction DialogsOver(IUserInteraction? forms, IUserInteraction given)
+        => given is not RemoteUserInteraction remote ? given : forms is null ? remote.Fallback : new Dialogs(forms, remote.Fallback);
 
     // Configuration:Forms, as the external host reads it: the platform's settings file, the application's, the user's, and the environment over them.
     [MethodImpl(MethodImplOptions.NoInlining)]

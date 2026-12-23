@@ -10,7 +10,9 @@ using RDCore.External.Automation;
 using RDCore.External.Client;
 using RDCore.External.Forms;
 using RDCore.External.Forms.RDForms;
+using RDCore.External.Interaction;
 using RDCore.External.Native;
+using RDCore.External.Protocol;
 using RDCore.Forms.Avalonia.Controls;
 using RDCore.Forms.Avalonia.Dialogs;
 using RDCore.Runtime.Execution;
@@ -841,5 +843,50 @@ public sealed class InProcessFormTests
             StringAssert.Contains(said, nameof(InvalidOperationException), engine.ToString());
             StringAssert.EndsWith(said, "the window broke", engine.ToString());
         }
+    }
+
+    // what a host that runs one program makes of its world, which starts no window of its own: the run is told of what a window throws.
+    [TestMethod]
+    public async Task TheWorldOfAProgramThatHostsItsForms_TellsTheRunOfAnExceptionOfAWindow()
+    {
+        var world = InProcessForms.Compose(ExternalWorld.None);
+        RDFormsUI.StartUnattended("Project1");
+        var told = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Assert.IsNotNull(world.InProcessFormsFailure, "nothing listens: the exception would end the process");
+        using (world.InProcessFormsFailure(failure => told.TrySetResult(failure)))
+        {
+            RDFormsUI.Dispatcher.Post(() => throw new InvalidOperationException("the window broke"));
+
+            Assert.AreEqual("the window broke", (await told.Task.WaitAsync(WaitBound)).Message);
+        }
+    }
+
+    // windows that cannot be started, as on a machine with no display, show no dialog, and the program's is shown where it was before any form was hosted.
+    [TestMethod]
+    public void ADialog_WhereTheWindowsCannotBeStarted_IsTheFallbacks()
+    {
+        using var host = ExternalHosts.InThisProcess(new StandInServer(), UnavailableFormHost.Instance);
+        var fallback = Substitute.For<IUserInteraction>();
+        fallback.ShowMessage(Arg.Any<MessageBoxRequest>(), Arg.Any<CancellationToken>()).Returns(VBMsgBoxResult.VBRetry);
+        fallback.Prompt(Arg.Any<InputBoxRequest>(), Arg.Any<CancellationToken>()).Returns("typed");
+        var windows = Substitute.For<IUserInteraction>();
+        var failure = new AutomationException(ExternalProtocol.NoDialogs, "no display");
+        windows.ShowMessage(Arg.Any<MessageBoxRequest>(), Arg.Any<CancellationToken>()).Returns(_ => throw failure);
+        windows.Prompt(Arg.Any<InputBoxRequest>(), Arg.Any<CancellationToken>()).Returns(_ => throw failure);
+
+        var dialogs = InProcessForms.DialogsOver(windows, new RemoteUserInteraction(new RemoteAutomationServer(host), fallback));
+
+        Assert.AreEqual(VBMsgBoxResult.VBRetry, dialogs.ShowMessage(new MessageBoxRequest("x", "T", VBMsgBoxStyle.VBRetryCancel)));
+        Assert.AreEqual("typed", dialogs.Prompt(new InputBoxRequest("x", "T")));
+    }
+
+    // a console application's dialogs stay at its console, whatever hosts its forms.
+    [TestMethod]
+    public void TheDialogsAProgramWasGiven_AreItsOwn()
+    {
+        var console = Substitute.For<IUserInteraction>();
+
+        Assert.AreSame(console, InProcessForms.DialogsOver(Substitute.For<IUserInteraction>(), console));
     }
 }
