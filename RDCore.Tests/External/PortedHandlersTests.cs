@@ -145,7 +145,8 @@ public sealed class PortedHandlersTests
         var before = await ModuleWorkspace.RunAsync([], Program(main), Libraries, [("Form1", Form1, FormDesigner.Read(Form1)!)], SupportedLanguages.VB6);
         var (code, designer) = await PortedAsync();
         // the port reads the form alone: the program names the ported form's member as RDForms does.
-        var after = await ModuleWorkspace.RunAsync([], Program(main.Replace(".ListIndex", ".SelectedIndex")), Libraries, [("Form1", code, designer)], SupportedLanguages.VB6);
+        var renamed = main.Replace(".ListIndex", ".SelectedIndex").Replace("Text1.Text", "Text1.Value").Replace("Combo1.Text", "Combo1.Value");
+        var after = await ModuleWorkspace.RunAsync([], Program(renamed), Libraries, [("Form1", code, designer)], SupportedLanguages.VB6);
 
         CollectionAssert.AreEqual(new[] { "Load" }.Concat(expected).ToArray(), before, "the .frm: " + string.Join(" | ", before));
         CollectionAssert.AreEqual(new[] { "Load" }.Concat(expected).ToArray(), after, "the port: " + string.Join(" | ", after));
