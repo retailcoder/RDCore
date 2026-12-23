@@ -253,6 +253,11 @@ public sealed class FormPortCodeTests
         => Assert.AreEqual(written, await Rewritten("Pad", "Pad.rdform", ("Pad.frm", Pad(Procedure(statements))), ("Module1.bas", LineWidthModule)));
 
     [TestMethod]
+    public async Task ANewNameOfTheForm_WrittenAloneInAnotherModule_IsNotTheForms()
+        => Assert.AreEqual("n = LineWidth", await Rewritten("Pad", "Helpers.bas", ("Pad.frm", Pad()),
+            ("Helpers.bas", Lines(["Attribute VB_Name = \"Helpers\"", "Option Explicit", .. Procedure("n = LineWidth")]))));
+
+    [TestMethod]
     [DataRow("File1.ListIndex = 0 | n = File1.ListCount", DisplayName = "a FileListBox's, which keep their names")]
     [DataRow("Dim b As Basket | Set b = New Basket | b.ListIndex = 5", DisplayName = "a class of the project's")]
     [DataRow("Dim ListIndex As Long | ListIndex = 5", DisplayName = "a variable")]
