@@ -13,9 +13,9 @@ type hint or a dictionary access. Which one a pair of parentheses is depends on 
 
 Either way, the parenthesized expression's declared type is the enclosed expression's, and it "evaluates to the simple
 data value of its enclosed expression" (MS-VBAL §5.6.6) - a value bound to nothing. A `Variant`'s is still a `Variant`'s
-value, which `(v + 1) = "2.0"` compares as text ([**RD-VBAL §5.6.9.5**](rd-vbal.5.6.9.5.relational-operators.md#an-expression-over-a-variant)). For an object, that is what its
-default member returns, read **once** for each pair of parentheses, whatever the parentheses are around (recorded in
-Excel):
+value, which `(v + 1) = "2.0"` compares as text ([**RD-VBAL §5.6.9.5**](rd-vbal.5.6.9.5.relational-operators.md#an-expression-over-a-variant)). For an object, whether an
+object variable or a `Variant` holds it, that is what its default member returns, read **once** for each pair of
+parentheses, whatever the parentheses are around (recorded in Excel):
 
 |Expression, `o`'s default member returning `p`|Is|
 |---|---|
@@ -24,7 +24,8 @@ Excel):
 |`((o))`|`p`'s default member in turn - `Argument not optional` when `p` is a `Collection`, whose `Item` takes the key|
 
 An object with no default member has no simple data value, which raises error 438 when the parentheses are evaluated
-(MS-VBAL §5.6.2.2, as MS-VBA has it). `TypeOf` tests an object as it is written: `TypeOf (o) Is T` is a syntax error.
+(MS-VBAL §5.6.2.2, as MS-VBA has it), and `Nothing` raises error 91. `TypeOf` tests an object as it is written:
+`TypeOf (o) Is T` is a syntax error.
 
 Neither operator deviates from MS-VBAL: the precedence operator is what it specifies, and the explicit let-coercion
 operator makes structural what it leaves implicit - what parentheses do to an argument, a classic trap. See

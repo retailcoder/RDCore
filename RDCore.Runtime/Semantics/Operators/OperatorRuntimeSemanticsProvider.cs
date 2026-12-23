@@ -186,6 +186,9 @@ public sealed class OperatorRuntimeSemanticsProvider : IOperatorRuntimeSemantics
             OperatorSymbolNames.UnaryLetCoerceOp or OperatorSymbolNames.UnaryArithmeticPrecedenceOp => operand switch
             {
                 VBObjectValue enclosed => Execution.ObjectDefaultMember.EnclosedValueOf(session, enclosed),
+                // an object a Variant holds is read the same way (MS-VBA, observed in Excel); one an analysis assumes is not one to call.
+                VBVariantValue { IsIndeterminate: false, Unwrapped: VBObjectValue held }
+                    => AsVariant(Execution.ObjectDefaultMember.EnclosedValueOf(session, held)),
                 VBVariantValue => AsVariant(_letCoerce.Evaluate(session, new(), expression, operand)),
                 _ => _letCoerce.Evaluate(session, new(), expression, operand),
             },
