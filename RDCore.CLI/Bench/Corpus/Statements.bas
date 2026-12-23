@@ -30,6 +30,22 @@ Public Sub BenchSetAssignment()
 End Sub
 ' </BenchSetAssignment>
 
+' <BenchSetAlternate>
+' a variable set to one object, then to another, as code that walks a list of objects does: 50,000 passes, 100,000 Set statements.
+Public Sub BenchSetAlternate()
+    Dim A As Counter
+    Set A = New Counter
+    Dim B As Counter
+    Set B = New Counter
+    Dim D As Counter
+    Dim I As Long
+    For I = 1 To 50000
+        Set D = A
+        Set D = B
+    Next
+End Sub
+' </BenchSetAlternate>
+
 ' <BenchMemberAssignment>
 Public Sub BenchMemberAssignment()
     Dim P As Point
