@@ -245,6 +245,7 @@ réécrit le code d'un formulaire VB6 pour les deux, dans son module et dans les
 |`cmdOK.Width + 60`|`CSng(cmdOK.Width * 15) + 60`|
 |`cmdOK.Move x, y`|`cmdOK.Move x / 15, y / 15`|
 |`Dim box As VB.Label`|`Dim box As RDForms.Label`|
+|`Dim bar As HScrollBar`|`Dim bar As RDForms.ScrollBar`|
 |`Controls.Add("VB.Label", "box")`|`Controls.Add("RDForms.Label", "box")`|
 |`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
 |`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
@@ -254,6 +255,8 @@ Les trois derniers sont des membres que RDForms a sous un autre nom. Le portage 
 ou le nombre assigné à l'`Alignment` d'une CheckBox ou d'un OptionButton d'un UserForm en la valeur de `CheckAlign` qui place la case du même côté. Les noms sont
 listés pour les [formulaires VB6](https://rubberduck-vba.github.io/RDCore.Forms/import/vb6.fr.html) et les
 [UserForms](https://rubberduck-vba.github.io/RDCore.Forms/import/msforms.fr.html).
+
+RDForms a une seule `ScrollBar` pour les HScrollBar et VScrollBar de VB6 : son `Orientation` dit dans quel sens elle va, et le portage l'écrit dans le `.xaml`.
 
 Un contrôle RDForms déclenche `Changed` quand sa valeur change, `SelectionChanged` quand l'élément choisi d'une liste change, et `Validate` et `Validated`
 quand le focus le quitte. Le portage déplace les gestionnaires de Change et de Click, et ceux de BeforeUpdate, AfterUpdate, Enter et Exit d'un UserForm, vers
@@ -284,6 +287,10 @@ chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 - un membre renommé du formulaire, comme `DrawWidth`, là où le code du formulaire a déjà le nouveau nom;
 - `CallByName` avec le nom d'un tel membre, ou avec un nom que le code calcule;
 - la `Value` d'une CheckBox de VB6, une `Appearance` ou le `Stretch` d'une Image;
+- `TypeOf` avec l'une des deux barres de défilement de VB6, quand le formulaire a l'autre ou que le code peut lui ajouter des contrôles;
+- `Controls.Add` avec `"VB.HScrollBar"` ou `"VB.VScrollBar"`;
+- une chaîne qui contient le nom `HScrollBar` ou `VScrollBar`, quand le formulaire a une telle barre et que le code demande le `TypeName` de ses contrôles : c'est
+  `ScrollBar` dans RDForms;
 - un gestionnaire `DblClick` de VB6;
 - un gestionnaire que le portage renommerait et qu'une chaîne ou un appel à liaison tardive nomme, ou un gestionnaire dont le module a déjà le nouveau nom, ou son nom suivi de `_Legacy`;
 - le `Cancel` d'un gestionnaire d'un UserForm employé autrement que pour sa valeur, comme `Cancel.Value` ou un argument;

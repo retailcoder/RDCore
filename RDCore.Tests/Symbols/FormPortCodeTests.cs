@@ -318,6 +318,65 @@ public sealed class FormPortCodeTests
     public void AUserFormsMemberWhoseValuesDiffer_RefusesTheForm(string statements, string written)
         => Assert.AreEqual("refused: " + written, PortedInUserForm(statements));
 
+    // a form with the scroll bars given, by their VB classes: an HScrollBar is HBar, and a VScrollBar VBar.
+    private static string Sliders(string bars, params string[] code) => Lines([
+        "VERSION 5.00",
+        "Begin VB.Form Sliders ",
+        .. bars.Split(' ', StringSplitOptions.RemoveEmptyEntries).SelectMany(bar => new[] { $"   Begin VB.{bar} {bar[0]}Bar ", "   End" }),
+        "End",
+        "Attribute VB_Name = \"Sliders\"",
+        "Attribute VB_PredeclaredId = True",
+        "Option Explicit",
+        .. code]);
+
+    private const string Both = "HScrollBar VScrollBar";
+
+    // RDForms has one class for VB's two scroll bars: a variable of either takes it, and a test of one where the form has no other.
+    [TestMethod]
+    [DataRow(Both, "Dim h As HScrollBar, v As VB.VScrollBar | Set h = HBar", "Dim h As RDForms.ScrollBar, v As RDForms.ScrollBar | Set h = HBar")]
+    [DataRow("HScrollBar", "If TypeOf ctl Is HScrollBar Then n = 1", "If TypeOf ctl Is RDForms.ScrollBar Then n = 1")]
+    [DataRow("VScrollBar", "If TypeOf ctl Is VB.VScrollBar Then n = 1", "If TypeOf ctl Is RDForms.ScrollBar Then n = 1")]
+    public async Task AScrollBarsClass_IsRDFormsScrollBar(string bars, string statements, string written)
+        => Assert.AreEqual(written, await Rewritten("Sliders", "Sliders.rdform", ("Sliders.frm", Sliders(bars, Procedure(statements)))));
+
+    // where the one class would answer otherwise than VB's two: a test of a bar the form may have the other of, a bar whose ProgID says its orientation, and
+    // a string that is, or lists, a name TypeName no longer gives.
+    [TestMethod]
+    [DataRow(Both, "If TypeOf ctl Is HScrollBar Then n = 1", "HScrollBar")]
+    [DataRow(Both, "If TypeOf ctl Is VB.VScrollBar Then n = 1", "VB.VScrollBar")]
+    [DataRow("HScrollBar", "If TypeOf ctl Is VScrollBar Then n = 1", "VScrollBar", DisplayName = "a class none of its bars has")]
+    [DataRow("HScrollBar", "Me.Controls.Add \"VB.Label\", \"x\" | If TypeOf ctl Is HScrollBar Then n = 1", "HScrollBar", DisplayName = "it adds controls")]
+    [DataRow("", "Me.Controls.Add \"VB.HScrollBar\", \"x\"", "\"VB.HScrollBar\"")]
+    [DataRow("", "Me.Controls.Add \"VB.VScrollBar\", \"x\"", "\"VB.VScrollBar\"")]
+    [DataRow("HScrollBar", "If TypeName(ctl) = \"HScrollBar\" Then n = 1", "\"HScrollBar\"")]
+    [DataRow("VScrollBar", "Select Case VBA.TypeName(Me.Controls(0)) | Case \"VScrollBar\" | n = 1 | End Select", "\"VScrollBar\"")]
+    [DataRow("HScrollBar", "n = InStr(\"TextBox,HScrollBar\", TypeName(ctl))", "\"TextBox,HScrollBar\"", DisplayName = "a list of names")]
+    public void AUseThatTellsTheTwoScrollBarsApart_RefusesTheForm(string bars, string statements, string written)
+        => Assert.AreEqual(written, RefusedFor("Sliders", ("Sliders.frm", Sliders(bars, Procedure(statements)))));
+
+    [TestMethod]
+    [DataRow("HScrollBar", "If TypeName(ctl) = \"VScrollBar\" Then n = 1", DisplayName = "a name none of its bars has")]
+    [DataRow(Both, "s = \"HScrollBar\"", DisplayName = "no TypeName is asked for")]
+    [DataRow(Both, "s = TypeName(ctl) | s = \"HScrollBar1\"", DisplayName = "a longer name")]
+    [DataRow(Both, "Dim w As Widget | s = TypeName(w) | s = \"HScrollBar\"", DisplayName = "the TypeName of a class of the project's")]
+    public async Task AStringThatNamesNoBarOfTheForm_Stands(string bars, string statements)
+        => Assert.AreEqual(statements, await Rewritten("Sliders", "Sliders.rdform", ("Sliders.frm", Sliders(bars, Procedure(statements))),
+            ("Widget.cls", Widget)));
+
+    [TestMethod]
+    public void ATypeNameThatAnotherModuleGives_RefusesTheForm_WhereItIsCompared()
+        => Assert.AreEqual("\"HScrollBar\"", RefusedFor("Sliders",
+            ("Sliders.frm", Sliders("HScrollBar", Procedure("If Kind(ctl) = \"HScrollBar\" Then n = 1"))),
+            ("Helpers.bas", Lines("Attribute VB_Name = \"Helpers\"", "Public Function Kind(ByVal c As Object) As String", "    Kind = TypeName(c)",
+                "End Function"))));
+
+    // Sliders asks for a TypeName of its own, and Other compares its own controls'.
+    [TestMethod]
+    public async Task AnotherFormThatComparesItsOwnControls_Stands()
+        => Assert.AreEqual("If TypeName(Me.Controls(0)) = \"HScrollBar\" Then n = 1", await Rewritten("Sliders", "Other.frm",
+            ("Sliders.frm", Sliders("HScrollBar", Procedure("s = TypeName(ctl)"))),
+            ("Other.frm", Other(Procedure("If TypeName(Me.Controls(0)) = \"HScrollBar\" Then n = 1")))));
+
     // a position or a size is in twips for a VB6 form's code and in pixels for an RDForms form's, whichever way the code reaches the control.
     [TestMethod]
     [DataRow("cmdOK.Left = n", "cmdOK.Left = n / 15")]

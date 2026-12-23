@@ -234,6 +234,7 @@ code for both, in its module and in the others that use it, and lists the lines 
 |`cmdOK.Width + 60`|`CSng(cmdOK.Width * 15) + 60`|
 |`cmdOK.Move x, y`|`cmdOK.Move x / 15, y / 15`|
 |`Dim box As VB.Label`|`Dim box As RDForms.Label`|
+|`Dim bar As HScrollBar`|`Dim bar As RDForms.ScrollBar`|
 |`Controls.Add("VB.Label", "box")`|`Controls.Add("RDForms.Label", "box")`|
 |`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
 |`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
@@ -242,6 +243,8 @@ code for both, in its module and in the others that use it, and lists the lines 
 The last three are members RDForms has under another name. The port writes the new name in a UserForm's code too, and turns the constant or the number assigned
 to a UserForm CheckBox's or OptionButton's `Alignment` into the `CheckAlign` that places the box on the same side. The names are listed for
 [VB6 forms](https://rubberduck-vba.github.io/RDCore.Forms/import/vb6.html) and [UserForms](https://rubberduck-vba.github.io/RDCore.Forms/import/msforms.html).
+
+RDForms has one `ScrollBar` for VB6's HScrollBar and VScrollBar: its `Orientation` says which way it goes, and the port sets it in the `.xaml`.
 
 An RDForms control raises `Changed` when its value changes, `SelectionChanged` when a list's selected item changes, and `Validate` and `Validated` as the
 focus leaves it. The port moves the handlers of Change and Click, and a UserForm's BeforeUpdate, AfterUpdate, Enter and Exit, to the event RDForms raises in
@@ -270,6 +273,10 @@ when the code has one of these:
 - a renamed member of the form, such as `DrawWidth`, where the form's code already has the new name;
 - `CallByName` with the name of such a member, or with one the code computes;
 - a VB6 CheckBox's `Value`, an `Appearance`, or an Image's `Stretch`;
+- `TypeOf` with one of VB6's two scroll bars, when the form has the other or the code may add controls to it;
+- `Controls.Add` with `"VB.HScrollBar"` or `"VB.VScrollBar"`;
+- a string with the name `HScrollBar` or `VScrollBar`, when the form has such a bar and the code asks for the `TypeName` of its controls: it is `ScrollBar` in
+  RDForms;
 - a VB6 `DblClick` handler;
 - a handler the port would rename that a string or a late-bound call names, or a handler whose new name, or whose name with `_Legacy` added, the module already has;
 - a UserForm handler's `Cancel` used for anything but its value, such as `Cancel.Value` or an argument;
