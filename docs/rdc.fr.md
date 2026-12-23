@@ -250,8 +250,9 @@ réécrit le code d'un formulaire VB6 pour les deux, dans son module et dans les
 |`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
 |`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
 |`Me.DrawWidth = 2`|`Me.LineWidth = 2`|
+|`Text1.Text = "x"`|`Text1.Value = "x"`|
 
-Les trois derniers sont des membres que RDForms a sous un autre nom. Le portage écrit aussi le nouveau nom dans le code d'un UserForm, et transforme la constante
+Les quatre derniers sont des membres que RDForms a sous un autre nom. Le portage écrit aussi le nouveau nom dans le code d'un UserForm, et transforme la constante
 ou le nombre assigné à l'`Alignment` d'une CheckBox ou d'un OptionButton d'un UserForm en la valeur de `CheckAlign` qui place la case du même côté. Les noms sont
 listés pour les [formulaires VB6](https://rubberduck-vba.github.io/RDCore.Forms/import/vb6.fr.html) et les
 [UserForms](https://rubberduck-vba.github.io/RDCore.Forms/import/msforms.fr.html).
@@ -299,7 +300,8 @@ chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 - une classe de la bibliothèque du formulaire dans un autre module.
 
 Un UserForm est refusé quand son code contient un autre membre, une autre classe ou un autre gestionnaire qui est autre dans RDForms, comme `Width`,
-`UserForm_Initialize`, la `Value` d'une TextBox, ou un `Alignment` qui est lu ou auquel est assigné autre chose qu'une constante ou un nombre. Un formulaire est
+`UserForm_Initialize`, la `Value` d'une ComboBox ou d'une ListBox, la `Value` d'une TextBox comparée à un `Variant`, à un `Object` ou à une valeur sans type
+déclaré, ou un `Alignment` qui est lu ou auquel est assigné autre chose qu'une constante ou un nombre. Un formulaire est
 aussi refusé quand un module de son projet a une erreur de syntaxe, et quand un `.rdform` ou un `.xaml` de son nom existe. Un `MDIForm`, un `UserControl` et une
 `PropertyPage` ne sont pas portés.
 

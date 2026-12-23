@@ -239,8 +239,9 @@ code for both, in its module and in the others that use it, and lists the lines 
 |`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
 |`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
 |`Me.DrawWidth = 2`|`Me.LineWidth = 2`|
+|`Text1.Text = "x"`|`Text1.Value = "x"`|
 
-The last three are members RDForms has under another name. The port writes the new name in a UserForm's code too, and turns the constant or the number assigned
+The last four are members RDForms has under another name. The port writes the new name in a UserForm's code too, and turns the constant or the number assigned
 to a UserForm CheckBox's or OptionButton's `Alignment` into the `CheckAlign` that places the box on the same side. The names are listed for
 [VB6 forms](https://rubberduck-vba.github.io/RDCore.Forms/import/vb6.html) and [UserForms](https://rubberduck-vba.github.io/RDCore.Forms/import/msforms.html).
 
@@ -284,8 +285,9 @@ when the code has one of these:
 - a UserForm handler's `Cancel` used for anything but its value, such as `Cancel.Value` or an argument;
 - a class of the form's library in another module.
 
-A UserForm is refused when its code has any other member, class or handler that is another in RDForms, such as `Width`, `UserForm_Initialize`, a TextBox's
-`Value`, or an `Alignment` that is read or is assigned anything but a constant or a number. A form is also refused when a module of its project has a syntax
+A UserForm is refused when its code has any other member, class or handler that is another in RDForms, such as `Width`, `UserForm_Initialize`, a ComboBox's or
+a ListBox's `Value`, a TextBox's `Value` compared with a `Variant`, an `Object` or a value of no declared type, or an `Alignment` that is read or is assigned
+anything but a constant or a number. A form is also refused when a module of its project has a syntax
 error, and when a `.rdform` or a `.xaml` of its name exists. An `MDIForm`, a `UserControl` and a `PropertyPage` are not ported.
 
 Each form is ported whole or not at all, and a refused form does not keep the others from being ported. The exit code is 0 when every form was ported, and 1
