@@ -7,6 +7,7 @@ using RDCore.Runtime.LanguageCore.Symbols;
 using RDCore.Runtime.Support.Host;
 using RDCore.Runtime.Support.Host.Handlers;
 using RDCore.SDK.Model;
+using RDCore.SDK.Model.AST;
 using RDCore.SDK.Model.AST.Declarations;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
@@ -20,6 +21,7 @@ using RDCore.Runtime.Semantics;
 using RDCore.Symbols;
 using System.Diagnostics;
 using System.IO.Abstractions;
+using System.Runtime.ExceptionServices;
 using RDCore.SDK.Runtime;
 
 namespace RDCore.Runtime.Composer;
@@ -241,10 +243,11 @@ internal sealed class WorkspaceProgramLoader(
         ProgramWorkspace workspace, Uri root, List<string> problems, string prefix, List<RDCoreDocument>? documents, DefineSymbolsHandler define)
     {
         var parts = new List<ModulePart>();
-        foreach (var module in workspace.Modules)
+        foreach (var (module, read) in workspace.Modules.Zip(ParsedAtOnce(workspace)))
         {
-            var file = workspace.DocumentOf(module);
-            var parse = new ModuleParser(workspaceOptions: _workspace).Parse(file, module.Source) with
+            read.Failure?.Throw();
+            var file = read.File!;
+            var parse = read.Parse! with
             {
                 Designer = FormDesigner.Read(module.RelativePath, module.Source, module.Companion, out var designerProblem),
             };
@@ -276,6 +279,33 @@ internal sealed class WorkspaceProgramLoader(
         }
 
         return modules;
+    }
+
+    // how many modules are parsed at once: one for each processor, and 4 at most. A parse holds its tokens and its syntax tree until it is over, on a large
+    // stack of its own (LargeStackThread): each one more at a time is more memory, on a machine that may have little.
+    private static readonly int ParsesAtOnce = Math.Min(4, Environment.ProcessorCount);
+
+    // the text of each module parsed, in the order of the modules, several at once: a parse is one processor's work, and most of what a load takes. Each has
+    // a parser of its own, and only the text is read here: what a module is asked of the session, or of the reader of its form, is asked in turn (Parsed). A
+    // parse that throws does not stop the others, and is thrown at its module's turn: what is thrown is the same whichever parse ends first.
+    private (Uri? File, ModuleParseResult? Parse, ExceptionDispatchInfo? Failure)[] ParsedAtOnce(ProgramWorkspace workspace)
+    {
+        var read = new (Uri? File, ModuleParseResult? Parse, ExceptionDispatchInfo? Failure)[workspace.Modules.Count];
+        Parallel.For(0, read.Length, new ParallelOptions { MaxDegreeOfParallelism = ParsesAtOnce }, index =>
+        {
+            try
+            {
+                var module = workspace.Modules[index];
+                var file = workspace.DocumentOf(module);
+                read[index] = (file, new ModuleParser(workspaceOptions: _workspace).Parse(file, module.Source), null);
+            }
+            catch (Exception exception)
+            {
+                read[index] = (null, null, ExceptionDispatchInfo.Capture(exception));
+            }
+        });
+
+        return read;
     }
 
     // what host document each document module is the code of, as the language server has it: its code names the members of its host's class, and they are
