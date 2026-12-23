@@ -17,6 +17,10 @@ internal sealed class RDFormsObject(RDFormsForm form, ComponentInstance componen
 
     public ComponentInstance Component { get; } = component;
 
+    // the class of the VB library a VB6 form's code knows the component by (VB.TextBox), a scroll bar's by its orientation; none where VB has no such class.
+    // It is read as the handle is made, on the UI thread: TypeName and TypeOf ask from the program's own.
+    public TypePort? VisualBasicClass { get; } = FormsPortMap.VB6.LegacyTypeOf(component);
+
     public bool IsForm => ReferenceEquals(Component, Form.Model.Root);
 
     public override string ToString() => Component.ToString();
@@ -28,6 +32,7 @@ internal sealed class RDFormsForm : IComponentEventSink
     private readonly Dictionary<ComponentInstance, RDFormsObject> _handles = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ComponentInstance, IAutomationEventSink> _sinks = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, RDFormsArray> _arrays = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ComponentInstance, RDFormsListItems> _items = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IAutomationEventSink> _arraySinks = new(ReferenceEqualityComparer.Instance);
     private DispatcherFrame? _modal;
 
@@ -79,6 +84,18 @@ internal sealed class RDFormsForm : IComponentEventSink
         }
 
         return handle;
+    }
+
+    // the handle of the items of a ListBox or ComboBox: one to a list, so that a program that asks for them twice gets the same object.
+    public RDFormsListItems ItemsOf(ComponentInstance component)
+    {
+        if (!_items.TryGetValue(component, out var items))
+        {
+            items = new RDFormsListItems(this, component);
+            _items[component] = items;
+        }
+
+        return items;
     }
 
     // the handle of one of the form's control arrays, of menu items or of other controls, where it has one of that name.
@@ -222,7 +239,7 @@ internal sealed class RDFormsForm : IComponentEventSink
             element = (short)index;
         }
 
-        object?[] raised = [.. first == 1 ? [element] : Array.Empty<object?>(), .. arguments.Select(argument => RDFormsValues.ToNeutral(argument, HandleOf))];
+        object?[] raised = [.. first == 1 ? [element] : Array.Empty<object?>(), .. arguments.Select(argument => RDFormsValues.ToNeutral(argument, this, source))];
         RDFormsUI.Raise(sink, name, raised, Program);
         for (var index = 0; index < arguments.Length; index++)
         {

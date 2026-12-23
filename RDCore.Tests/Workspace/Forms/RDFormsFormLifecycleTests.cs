@@ -96,6 +96,25 @@ public sealed class RDFormsFormLifecycleTests
         => CollectionAssert.AreEqual(new[] { "Initialize", "Load", "True", "QueryUnload 1", "Unload" },
             await RunAsync(Document, "Form2.Text1.MultiLine = True", "Debug.Print Form2.Text1.MultiLine", "Unload Form2"));
 
+    // a project with an RDForms form has VB's library too, whose classes its controls are not of: a variable of VB's TextBox takes no RDForms TextBox, and one
+    // of HScrollBar, a name RDForms has no class of, no ScrollBar.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    [DataRow("VB.TextBox", "Text1")]
+    [DataRow("HScrollBar", "ScrollBar1")]
+    public async Task AVariableOfAClassOfVBs_TakesNoControlOfAPortedForm_13(string type, string control)
+    {
+        var document = Document.Replace("</Form>",
+            "  <ScrollBar Name=\"ScrollBar1\" Left=\"8\" Top=\"40\" Width=\"81\" Height=\"17\" Orientation=\"Horizontal\" TabIndex=\"1\" />\n</Form>",
+            StringComparison.Ordinal);
+
+        var printed = await RunAsync(document, $"Dim c As {type}", "On Error Resume Next", $"Set c = Form2.{control}", "Debug.Print Err.Number",
+            "Unload Form2");
+
+        CollectionAssert.AreEqual(new[] { "Initialize", "Load", "13", "QueryUnload 1", "Unload" }, printed.Select(line => line.Trim()).ToArray(),
+            string.Join(" | ", printed));
+    }
+
     // MSForms' Name Let, as Microsoft Forms 2.0 runs it: an early-bound assignment of the Name of a control of the form's file compiles and is 382, and
     // the control keeps its name; a control the program added takes the name, and the form finds it by it.
     [TestMethod]

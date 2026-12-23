@@ -310,11 +310,11 @@ public sealed class FormPorterTests
     public void ARowsSuppression_HoldsForTheFormsControlOfTheHandlersName()
     {
         var root = new RDCore.Forms.Model.ComponentInstance(RDCore.Forms.Model.ComponentClasses.Form, "Dialog");
-        foreach (var (name, multiSelect) in new[] { ("Simple", RDCore.Forms.Model.ListBoxMultiSelect.Simple), ("Extended", RDCore.Forms.Model.ListBoxMultiSelect.Extended),
-            ("Single", RDCore.Forms.Model.ListBoxMultiSelect.None) })
+        foreach (var (name, selectionMode) in new[] { ("Multiple", RDCore.Forms.Model.SelectionMode.Multiple), ("Extended", RDCore.Forms.Model.SelectionMode.Extended),
+            ("Single", RDCore.Forms.Model.SelectionMode.Single) })
         {
             new RDCore.Forms.Model.ComponentInstance(RDCore.Forms.Model.ComponentClasses.ListBox, name)
-                .Set(RDCore.Forms.Model.Properties.MultiSelect, multiSelect).SetContainer(root);
+                .Set(RDCore.Forms.Model.Properties.SelectionMode, selectionMode).SetContainer(root);
         }
 
         new RDCore.Forms.Model.ComponentInstance(RDCore.Forms.Model.ComponentClasses.ComboBox, "Combo").SetContainer(root);
@@ -324,9 +324,9 @@ public sealed class FormPorterTests
             .Set(RDCore.Forms.Model.Properties.ListViewMultiSelect, true).SetContainer(root);
 
         var suppresses = FormPorter.SuppressionsOf(new RDCore.Forms.Model.FormDefinition(root));
-        string[] names = ["simple", "EXTENDED", "Single", "Combo", "View", "Missing"];
+        string[] names = ["multiple", "EXTENDED", "Single", "Combo", "View", "Missing"];
 
-        CollectionAssert.AreEqual(new[] { "simple", "EXTENDED" }, names.Where(name => suppresses(name, RDCore.Forms.Porting.EventSuppression.MultiSelect)).ToArray());
+        CollectionAssert.AreEqual(new[] { "multiple", "EXTENDED" }, names.Where(name => suppresses(name, RDCore.Forms.Porting.EventSuppression.MultiSelect)).ToArray());
         Assert.IsFalse(names.Any(name => suppresses(name, RDCore.Forms.Porting.EventSuppression.None)));
     }
 }

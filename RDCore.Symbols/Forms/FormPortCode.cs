@@ -13,6 +13,8 @@ using RDCore.SDK.Model.Types.Complex;
 using RDCore.SDK.Model.Values.Intrinsic;
 using RDCore.SDK.Workspace.Forms;
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
+using ControlOrientation = RDCore.Forms.Model.ControlOrientation;
 
 namespace RDCore.Symbols;
 
@@ -29,13 +31,17 @@ internal readonly record struct FormCodeEdit(Uri Document, SourceRange Range, st
 
 // the code FormsPortMap has an entry for, in the form's module and in the others: a type, a member or a ProgID of the form's library, and a procedure that
 // handles an event whose handlers port to another name, other parameters or another unit. A name is taken for what it is bound to; one that is bound to
-// nothing, as a late-bound member is, may be the form's and counts. In another module, what is shown to be another form's does not.
+// nothing, as a late-bound member is, may be the form's and counts, where the form or a control of it has a member of that name. In another module, what is
+// shown to be another form's does not.
 internal sealed partial class FormPortCode
 {
     // VBA.Interaction.CallByName, whose second argument names the member (MS-VBAL §6.1.2.8.1.1).
     private const string CallByName = "CallByName";
     private const string ControlsCollection = "Controls";
     private const string AddMethod = "Add";
+
+    // VBA.Information.TypeName, which gives a scroll bar's class one name in RDForms and two in VB6.
+    private const string TypeNameFunction = "TypeName";
 
     // what a control with a value is worth where the code names the control alone: VB describes it as a hidden _Default.
     private const string ValueMember = "Value";
@@ -48,6 +54,9 @@ internal sealed partial class FormPortCode
     private readonly Uri _form;
     private readonly FormDescriptor? _designer;
     private readonly IReadOnlySet<string> _members;
+
+    // those of _members that the form, or a control its designer declares, has a row for; every one where the controls are not known.
+    private readonly IReadOnlySet<string> _membersOfTheForm;
     private readonly IReadOnlySet<string> _valued;
     private readonly IReadOnlyDictionary<SyntaxNode, SyntaxNode> _parents;
     private readonly Lazy<Func<ExpressionNode, SemanticId?>> _bindings;
@@ -63,6 +72,12 @@ internal sealed partial class FormPortCode
     // the module read for a form of its own, which is not the one that is ported; none for a module of another kind.
     private readonly FormPortCode? _own;
 
+    // whether the code adds controls to the form, whose classes its designer does not say.
+    private bool _isGivenControls;
+
+    // whether a string of the module may be compared with the TypeName of a control of the form.
+    private bool _readsTypeNames;
+
     private FormPortCode(FormsPortMap map, ILookup<SemanticId, (VBClassModuleSymbol Class, Symbol Member)> described, RenameContext context,
         RenameModule module, Uri form, FormDescriptor? designer, string text, Func<string, EventSuppression, bool> suppresses)
     {
@@ -71,6 +86,7 @@ internal sealed partial class FormPortCode
         _lines = _isForm && text.Length > 0 ? [.. text.Split('\n').Select(line => line.TrimEnd('\r'))] : [];
         _newLine = text.Contains('\n') && !text.Contains("\r\n", StringComparison.Ordinal) ? "\n" : "\r\n";
         _members = map.Members.Select(member => member.LegacyName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _membersOfTheForm = designer is null or { IsMissingState: true } ? _members : MembersOf(designer);
         _valued = (designer?.AllControls() ?? []).Where(HasPortedValue).Select(control => control.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _parents = module.Syntax.WrittenParents();
         // a module that writes none of the names is not analyzed.
@@ -96,6 +112,21 @@ internal sealed partial class FormPortCode
             .SelectMany(type => type.Members.Select(member => (Class: type, Member: (Symbol)member))).ToLookup(each => each.Member.SemanticId);
         var readers = context.Modules.Select(module => new FormPortCode(map, described, context, module, form, designer, text, suppresses ?? ((_, _) => false)))
             .ToArray();
+        if (readers.Any(reader => reader.AddsControls()))
+        {
+            foreach (var reader in readers)
+            {
+                reader._isGivenControls = true;
+            }
+        }
+
+        // what a procedure of another module gives may be the TypeName; a form's module that asks for none compares its own controls'.
+        var asking = readers.Where(reader => reader.AsksForTypeNames()).ToHashSet();
+        foreach (var reader in readers)
+        {
+            reader._readsTypeNames = asking.Contains(reader) || (asking.Count > 0 && reader._own is null);
+        }
+
         var moves = readers.FirstOrDefault(reader => reader._isForm)?.MovesOfHandlers() ?? HandlerMoves.None;
         var uses = readers.SelectMany(reader => reader.Uses(moves)).ToList();
         if (uses.Any(use => use.IsInAScale))
@@ -111,6 +142,53 @@ internal sealed partial class FormPortCode
         return [.. uses.DistinctBy(use => (use.Document.AbsoluteUri, use.Range, use.Written))
             .OrderBy(use => order.IndexOf(use.Document.AbsoluteUri)).ThenBy(use => use.Range.Start)];
     }
+
+    // the names of the map's rows for the form's own class and the classes of its controls.
+    private IReadOnlySet<string> MembersOf(FormDescriptor designer)
+    {
+        var classes = designer.AllControls().Where(control => control.Class.Library == _map.Library).Select(control => control.Class.Name)
+            .OfType<string>().Append(FormClass).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return _members.Where(member => classes.Any(type => _map.MemberOf(type, member) is not null)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    // a call of the form's Controls.Add, in its module or in another, or its Controls used as a value, whose Add may be called through what holds it.
+    private bool AddsControls()
+        => _module.Syntax.WrittenDescendants().OfType<ExpressionNode>()
+            .Any(node => IsControls(node) && !(node is SimpleNameExpressionNode name && IsMemberName(name))
+                && _parents[node] switch
+                {
+                    MemberAccessExpressionNode access => string.Equals(access.Member.IdentifierName, AddMethod, StringComparison.OrdinalIgnoreCase),
+                    IndexExpressionNode index => !ReferenceEquals(index.Callee, node),
+                    ForEachStatementNode or DictionaryAccessExpressionNode => false,
+                    _ => true,
+                }
+                && (_isForm || !IsOfAnotherForm(OwnerOf(node))));
+
+    // a call of TypeName with what may be a control of the form.
+    private bool AsksForTypeNames()
+        => _module.Syntax.WrittenDescendants().OfType<IndexExpressionNode>()
+            .Any(call => string.Equals(CalledName(call.Callee), TypeNameFunction, StringComparison.OrdinalIgnoreCase)
+                && call.Arguments is [var argument] && (argument is NamedArgumentNode named ? named.Value : argument) is var asked
+                && asked is not InstanceExpressionNode && MayBeOfTheForm(asked));
+
+    // whether the form may have a scroll bar of an orientation: one its designer declares, and any where its controls are not all known.
+    private bool MayHaveABar(ControlOrientation orientation)
+        => _isGivenControls || _designer is null or { IsMissingState: true }
+            || _designer.AllControls().Any(control => control.Class.Library == _map.Library && control.Class.Name is { } name
+                && _map.TypeOf(name)?.Orientation == orientation);
+
+    // the class is one of VB's two scroll bars, and the form may have the other, which TypeOf ... Is RDForms.ScrollBar would take too.
+    private bool IsOneOfTwoBars(string type)
+        => _map.TypeOf(type)?.Orientation is { } orientation
+            && MayHaveABar(orientation == ControlOrientation.Horizontal ? ControlOrientation.Vertical : ControlOrientation.Horizontal);
+
+    // the text is, or lists, the class name of a scroll bar the form may have, which TypeName gives no more.
+    private bool NamesABar(string text)
+        => _readsTypeNames && _map.Types.Any(type => type.Orientation is { } orientation
+            && Regex.IsMatch(text, $@"\b{type.LegacyName}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) && MayHaveABar(orientation));
+
+    // a name that is bound to nothing, or written in a string, may be the member of the map only where the form or a control of it has one of that name.
+    private bool MayNameAMember(string name) => _members.Contains(name) && (_isGivenControls || _membersOfTheForm.Contains(name));
 
     // a control whose own value, when the code names the control for it (Check1 = 1), ports to others.
     private bool HasPortedValue(FormControlDescriptor control)
@@ -148,7 +226,7 @@ internal sealed partial class FormPortCode
 
                 case TypeOfIsExpressionNode { TypeExpression: var tested, Operand: var operand } when TypeNameOf(tested) is var (name, library)
                     && IsPortedType(name, library, node) && _own?.PlacedOf(operand) is null or Placed.Unknown:
-                    yield return Use(tested, Qualified(name, library), TypeEdits(tested, name));
+                    yield return Use(tested, Qualified(name, library), IsOneOfTwoBars(name) ? null : TypeEdits(tested, name));
                     break;
 
                 case SimpleNameExpressionNode name when !IsMemberName(name):
@@ -179,9 +257,16 @@ internal sealed partial class FormPortCode
                     }
                     else if (IsAddedToTheForm(literal))
                     {
-                        yield return Use(node, $"\"{text}\"", [new(node.SourceLocation.Uri, node.SourceLocation.Range, "", "", $"\"{progId}\"")]);
+                        // the RDForms class of a scroll bar does not say which way the bar goes.
+                        yield return Use(node, $"\"{text}\"", _map.TypeOf(text)?.Orientation is not null
+                            ? null
+                            : [new(node.SourceLocation.Uri, node.SourceLocation.Range, "", "", $"\"{progId}\"")]);
                     }
 
+                    break;
+
+                case LiteralExpressionNode { StaticValue: VBStringValue { Value: var compared } } when NamesABar(compared):
+                    yield return Use(node, $"\"{compared}\"");
                     break;
 
                 case LiteralExpressionNode { StaticValue: VBStringValue { Value: var window } }
@@ -257,7 +342,8 @@ internal sealed partial class FormPortCode
 
         if (_bindings.Value(node) is not { } binding)
         {
-            return MayBeOfTheForm(receiver);
+            // a name alone is none of a control's: a member of the form, or a variable that is not declared.
+            return (node is SimpleNameExpressionNode ? _map.MemberOf(FormClass, name) is not null : MayNameAMember(name)) && MayBeOfTheForm(receiver);
         }
 
         if (_described.Contains(binding))
@@ -335,15 +421,10 @@ internal sealed partial class FormPortCode
     // a control found by its name (Controls("Check1") = 1).
     private string? IsComputed(SyntaxNode call, ExpressionNode callee, ImmutableArray<ExpressionNode> arguments)
     {
-        var name = callee switch
-        {
-            SimpleNameExpressionNode simple => simple.IdentifierName,
-            MemberAccessExpressionNode access => access.Member.IdentifierName,
-            _ => null,
-        };
+        var name = CalledName(callee);
         if (string.Equals(name, CallByName, StringComparison.OrdinalIgnoreCase) && arguments.Length > 1)
         {
-            return TextOf(arguments[1]) is { } member && !_members.Contains(member) ? null : CallByName;
+            return TextOf(arguments[1]) is { } member && !MayNameAMember(member) ? null : CallByName;
         }
 
         if (string.Equals(name, AddMethod, StringComparison.OrdinalIgnoreCase) && arguments.Length > 0
@@ -356,6 +437,13 @@ internal sealed partial class FormPortCode
             ? control
             : null;
     }
+
+    private static string? CalledName(ExpressionNode callee) => callee switch
+    {
+        SimpleNameExpressionNode simple => simple.IdentifierName,
+        MemberAccessExpressionNode access => access.Member.IdentifierName,
+        _ => null,
+    };
 
     private static bool IsControls(ExpressionNode expression) => expression switch
     {

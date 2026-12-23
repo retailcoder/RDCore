@@ -144,7 +144,8 @@ public sealed class PortedHandlersTests
     {
         var before = await ModuleWorkspace.RunAsync([], Program(main), Libraries, [("Form1", Form1, FormDesigner.Read(Form1)!)], SupportedLanguages.VB6);
         var (code, designer) = await PortedAsync();
-        var after = await ModuleWorkspace.RunAsync([], Program(main), Libraries, [("Form1", code, designer)], SupportedLanguages.VB6);
+        // the port reads the form alone: the program names the ported form's member as RDForms does.
+        var after = await ModuleWorkspace.RunAsync([], Program(main.Replace(".ListIndex", ".SelectedIndex")), Libraries, [("Form1", code, designer)], SupportedLanguages.VB6);
 
         CollectionAssert.AreEqual(new[] { "Load" }.Concat(expected).ToArray(), before, "the .frm: " + string.Join(" | ", before));
         CollectionAssert.AreEqual(new[] { "Load" }.Concat(expected).ToArray(), after, "the port: " + string.Join(" | ", after));
@@ -173,7 +174,7 @@ public sealed class PortedHandlersTests
             [new FormControlDescriptor("List1", new FormControlClass("MSForms", "ListBox"), null, null, [])]);
         var (composition, modules) = FormPortCodeTests.Compose([("UserForm1.frm", UserForm1, ReadOnlyMemory<byte>.Empty)], _ => designer);
         var uses = FormPortCode.UsesOf(FormsPortMap.MSForms, FormPortCodeTests.ModuleOf("UserForm1"), designer, UserForm1, true, modules, composition,
-            FormPortCodeTests.SuppressionsOfAList1(multiSelect ? RDCore.Forms.Model.ListBoxMultiSelect.Simple : RDCore.Forms.Model.ListBoxMultiSelect.None));
+            FormPortCodeTests.SuppressionsOfAList1(multiSelect ? RDCore.Forms.Model.SelectionMode.Multiple : RDCore.Forms.Model.SelectionMode.Single));
         Assert.IsTrue(uses.All(use => use.Edits is not null), "the port refuses the form");
 
         var lines = UserForm1.Split("\r\n").ToList();
@@ -200,9 +201,9 @@ public sealed class PortedHandlersTests
     // Excel raises a ListBox's Click once for each item selected, from code too, and never where MultiSelect is not 0; RDForms' ListBox raises Click as well
     // as SelectionChanged, which the port's handler hears.
     [TestMethod]
-    [DataRow(false, "UserForm1.List1.ListIndex = 1", new[] { "L1 Click  1" }, DisplayName = "an item selected")]
-    [DataRow(false, "UserForm1.List1.ListIndex = 0: UserForm1.List1.ListIndex = 1", new[] { "L1 Click  0", "L1 Click  1" }, DisplayName = "an item, then another")]
-    [DataRow(true, "UserForm1.List1.ListIndex = 1", new string[0], DisplayName = "a multi-select list's current item set")]
+    [DataRow(false, "UserForm1.List1.SelectedIndex = 1", new[] { "L1 Click  1" }, DisplayName = "an item selected")]
+    [DataRow(false, "UserForm1.List1.SelectedIndex = 0: UserForm1.List1.SelectedIndex = 1", new[] { "L1 Click  0", "L1 Click  1" }, DisplayName = "an item, then another")]
+    [DataRow(true, "UserForm1.List1.SelectedIndex = 1", new string[0], DisplayName = "a multi-select list's current item set")]
     [DataRow(true, "UserForm1.List1.Selected(1) = True", new string[0], DisplayName = "a multi-select list's item selected")]
     public async Task AUserFormsListBoxClick_RunsAsOftenAsExcelRaisesIt_AfterThePort(bool multiSelect, string main, string[] expected)
     {

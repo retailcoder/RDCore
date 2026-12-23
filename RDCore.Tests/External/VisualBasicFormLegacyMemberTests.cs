@@ -7,8 +7,9 @@ using System.Globalization;
 namespace RDCore.Tests.External;
 
 /// <summary>
-/// The members of a Visual Basic 6.0 form's controls whose values the RDForms model holds otherwise, reached as the code of a form that is not ported writes
-/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c> and a ListBox's <c>Style</c>.
+/// The members of a Visual Basic 6.0 form's controls that the RDForms model names or values otherwise, reached as the code of a form that is not ported writes
+/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>, a Shape's <c>BorderStyle</c>; the classes of its
+/// two scroll bars; and the names of RDForms' that its controls do not answer to.
 /// </summary>
 [TestClass]
 [TestCategory("External host")]
@@ -54,6 +55,23 @@ public sealed class VisualBasicFormLegacyMemberTests
         "      Style           =   1  'Checkbox\r\n" +
         "      TabIndex        =   4\r\n" +
         "   End\r\n" +
+        "   Begin VB.ComboBox Combo1 \r\n" +
+        "      Style           =   2  'Dropdown List\r\n" +
+        "      TabIndex        =   5\r\n" +
+        "   End\r\n" +
+        "   Begin VB.Shape Shape1 \r\n" +
+        "   End\r\n" +
+        // each of the other's shape: the class of a scroll bar is not read from its size.
+        "   Begin VB.HScrollBar HScroll1 \r\n" +
+        "      Height          =   1215\r\n" +
+        "      TabIndex        =   6\r\n" +
+        "      Width           =   255\r\n" +
+        "   End\r\n" +
+        "   Begin VB.VScrollBar VScroll1 \r\n" +
+        "      Height          =   255\r\n" +
+        "      TabIndex        =   7\r\n" +
+        "      Width           =   1215\r\n" +
+        "   End\r\n" +
         "End\r\n" +
         "Attribute VB_Name = \"Form1\"\r\n";
 
@@ -73,10 +91,10 @@ public sealed class VisualBasicFormLegacyMemberTests
     private static int ErrorOf(Action call)
         => Assert.ThrowsExactly<AutomationException>(call).HResult;
 
-    private static void OnForm(Action<RDFormsFormHost, object> test, FormDesignerKind kind = FormDesignerKind.VisualBasic6)
+    private static void OnForm(Action<RDFormsFormHost, object> test, FormDesignerKind kind = FormDesignerKind.VisualBasic6, string designer = Designer)
     {
         var host = new RDFormsFormHost(new RDFormsAutomationServer(RDFormsPlatform.Headless));
-        var text = kind == FormDesignerKind.VisualBasic6 ? Designer : Document;
+        var text = kind == FormDesignerKind.VisualBasic6 ? designer : Document;
         var form = host.Create(new FormDefinition("Form1", ReadOnlyMemory<byte>.Empty) { Kind = kind, Caption = "Form1", DesignerText = text });
         try
         {
@@ -229,6 +247,105 @@ public sealed class VisualBasicFormLegacyMemberTests
         Assert.AreEqual((short)1, Get(host, checking, "Style"));
         Assert.AreEqual(VisualBasicError | 382, ErrorOf(() => Let(host, checking, "Style", (short)0)));
     });
+
+    // VB's member is an Integer, and RDForms' SelectedIndex and ItemCount are Longs: a number no Integer holds is VB's error 6.
+    [TestMethod]
+    [DataRow("ListIndex", 40000, 6)]
+    [DataRow("ListIndex", 5, 380)]
+    [DataRow("ListCount", 40000, 6)]
+    [DataRow("ListCount", 1, 383)]
+    public void AListsIndexOrCount_IsRefusedAsVBsIntegerIs(string member, object assigned, int error) => OnForm((host, form)
+        => Assert.AreEqual(VisualBasicError | error, ErrorOf(() => Let(host, Get(host, form, "List1")!, member, assigned))));
+
+    // read by VB's names, as Integers, and set by them.
+    [TestMethod]
+    [DataRow("Combo1", "Style", (short)2)]
+    [DataRow("Check1", "Style", (short)0)]
+    [DataRow("List1", "MultiSelect", (short)0)]
+    [DataRow("List1", "ListIndex", (short)-1)]
+    [DataRow("List1", "ListCount", (short)0)]
+    public void AMemberRDFormsRenames_IsReadByVBsName_AnInteger(string control, string member, object read) => OnForm((host, form)
+        => Assert.AreEqual(read, Get(host, Get(host, form, control)!, member)));
+
+    [TestMethod]
+    [DataRow("Shape1", "BorderStyle", (short)3)]
+    [DataRow("Shape1", "BorderWidth", (short)2)]
+    [DataRow("Check1", "Alignment", (short)1)]
+    [DataRow(null, "DrawWidth", (short)2, DisplayName = "the form's DrawWidth")]
+    public void AMemberRDFormsRenames_IsSetByVBsName_AndReadBack(string? control, string member, object assigned) => OnForm((host, form) =>
+    {
+        var target = control is null ? form : Get(host, form, control)!;
+
+        Let(host, target, member, assigned);
+
+        Assert.AreEqual(assigned, Get(host, target, member));
+    });
+
+    private static object? AddTo(RDFormsFormHost host, object form, string progId) => host.Server.Invoke(Get(host, form, "Controls")!, "Add",
+        AutomationInvocation.Method, [progId, "Added"], new bool[2], CultureInfo.InvariantCulture);
+
+    // RDForms has one class for VB's two scroll bars, and a form that is not ported keeps the two, those a program adds included.
+    [TestMethod]
+    [DataRow("HScrollBar", "VScrollBar", "HScroll1")]
+    [DataRow("VScrollBar", "HScrollBar", "VScroll1")]
+    public void AScrollBar_IsOfItsOwnClassOfVBs_DesignedOrAdded(string own, string other, string designed) => OnForm((host, form) =>
+    {
+        foreach (var bar in new[] { Get(host, form, designed)!, AddTo(host, form, $"VB.{own}")! })
+        {
+            Assert.AreEqual($"VB.{own}", host.Server.ClassNameOf(bar));
+            Assert.IsTrue(host.Server.IsInstanceOf(bar, "VB", own));
+            Assert.IsFalse(host.Server.IsInstanceOf(bar, "VB", other));
+        }
+    });
+
+    // the names RDForms gives VB's members, and what it adds under names VB6 has none of, are not a VB6 form's: DISP_E_UNKNOWNNAME, error 438.
+    [TestMethod]
+    [DataRow("HScroll1", "Orientation")]
+    [DataRow("VScroll1", "Orientation")]
+    [DataRow("List1", "Items")]
+    [DataRow("List1", "SelectedItem")]
+    [DataRow("List1", "SelectedIndex")]
+    [DataRow("List1", "ItemCount")]
+    [DataRow("List1", "SelectionMode")]
+    [DataRow("Combo1", "Items")]
+    [DataRow("Combo1", "SelectedItem")]
+    [DataRow("Combo1", "DropDownStyle")]
+    [DataRow("Shape1", "LineWidth")]
+    [DataRow(null, "LineWidth", DisplayName = "the form's LineWidth")]
+    public void AMemberThatOnlyRDFormsHas_IsNoneOfAnUnportedForm(string? control, string member) => OnForm((host, form) =>
+    {
+        var target = control is null ? form : Get(host, form, control)!;
+
+        Assert.AreEqual(UnknownName, ErrorOf(() => Get(host, target, member)));
+        Assert.AreEqual(UnknownName, ErrorOf(() => Let(host, target, member, (short)0)));
+    });
+
+    // RD-VBA adds members to VB's classes, which an unported form's code reaches late bound as well.
+    [TestMethod]
+    public void AnAdditionToVBsClasses_IsAMemberOfAnUnportedFormsControl() => OnForm((host, form)
+        => Assert.AreEqual(1d, Convert.ToDouble(Get(host, Get(host, form, "List1")!, "Opacity"), CultureInfo.InvariantCulture)));
+
+    [TestMethod]
+    public void AControlNamedAsAMemberThatOnlyRDFormsHas_IsReachedThroughItsForm() => OnForm((host, form) =>
+    {
+        var shape = Get(host, form, "LineWidth")!;
+        Let(host, form, "LineWidth", (short)3);
+
+        Assert.AreEqual("VB.Shape", host.Server.ClassNameOf(shape));
+        Assert.AreEqual(3, Convert.ToInt32(Get(host, shape, "Shape"), CultureInfo.InvariantCulture), "a control assigned a value gives it to its default member");
+    }, designer: Designer.Replace("VB.Shape Shape1", "VB.Shape LineWidth", StringComparison.Ordinal));
+
+    // the ProgID a ported form's code still gives in a variable. The numbers are RDForms' and MSForms': 0 is vertical, and 1 horizontal.
+    [TestMethod]
+    [DataRow("VB.HScrollBar", 1)]
+    [DataRow("VB.VScrollBar", 0)]
+    public void AScrollBarAddedToAnRDFormsFormByItsVB6ProgID_HasItsOrientation(string progId, int orientation) => OnForm((host, form) =>
+    {
+        var bar = AddTo(host, form, progId)!;
+
+        Assert.AreEqual("RDForms.ScrollBar", host.Server.ClassNameOf(bar));
+        Assert.AreEqual(orientation, Convert.ToInt32(Get(host, bar, "Orientation"), CultureInfo.InvariantCulture));
+    }, kind: FormDesignerKind.RDForms);
 
     [TestMethod]
     public void AMemberThePortMapHasNoValuesFor_IsTheModelsOwn() => OnForm((host, form) =>
