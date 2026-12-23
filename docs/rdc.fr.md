@@ -285,8 +285,10 @@ chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 - un membre que RDForms renomme, comme `ListIndex` ou `Style`, d'un objet dont la classe n'est pas connue (un `Object`, un `Control`, `Controls("List1")`), quand
   le formulaire ou l'un de ses contrôles a un membre de ce nom, ou que le code ajoute des contrôles au formulaire ou utilise son `Controls` comme une valeur;
 - un membre renommé du formulaire, comme `DrawWidth`, là où le code du formulaire a déjà le nouveau nom;
+- un nouveau nom que RDForms donne à un membre ou à un événement du formulaire, comme `LineWidth`, écrit seul dans le code du formulaire là où ni la procédure
+  ni le module du formulaire ne le déclare;
 - `CallByName` avec le nom d'un tel membre, ou avec un nom que le code calcule;
-- la `Value` d'une CheckBox de VB6, une `Appearance` ou le `Stretch` d'une Image;
+- la `Value` d'une CheckBox de VB6, le `Style` d'une ListBox de VB6 ou le `Stretch` d'une Image;
 - `TypeOf` avec l'une des deux barres de défilement de VB6, quand le formulaire a l'autre ou que le code peut lui ajouter des contrôles;
 - `Controls.Add` avec `"VB.HScrollBar"` ou `"VB.VScrollBar"`;
 - une chaîne qui contient le nom `HScrollBar` ou `VScrollBar`, quand le formulaire a une telle barre et que le code demande le `TypeName` de ses contrôles : c'est
