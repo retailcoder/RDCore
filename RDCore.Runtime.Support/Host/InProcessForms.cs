@@ -46,17 +46,16 @@ internal static class InProcessForms
     internal static IUserInteraction DialogsOver(IUserInteraction? forms, IUserInteraction given)
         => given is not RemoteUserInteraction remote ? given : forms is null ? remote.Fallback : new Dialogs(forms, remote.Fallback);
 
-    // Configuration:Forms, from the settings every process of the platform reads, the external host among them. A value the setting cannot be is what is wrong
-    // with the settings, as a file that is not JSON is: whoever runs the program is told of either the same way.
+    // Configuration:Forms, from the settings every process of the platform reads, the external host among them. A value the setting cannot be, or a
+    // file that cannot be opened, is what is wrong with the settings, as a file that is not JSON is: whoever runs the program is told of each the same way.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static FormsOptions Options()
     {
-        var configuration = ApplicationSettingsConfiguration.Read(SettingsSchema.Platform);
         try
         {
-            return configuration.GetSection("Configuration:Forms").Get<FormsOptions>() ?? new FormsOptions();
+            return ApplicationSettingsConfiguration.Read(SettingsSchema.Platform).GetSection("Configuration:Forms").Get<FormsOptions>() ?? new FormsOptions();
         }
-        catch (InvalidOperationException exception)
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             throw new InvalidDataException(exception.Message, exception);
         }
