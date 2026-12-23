@@ -4127,10 +4127,11 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
     // a class is the declared type of a declaration bound to any symbol of it: its module is defined in phases, each giving it a new symbol of the same
     // identity, and a declaration keeps the symbol it was bound to: the class as it was when its own module's declarations were bound (DefineSymbolsHandler).
+    // a LongPtr is the type it is an alias of (MS-VBAL §2.2): what either name writes is an integer of the one width, which each reads as its own type.
     private static bool IsSameDeclaredType(VBType parameterType, VBType variableType)
         => parameterType is VBClassType parameterClass && variableType is VBClassType variableClass
             ? parameterClass.Symbol.SemanticId == variableClass.Symbol.SemanticId
-            : parameterType.Equals(variableType);
+            : parameterType.Equals(variableType) || IntrinsicVBTypes.AliasedTypeOf(parameterType).Equals(IntrinsicVBTypes.AliasedTypeOf(variableType));
 
     // MS-VBAL §5.3.1.11: a Variant parameter given a variable of another type is bound to it, and the binding knows what the variable is declared to be - the
     // binding reads as a Variant, and is assigned as that type. A parameter of the variable's own type needs nothing more than the address.

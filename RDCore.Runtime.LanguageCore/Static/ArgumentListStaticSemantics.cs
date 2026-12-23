@@ -182,7 +182,8 @@ internal static class ArgumentListStaticSemantics
 
     // MS-VBAL §5.3.1.11: a variable given to a ByRef parameter is aliased to it, and is of its declared type. MS-VBA refuses one of another type
     // (Excel-verified): "ByRef argument type mismatch". An array parameter is ArrayError's; a Variant parameter takes any; a parenthesized argument is a
-    // value, which is copied (§5.6.6); and a parameter of a class or Object is not checked here.
+    // value, which is copied (§5.6.6); and a parameter of a class or Object is not checked here. A LongPtr is the type it is an alias of (§2.2; Excel, 64-bit:
+    // a LongLong variable is a ByRef LongPtr parameter's and the reverse, and a Long one is neither's).
     private static VBCompileErrorInfo? ByRefError(StaticEvaluationContext context, VBTypeMemberSymbol procedure, VBParameterSymbol parameter, ExpressionNode argument)
     {
         if (parameter.ParameterKind is not (ParameterKind.ImplicitByRef or ParameterKind.ExplicitByRef) || parameter is ParamArrayParameterSymbol
@@ -194,7 +195,7 @@ internal static class ArgumentListStaticSemantics
             return null;
         }
 
-        return (parameter.ResolvedType, argumentType) switch
+        return (IntrinsicVBTypes.AliasedTypeOf(parameter.ResolvedType), IntrinsicVBTypes.AliasedTypeOf(argumentType)) switch
         {
             (VBArrayType, _) => null,
             (var expected, var given) when IsIntrinsic(expected) && (IsIntrinsic(given) || given is VBVariantType) && !ParameterLists.SameType(expected, given)

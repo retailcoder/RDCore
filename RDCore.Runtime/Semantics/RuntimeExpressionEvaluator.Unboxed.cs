@@ -829,7 +829,8 @@ public sealed partial class RuntimeExpressionEvaluator
 
     /// <summary>
     /// The argument of a <c>ByRef</c> parameter of a scalar type that is a variable of the caller held in a cell of its activation, of the parameter's very
-    /// type: the cell, which the parameter's slot is to hold too (<see cref="CellReference"/>).
+    /// type, or of the type that one of them is a <c>LongPtr</c> alias of (MS-VBAL §2.2): the cell, which the parameter's slot is to hold too
+    /// (<see cref="CellReference"/>). The cell keeps the variable's type, whatever writes it.
     /// </summary>
     /// <returns><see langword="false"/> when the argument is not passed this way, and is to be passed the way it always is.</returns>
     internal bool TryReferenceCell(IRuntimeSession session, ExpressionNode argument, VBParameterSymbol parameter, RuntimeEvaluationContext context, out IRuntimeValue reference)
@@ -838,7 +839,7 @@ public sealed partial class RuntimeExpressionEvaluator
         if (!UnboxedEvaluation.IsEnabled || Observation is not null || AssumesVariables || parameter is ParamArrayParameterSymbol
             || BoundVariableOf(session, argument, context) is not { } variable
             || BindingOf(session, variable) is not (ScalarCell cell, null)
-            || !cell.Type.Equals(parameter.ResolvedType))
+            || !IsSameDeclaredType(parameter.ResolvedType, cell.Type))
         {
             return false;
         }

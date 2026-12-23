@@ -322,10 +322,10 @@ public sealed class StdInteraction(
             // MS-VBA gives the member a variable passed to a ByRef parameter by reference, as IDispatch is given a VT_BYREF argument: the member writes the
             // caller's variable, or the element of its array (observed in Excel). A Variant parameter is given a variable of
             // any type, which keeps its type (a Long incremented is a Long); a variable of another type than the parameter's, a Variant among them, is a type
-            // mismatch, and the member is not called.
+            // mismatch, and the member is not called. A LongPtr is the type it is an alias of (MS-VBAL §2.2).
             if (!isValue && RuntimeProcedureInvoker.IsByRef(parameter.ParameterKind) && args[argument].Handle is VariantReferenceBindingHandle variable)
             {
-                if (variable.DeclaredType.Equals(parameter.ResolvedType))
+                if (IntrinsicVBTypes.AliasedTypeOf(variable.DeclaredType).Equals(IntrinsicVBTypes.AliasedTypeOf(parameter.ResolvedType)))
                 {
                     bound[index] = new CellReference(variable.Variable);
                     continue;
