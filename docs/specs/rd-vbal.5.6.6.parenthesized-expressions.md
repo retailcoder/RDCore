@@ -15,7 +15,7 @@ Either way, the parenthesized expression's declared type is the enclosed express
 data value of its enclosed expression" (MS-VBAL §5.6.6) - a value bound to nothing. A `Variant`'s is still a `Variant`'s
 value, which `(v + 1) = "2.0"` compares as text ([**RD-VBAL §5.6.9.5**](rd-vbal.5.6.9.5.relational-operators.md#an-expression-over-a-variant)). For an object, whether an
 object variable or a `Variant` holds it, that is what its default member returns, read **once** for each pair of
-parentheses, whatever the parentheses are around (recorded in Excel):
+parentheses (recorded in Excel), except for [a `Variant` given to a late-bound member](#a-variant-given-to-a-late-bound-member):
 
 |Expression, `o`'s default member returning `p`|Is|
 |---|---|
@@ -26,6 +26,23 @@ parentheses, whatever the parentheses are around (recorded in Excel):
 An object with no default member has no simple data value, which raises error 438 when the parentheses are evaluated
 (MS-VBAL §5.6.2.2, as MS-VBA has it), and `Nothing` raises error 91. `TypeOf` tests an object as it is written:
 `TypeOf (o) Is T` is a syntax error.
+
+## A `Variant` given to a late-bound member
+
+An argument of a member called through an `Object` or a `Variant`, and the value assigned to a property reached through one,
+is not always read. The declared type of the expression in the parentheses decides (recorded in Excel):
+
+|`o` is an `Object`|What the member is given|
+|---|---|
+|`o.M (v)`, `x = o.F((v))`, `o.P = (v)`, `Set o.P = (v)`, `v` a `Variant`|The object `v` holds, `Nothing` included. Its default member is not read, however many pairs of parentheses there are.|
+|`o.M (ob)`, `ob` an `Object` or of a class|What the default member of `ob` returns: error 438 when it has none, error 91 for `Nothing`.|
+
+Any expression declared `Variant` is given this way: an element of an array, a public variable of an object, what a function
+returns. The member is still given a value, so what it assigns to a `ByRef` parameter does not reach `v`. `CallByName` is a call of
+a function of the standard library, whose arguments in parentheses are read whatever they are declared as.
+
+Given as it is to a parameter of another type, such as a `Long`, of a class module's member, the object is read there: once, or
+a type mismatch (error 13) when it has no default member.
 
 Neither operator deviates from MS-VBAL: the precedence operator is what it specifies, and the explicit let-coercion
 operator makes structural what it leaves implicit - what parentheses do to an argument, a classic trap. See

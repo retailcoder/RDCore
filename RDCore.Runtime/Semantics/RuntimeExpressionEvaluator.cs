@@ -3158,11 +3158,16 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         if (!coercionResult.IsSuccess)
         {
             // reached late bound, a value other than an object given to a parameter of a class or Object is a type mismatch, as the IDispatch the call
-            // goes through makes it, and not error 424; the member is not entered (observed in VB6: a class's method and PaintPicture's picture).
+            // goes through makes it, and not error 424; the member is not entered (observed in VB6: a class's method and PaintPicture's picture). So is an
+            // object with no default member given to a parameter of another type, and not error 438 (observed in Excel, of a member of the workspace's: a
+            // library's is not measured, and keeps 438).
             var error = coercionResult.ErrorInfo!;
             return RuntimeSemanticsEvaluationResult.Error(
                 error.ErrorId == (int)VBRuntimeErrorId.ObjectRequired && parameter.ResolvedType is VBObjectType or VBClassType
                     && HeldObject(value) is null && IsLateBound(session, context, reachedThrough)
+                    ? VBRuntimeErrorInfo.For(VBRuntimeErrorId.TypeMismatch, error.Location, error.Verbose)
+                : error.ErrorId == (int)VBRuntimeErrorId.ObjectDoesntSupportThisPropertyOrMethod && HeldObject(value) is not null
+                    && called is not null && !RuntimeCallableBindingFactory.IsLibraryMember(called) && IsLateBound(session, context, reachedThrough)
                     ? VBRuntimeErrorInfo.For(VBRuntimeErrorId.TypeMismatch, error.Location, error.Verbose)
                     : AsDispatched(session, context, dispatchedThrough, error));
         }

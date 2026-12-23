@@ -866,6 +866,13 @@ public sealed partial class RuntimeExpressionEvaluator
         }
 
         var node = bound ?? BoundTreeOf(session, argument, context);
+
+        // what was evaluated ahead of the call, and is known as no payload, is what it was then: a variable in it may have been assigned since.
+        if (KnownOperands.AnyHeld && TryKnownObject(session, node, out _))
+        {
+            return false;
+        }
+
         // a String is evaluated with no effect, so one that is not evaluated here is evaluated as a scalar next, or as it always is.
         if ((isText || isVariant) && TryEvaluateText(session, node, out var text))
         {

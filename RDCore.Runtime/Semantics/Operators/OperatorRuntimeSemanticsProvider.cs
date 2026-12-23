@@ -181,6 +181,7 @@ public sealed class OperatorRuntimeSemanticsProvider : IOperatorRuntimeSemantics
             // MS-VBAL 5.6.6: a pair of parentheses around an expression is an operator - the precedence one around an operand of an operator, the
             // let-coercion one anywhere else (RD-VBAL §5.6.6) - and either evaluates to the simple data value of what it encloses: an object's default
             // member, read once (`(o) Is Nothing` tests what it returns, `Set x = (o)` is set to it; MS-VBA, Excel-verified), and a value's conversion.
+            // A Variant's object given to a member reached late is not read: the call does not evaluate the operator (EvaluateLateArgument).
             // "the declared type of a parenthesized expression is that of the enclosed expression": a Variant's value is still a Variant's, which `(v + 1)`
             // compared with a String is (MS-VBA, observed in Excel).
             OperatorSymbolNames.UnaryLetCoerceOp or OperatorSymbolNames.UnaryArithmeticPrecedenceOp => operand switch

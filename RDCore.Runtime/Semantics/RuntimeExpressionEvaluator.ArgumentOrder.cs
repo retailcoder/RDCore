@@ -5,6 +5,7 @@ using RDCore.Runtime.LanguageCore.Binding;
 using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Expressions;
 using RDCore.SDK.Model.Symbols.Abstract;
+using RDCore.SDK.Model.Symbols.Operators;
 using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Values.Abstract;
 using RDCore.SDK.Runtime.Abstract.Execution;
@@ -78,9 +79,12 @@ public sealed partial class RuntimeExpressionEvaluator
         if (lateBound)
         {
             // a call bound late has no bound arguments (ArgumentOrder.InWrittenOrder); a call statement with more than one argument to evaluate orders
-            // them here, calls among them or not.
+            // them here, calls among them or not. A variable in parentheses may hold an object, which only a call bound late is given as it is
+            // (EvaluateLateArgument).
             order = ArgumentOrder.InWrittenOrder(values);
-            anyCall |= statement && values.Count(static value => value is { } && !ArgumentOrder.IsReference(value)) > 1;
+            anyCall |= statement && values.Count(static value => value is { } && !ArgumentOrder.IsReference(value)) > 1
+                || values.Any(static value => value is not null && IsInParentheses(value) && EnclosedBy(value) is var enclosed
+                    && ArgumentOrder.IsReference(enclosed) && !IsScalarVariable(enclosed));
         }
 
         if (!anyCall && !(targetCalls && AnyRead()))
@@ -150,7 +154,7 @@ public sealed partial class RuntimeExpressionEvaluator
                 || evaluation is Evaluation.Rest && targetCalls && node is not BoundLiteral
                     && (!ArgumentOrder.IsReference(node) || byValue && IsScalarVariable(node)))
             {
-                return calls.Know(this, session, node, context, whole: true);
+                return calls.Know(this, session, node, context, whole: true, lateBound);
             }
 
             if (calls.KnowCallsIn(this, session, context, node) is { } callFailed)
@@ -235,6 +239,65 @@ public sealed partial class RuntimeExpressionEvaluator
                 }
 
                 break;
+        }
+    }
+
+    private static bool IsInParentheses(BoundNode node)
+        => node is BoundUnary { Operation.Token: OperatorSymbolNames.UnaryLetCoerceOp or OperatorSymbolNames.UnaryArithmeticPrecedenceOp };
+
+    private static bool IsWrittenInParentheses(ExpressionNode argument)
+        => WrittenValueOf(argument) is VBUnaryOperatorExpressionNode
+        {
+            Token: OperatorSymbolNames.UnaryLetCoerceOp or OperatorSymbolNames.UnaryArithmeticPrecedenceOp
+        };
+
+    // what is in the parentheses, however many pairs there are; the node itself when it is in none.
+    private static BoundNode EnclosedBy(BoundNode node)
+    {
+        while (IsInParentheses(node))
+        {
+            node = ((BoundUnary)node).Operand;
+        }
+
+        return node;
+    }
+
+    // an argument of a call bound late, or the value a property reached late is assigned. In parentheses, an expression declared Variant gives the object it
+    // holds as it is, Nothing too, where MS-VBAL §5.6.6 has its default member's value; an expression declared Object or as a class gives that value (MS-VBA,
+    // observed in Excel). The static evaluation of the declared type is only made for an object in parentheses.
+    private RuntimeSemanticsEvaluationResult EvaluateLateArgument(IRuntimeSession session, BoundNode node, RuntimeEvaluationContext context)
+    {
+        if (!IsInParentheses(node) || IsWide(node))
+        {
+            return EvaluateBoundNode(session, node, context);
+        }
+
+        var enclosed = EnclosedBy(node);
+        var evaluated = EvaluateBoundNode(session, enclosed, context);
+        if (evaluated.IsSuccess && HeldObject(evaluated.Result) is not null && DeclaredTypeOf(session, enclosed.Expression, context) is VBVariantType)
+        {
+            // the argument is a copy of what the variable holds: an argument evaluated after it may let go of the object. What a call returned is held already.
+            if (!ObjectReferences.IsLastTemporary(session, start: 0, evaluated.Result))
+            {
+                ObjectReferences.HoldTemporarily(session, evaluated.Result);
+            }
+
+            return evaluated;
+        }
+
+        return Parenthesized(node);
+
+        // each pair of parentheses, innermost first, of what they enclose.
+        RuntimeSemanticsEvaluationResult Parenthesized(BoundNode outer)
+        {
+            if (!IsInParentheses(outer))
+            {
+                return evaluated;
+            }
+
+            var pair = (BoundUnary)outer;
+            var operand = Parenthesized(pair.Operand);
+            return operand.IsSuccess ? OperatorProvider.EvaluateUnaryOperator(session, pair.Operation, operand.Result!) : operand;
         }
     }
 
@@ -333,16 +396,16 @@ public sealed partial class RuntimeExpressionEvaluator
         }
 
         // evaluates the node, and knows what it evaluated to until the call is bound; what was known of it already is not evaluated again. A whole
-        // argument gives the call what it evaluated to.
+        // argument gives the call what it evaluated to; one of a call bound late is evaluated as its arguments are (EvaluateLateArgument).
         public RuntimeSemanticsEvaluationResult? Know(RuntimeExpressionEvaluator evaluator, IRuntimeSession session, BoundNode node,
-            RuntimeEvaluationContext context, bool whole = false)
+            RuntimeEvaluationContext context, bool whole = false, bool lateBound = false)
         {
             if (_caller is not { } caller || caller.Known is { } known && (known.TryGet(node.Expression, out _) || known.TryGetObject(node.Expression, out _)))
             {
                 return null;
             }
 
-            var result = evaluator.EvaluateBoundNode(session, node, context);
+            var result = lateBound ? evaluator.EvaluateLateArgument(session, node, context) : evaluator.EvaluateBoundNode(session, node, context);
             if (!result.IsSuccess)
             {
                 return Unvalued(result);
