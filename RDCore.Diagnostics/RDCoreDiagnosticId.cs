@@ -110,6 +110,7 @@ public enum RDCoreDiagnosticId
     AnnotationInIncompatibleComponentType = 421, // [RD2:AnnotationInIncompatibleComponentTypeInspection] in a kind of module its declaration excludes
     MissingAnnotationArgument = 422, // [RD2:MissingAnnotationArgumentInspection] fewer arguments than the annotation's required parameters
     SuperfluousAnnotationArgument = 423, // [RD2:SuperfluousAnnotationArgumentInspection] more arguments than the annotation's parameters take
+    RenamedTextMember = 426, // Text1.Text, Text1 a TextBox of RDForms: its text is its Value
 
     // symbol traversals [0000]
     UseMeaningfulIdentifierNames = 1001,

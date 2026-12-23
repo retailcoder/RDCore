@@ -981,4 +981,10 @@
   <data name="SuperfluousAnnotationArgument_NoParameter" xml:space="preserve">
     <value>&apos;@{0}&apos; ne prend aucun argument.</value>
   </data>
+  <data name="RenamedTextMember_Message" xml:space="preserve">
+    <value>Un contrôle {0} de RDForms n&apos;a pas de membre &apos;{1}&apos; : son texte est sa propriété &apos;{2}&apos;.</value>
+  </data>
+  <data name="RenamedTextMember_Fix" xml:space="preserve">
+    <value>Utiliser &apos;{0}&apos;</value>
+  </data>
 </root>
