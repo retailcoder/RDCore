@@ -114,12 +114,14 @@ public static class BuiltProgram
     // Named, and not read from its type, which would load it.
     internal const string FormsAssembly = "RDCore.External.Forms";
 
+    // whether the folder this process runs from holds that assembly.
+    internal static bool HostsForms => File.Exists(Path.Combine(AppContext.BaseDirectory, $"{FormsAssembly}.dll"));
+
     public static int Run(Assembly program, string[] args)
     {
         ArgumentNullException.ThrowIfNull(program);
 
-        // the process's main thread is served while the program runs on another, as rdc's is: on macOS, the RDForms windows of its external host run their
-        // loop on it.
+        // the process's main thread is served while the program runs on another, as rdc's is: on macOS, its RDForms windows run their loop on it.
         return ProcessMainThread.Serve(() => EntryAsync(program, args));
     }
 
@@ -211,6 +213,11 @@ public static class BuiltProgram
                 ProgramDialogs.DialogsOf(image.Project.Build, image.NativeDialogs, () => ConsoleDialogsOf(keys, output)) is { } dialogs
                     ? MachineExternal.World with { Interaction = dialogs }
                     : MachineExternal.World) with { Notices = error };
+            if (HostsForms)
+            {
+                world = InProcessForms.Compose(world);
+            }
+
             using var provider = new EnvironmentSessionProvider(profile, fileSystem, NullLogger<EnvironmentSessionProvider>.Instance,
                 libraries ?? new DirectoryLibrarySource(fileSystem, Path.Combine(AppContext.BaseDirectory, LibrariesFolder)),
                 loaded.Count > 0 ? world with { ExtensionLibraries = loaded } : world);

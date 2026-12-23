@@ -18,6 +18,11 @@ namespace RDCore.External.Client;
 /// <param name="fallback">The dialogs shown when the external host shows none.</param>
 public sealed class RemoteUserInteraction(RemoteAutomationServer servers, IUserInteraction fallback) : IUserInteraction
 {
+    /// <summary>
+    /// The dialogs shown when the external host shows none.
+    /// </summary>
+    public IUserInteraction Fallback => fallback;
+
     /// <inheritdoc/>
     public VBMsgBoxResult ShowMessage(MessageBoxRequest request, CancellationToken token = default)
     {

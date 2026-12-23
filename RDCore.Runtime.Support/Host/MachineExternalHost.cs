@@ -36,7 +36,7 @@ public sealed class MachineExternalHost(string? logFileName, bool hostsRDForms =
     internal static async Task<int> RunThisProcessAsync(string[] args)
     {
         using var host = new MachineExternalHost(
-            logFileName: null, hostsRDForms: File.Exists(Path.Combine(AppContext.BaseDirectory, $"{Build.BuiltProgram.FormsAssembly}.dll")));
+            logFileName: null, hostsRDForms: Build.BuiltProgram.HostsForms);
         return await host.RunAsync(args);
     }
 

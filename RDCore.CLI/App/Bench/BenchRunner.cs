@@ -452,7 +452,7 @@ internal sealed class BenchRunner(
 
     /// <summary>
     /// Loads <paramref name="workspace"/> to run it, as <c>rdc run</c> does: the session composed for <paramref name="profile"/> and the outside world of the
-    /// machine, every module defined and loaded, and the analysis sweep waited for.
+    /// machine, its RDForms and Visual Basic 6.0 forms hosted in this process, every module defined and loaded, and the analysis sweep waited for.
     /// </summary>
     /// <param name="workspace">The workspace.</param>
     /// <param name="profile">The environment the program runs in; the runner's when omitted.</param>
@@ -465,9 +465,18 @@ internal sealed class BenchRunner(
         // a program reaches the outside world of the machine, as the built program does: its automation servers, its native libraries and its dialogs; and it
         // calls the libraries its policy trusts in this process, which runs it alone.
         var outside = MachineExternal.InProcess(dialogs is null ? MachineExternal.World : MachineExternal.World with { Interaction = dialogs });
+        if (HasForms(workspace) || workspace.ReferencedAtAnyDepth.Any(referenced => HasForms(referenced.Workspace)))
+        {
+            outside = InProcessForms.Compose(outside);
+        }
+
         var load = await _loader.LoadAsync(workspace, profile ?? environment, outside, token);
         return (load.Provider, [.. load.Loaded.Select(loaded => loaded.Name)], load.Problems);
     }
+
+    // whether a project has a Visual Basic 6.0 form or an RDForms form, which RDForms hosts: what decides it for a built program too (BuildCommand).
+    private static bool HasForms(ProgramWorkspace workspace) => workspace.Modules.Any(module => FormDesigner.Read(
+        module.RelativePath, module.Source, module.Companion, out _) is { HasVisualBasic6FormModel: true });
 
     private static bool Selected(string name, string? filter) => filter is not { Length: > 0 } || name.Contains(filter, StringComparison.OrdinalIgnoreCase);
 

@@ -70,7 +70,7 @@ namespace RDCore.CLI;
 
 public class Program
 {
-    // the process's main thread is served while rdc runs on another: on macOS, the RDForms windows of an external host run their loop on it.
+    // the process's main thread is served while rdc runs on another: on macOS, the RDForms windows of a program, or of an external host, run their loop on it.
     public static int Main(string[] args) => ProcessMainThread.Serve(() => MainAsync(args));
 
     private static async Task<int> MainAsync(string[] args)
