@@ -27,15 +27,16 @@ An object with no default member has no simple data value, which raises error 43
 (MS-VBAL §5.6.2.2, as MS-VBA has it), and `Nothing` raises error 91. `TypeOf` tests an object as it is written:
 `TypeOf (o) Is T` is a syntax error.
 
-But for that exception, neither operator deviates from MS-VBAL: the precedence operator is what it specifies, and the explicit let-coercion
+But for [that late-bound exception](#a-variant-given-to-a-late-bound-member), neither operator deviates from MS-VBAL: the precedence operator is what it specifies, and the explicit let-coercion
 operator makes structural what it leaves implicit - what parentheses do to an argument, a classic trap. See
 [**RD-VBAL §3.3.1** Unary Operators](rd-vbal.3.3.1.unary-operators.md) and
 [**RD-VBAL §5.5.1** Let-coercion](rd-vbal.5.5.1.let-coercion.md).
 
 ## A `Variant` given to a late-bound member
 
-An argument of a member called through an `Object` or a `Variant`, and the value assigned to a property reached through one,
-is not always read. The declared type of the expression in the parentheses decides (recorded in Excel):
+An argument of a member called by name through an `Object` or a `Variant`, and the value assigned to a property reached by
+name through one, is not always read. The declared type of the expression in the parentheses decides (recorded in Excel, of
+class modules' members called through an `Object`):
 
 |`o` is an `Object`|What the member is given|
 |---|---|
@@ -46,7 +47,7 @@ Any expression declared `Variant` is given this way: an element of an array, a p
 returns. The member is still given a value, so what it assigns to a `ByRef` parameter does not reach `v`. `CallByName` is a call of
 a function of the standard library, whose arguments in parentheses are read whatever they are declared as.
 
-Given as it is to a parameter of another type, such as a `Long`, of a class module's member, the object is read there: once, or
-a type mismatch (error 13) when it has no default member.
+A class module's member can take the object into a parameter declared as a type other than `Variant`, `Object` or a class, such
+as a `Long`. The object is read there: once, or a type mismatch (error 13) when it has no default member.
 
 This deviates from MS-VBAL §5.6.6, which has no exception for a late-bound call.
