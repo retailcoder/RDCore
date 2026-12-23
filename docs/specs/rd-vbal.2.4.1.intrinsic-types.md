@@ -31,6 +31,8 @@ The non-numeric intrinsic types are:
 
 `LongPtr` is a different type in each pointer width: `VBLongPtrType_x64` for a 64-bit pointer width, and `VBLongPtrType_x86` for a 32-bit pointer width. The pointer width belongs to the environment; see [**RD-VBAL §6.0** Standard Library](rd-vbal.6.0.standard-library.md).
 
+`LongPtr` is an alias (**MS-VBAL §2.2**): of `LongLong` in a 64-bit environment, and of `Long` in a 32-bit one. A `ByRef` parameter declared as either name takes a variable declared as the other by reference; see [**RD-VBAL §5.3.1.11** Procedure Invocation Argument Processing](rd-vbal.5.3.1.11.procedure-invocation-argument-processing.md).
+
 The data value type [VBLongPtrValue](https://rubberduck-vba.github.io/RDCore.SDK/api/RDCore.SDK.Model.Values.Intrinsic.VBLongPtrValue.html) has the `VBType` `VBLongPtrType_x64` or `VBLongPtrType_x86`. Which of the two it has depends on the host environment; see [**RD-VBAL §2.5.2.1** Intrinsic Type Values](rd-vbal.2.5.2.1.intrinsic-type-values.md).
 
 ## 2.4.1.1 VBNumericType
