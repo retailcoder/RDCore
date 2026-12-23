@@ -300,8 +300,7 @@ chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 - une classe de la bibliothèque du formulaire dans un autre module.
 
 Un UserForm est refusé quand son code contient un autre membre, une autre classe ou un autre gestionnaire qui est autre dans RDForms, comme `Width`,
-`UserForm_Initialize`, la `Value` d'une ComboBox ou d'une ListBox, la `Value` d'une TextBox comparée à un `Variant`, à un `Object` ou à une valeur sans type
-déclaré, ou un `Alignment` qui est lu ou auquel est assigné autre chose qu'une constante ou un nombre. Un formulaire est
+`UserForm_Initialize`, ou un `Alignment` qui est lu ou auquel est assigné autre chose qu'une constante ou un nombre. Un formulaire est
 aussi refusé quand un module de son projet a une erreur de syntaxe, et quand un `.rdform` ou un `.xaml` de son nom existe. Un `MDIForm`, un `UserControl` et une
 `PropertyPage` ne sont pas portés.
 

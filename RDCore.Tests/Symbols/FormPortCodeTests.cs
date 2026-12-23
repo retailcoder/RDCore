@@ -226,9 +226,6 @@ public sealed class FormPortCodeTests
     [DataRow("Dim c As Control | Set c = List1 | c.ListIndex = 0", "", "ListIndex")]
     [DataRow("n = CallByName(List1, \"ListIndex\", VbGet)", "", "CallByName")]
     [DataRow("ctl.Style = 1", "", "Style")]
-    [DataRow("ctl.Text = s", "", "Text")]
-    [DataRow("Me.Controls(\"Combo1\").Text = s", "", "Text")]
-    [DataRow("n = CallByName(Combo1, \"Text\", VbGet)", "", "CallByName")]
     [DataRow("Screen.ActiveForm.DrawWidth = 2", "", "DrawWidth")]
     [DataRow("Dim LineWidth As Long | DrawWidth = 2", "", "DrawWidth", DisplayName = "a local has the new name")]
     [DataRow("Me.DrawWidth = 2", "Private LineWidth As Long", "DrawWidth", DisplayName = "a variable of the form has the new name")]
@@ -245,7 +242,7 @@ public sealed class FormPortCodeTests
         => Assert.AreEqual("Board.Text1.Value = s", await Rewritten("Board", "Helpers.bas", ("Board.frm", Board()),
             ("Helpers.bas", Lines(["Attribute VB_Name = \"Helpers\"", "Option Explicit", .. Procedure("Board.Text1.Text = s")]))));
 
-    private static readonly string LineWidthModule =Lines("Attribute VB_Name = \"Module1\"", "Option Explicit", "Public Const LineWidth = 3");
+    private static readonly string LineWidthModule = Lines("Attribute VB_Name = \"Module1\"", "Option Explicit", "Public Const LineWidth = 3");
 
     // the ported form's LineWidth would be read, or assigned, in place of the project's.
     [TestMethod]
@@ -308,24 +305,14 @@ public sealed class FormPortCodeTests
         => Assert.AreEqual(written, RefusedFor("Other", ("Other.frm", Other()),
             ("Helpers.bas", Lines(["Attribute VB_Name = \"Helpers\"", "Option Explicit", .. Procedure(statements)]))));
 
-    // the statements of a UserForm with the controls its .frx would give it, as the port leaves them; what it refuses, when it does. inOther is the code of a
-    // second UserForm, Other, with the same controls.
-    private static string PortedInUserForm(string statements, string? inOther = null)
+    // the statements of a UserForm with the controls its .frx would give it, as the port leaves them; what it refuses, when it does.
+    private static string PortedInUserForm(string statements)
     {
-        static FormDescriptor Designed(string name)
-            => new(name, FormDesignerKind.MSForms, new FormControlClass("MSForms", "UserForm"), new Dictionary<string, string>(),
-                [.. new[] { "ListBox", "ComboBox", "MultiPage", "TabStrip", "CheckBox", "OptionButton", "ToggleButton", "TextBox", "CommandButton" }
-                    .Select(type => new FormControlDescriptor($"{type}1", new FormControlClass("MSForms", type), null, null, []))]);
-
-        var designer = Designed("Dialog");
+        var designer = new FormDescriptor("Dialog", FormDesignerKind.MSForms, new FormControlClass("MSForms", "UserForm"), new Dictionary<string, string>(),
+            [.. new[] { "ListBox", "ComboBox", "MultiPage", "TabStrip", "CheckBox", "OptionButton", "ToggleButton", "TextBox", "CommandButton" }
+                .Select(type => new FormControlDescriptor($"{type}1", new FormControlClass("MSForms", type), null, null, []))]);
         var source = UserForm(Procedure(statements));
-        List<(string File, string Source, ReadOnlyMemory<byte> Companion)> files = [("Dialog.frm", source, ReadOnlyMemory<byte>.Empty)];
-        if (inOther is not null)
-        {
-            files.Add(("Other.frm", UserForm(Procedure(inOther)).Replace("Dialog", "Other"), ReadOnlyMemory<byte>.Empty));
-        }
-
-        var (composition, modules) = Compose(files, file => file == "Dialog.frm" ? designer : Designed("Other"));
+        var (composition, modules) = Compose([("Dialog.frm", source, ReadOnlyMemory<byte>.Empty)], _ => designer);
         var uses = FormPortCode.UsesOf(RDCore.Forms.Porting.FormsPortMap.MSForms, ModuleOf("Dialog"), designer, source, true, modules, composition);
         if (uses.Where(use => use.Edits is null).ToList() is { Count: > 0 } refused)
         {
@@ -351,6 +338,7 @@ public sealed class FormPortCodeTests
     [DataRow("n = TabStrip1.Value + TabStrip1.Style", "n = TabStrip1.SelectedIndex + TabStrip1.TabStyle")]
     [DataRow("CommandButton1.ControlTipText = s", "CommandButton1.ToolTipText = s")]
     [DataRow("s = TextBox1.Text & ComboBox1.Text & ListBox1.Text", "s = TextBox1.Value & ComboBox1.Value & ListBox1.Value")]
+    [DataRow("s = TextBox1.Value", "s = TextBox1.Value")]
     // MSForms names the caption's side, and RDForms the box's.
     [DataRow("CheckBox1.Alignment = fmAlignmentLeft | CheckBox1.Alignment = fmAlignmentRight", "CheckBox1.CheckAlign = 1 | CheckBox1.CheckAlign = 0")]
     [DataRow("OptionButton1.Alignment = 0 | OptionButton1.Alignment = 1", "OptionButton1.CheckAlign = 1 | OptionButton1.CheckAlign = 0")]
@@ -366,31 +354,6 @@ public sealed class FormPortCodeTests
     [DataRow("s = ComboBox1.Value", "Value")]
     public void AUserFormsMemberWhoseValuesDiffer_RefusesTheForm(string statements, string written)
         => Assert.AreEqual("refused: " + written, PortedInUserForm(statements));
-
-    // MSForms' Value of a TextBox is a Variant and RDForms' a String, which VBA compares otherwise with a Variant or an Object.
-    [TestMethod]
-    [DataRow("Dim v As Variant | If TextBox1.Value > v Then n = 1")]
-    [DataRow("Dim v As Variant | If v = TextBox1.Value Then n = 1", DisplayName = "the other side first")]
-    [DataRow("If TextBox1.Value <> ctl Then n = 1", DisplayName = "an Object")]
-    [DataRow("If (TextBox1.Value) < CommandButton1 Then n = 1", DisplayName = "an object of a class, in parentheses")]
-    [DataRow("Dim v As Variant | With TextBox1 | If .Value >= v Then n = 1 | End With")]
-    [DataRow("Dim v As Variant | Select Case TextBox1.Value | Case v | n = 1 | End Select", DisplayName = "a Select Case of it")]
-    [DataRow("Dim v As Variant | Select Case v | Case Is <= TextBox1.Value | n = 1 | End Select", DisplayName = "a Case clause of it")]
-    public void ATextBoxsValueComparedWithWhatIsNotTyped_RefusesTheForm(string statements)
-        => Assert.AreEqual("refused: Value", PortedInUserForm(statements));
-
-    [TestMethod]
-    [DataRow("s = TextBox1.Value")]
-    [DataRow("If TextBox1.Value = \"x\" Then n = 1")]
-    [DataRow("If n < TextBox1.Value Then s = s & TextBox1.Value")]
-    [DataRow("Select Case TextBox1.Value | Case s | n = 1 | End Select")]
-    [DataRow("Dim v As Variant | v = TextBox1.Value", DisplayName = "assigned to a Variant")]
-    [DataRow("Dim v As Variant | If CheckBox1.Value = v Then n = 1", DisplayName = "a CheckBox's")]
-    public void ATextBoxsValue_IsPortedAsItIsWritten(string statements) => Assert.AreEqual(statements, PortedInUserForm(statements));
-
-    [TestMethod]
-    public void AnotherUserFormsTextBoxValue_IsNotTheForms()
-        => Assert.AreEqual("n = 1", PortedInUserForm("n = 1", "Dim v As Variant | If TextBox1.Value > v Then n = 1"));
 
     // an event's name, such as ViewScroll, is none of the form's scope: the project's own name of that spelling stands.
     [TestMethod]
