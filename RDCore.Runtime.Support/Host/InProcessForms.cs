@@ -5,7 +5,6 @@ using RDCore.External.Client;
 using RDCore.External.Forms.RDForms;
 using RDCore.External.Interaction;
 using RDCore.External.Protocol;
-using RDCore.SDK.Platform;
 using RDCore.SDK.Runtime.Abstract.StdLib;
 using RDCore.SDK.Server.Configuration;
 using System.Runtime.CompilerServices;
@@ -47,17 +46,12 @@ internal static class InProcessForms
     internal static IUserInteraction DialogsOver(IUserInteraction? forms, IUserInteraction given)
         => given is not RemoteUserInteraction remote ? given : forms is null ? remote.Fallback : new Dialogs(forms, remote.Fallback);
 
-    // Configuration:Forms, as the external host reads it: the platform's settings file, the application's, the user's, and the environment over them. A value
-    // the setting cannot be is what is wrong with the settings, as a file that is not JSON is: whoever runs the program is told of either the same way.
+    // Configuration:Forms, from the settings every process of the platform reads, the external host among them. A value the setting cannot be is what is wrong
+    // with the settings, as a file that is not JSON is: whoever runs the program is told of either the same way.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static FormsOptions Options()
     {
-        var configuration = new ConfigurationBuilder()
-            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: true)
-            .AddPlatformSettings(PlatformEnvironment.Default.SettingsPath, SettingsSchema.Platform)
-            .AddUserSettings(UserSettingsStore.PathIn(PlatformEnvironment.Default), SettingsSchema.Platform)
-            .AddEnvironmentVariables()
-            .Build();
+        var configuration = ApplicationSettingsConfiguration.Read(SettingsSchema.Platform);
         try
         {
             return configuration.GetSection("Configuration:Forms").Get<FormsOptions>() ?? new FormsOptions();
