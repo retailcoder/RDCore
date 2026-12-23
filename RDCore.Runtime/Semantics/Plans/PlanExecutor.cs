@@ -46,6 +46,8 @@ internal static class PlanExecutor
     /// <param name="expression">The expression the operation is evaluated for.</param>
     /// <param name="site">The construct that asks for the operation.</param>
     /// <param name="operands">The operands, one or two, as the operation is given them.</param>
+    /// <param name="hasVariantOperand">Whether an operand is the value of a Variant that <paramref name="operands"/> no longer says it is of: an object's,
+    /// read of its default member.</param>
     /// <returns>The result of the operation - its value, or the run-time error the operator's semantics raise - or <see langword="null"/> when the plan
     /// cannot be executed and the operation is to be evaluated the way it always is.</returns>
     public static RuntimeSemanticsEvaluationResult? TryEvaluate<TContext, TFlags>(
@@ -55,12 +57,12 @@ internal static class PlanExecutor
         string token,
         ExpressionNode expression,
         ConversionSite site,
-        VBTypedValue[] operands)
+        VBTypedValue[] operands,
+        bool hasVariantOperand)
         where TContext : SemanticContext<TFlags>, new()
         where TFlags : struct, Enum
     {
         var values = new VBTypedValue[operands.Length];
-        var hasVariantOperand = false;
         for (var index = 0; index < operands.Length; index++)
         {
             if (!TryGetPlainValue(operands[index], out var value))

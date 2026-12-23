@@ -66,6 +66,12 @@ An operation with an operand declared `Variant` is MS-VBA's `Variant` arithmetic
 When an operand is declared `Variant`, an overflowing result is evaluated again in a wider type instead
 ([**RD-VBAL §5.0** Semantics](rd-vbal.5.0.semantics.md)); a result no `Double` holds is still 6.
 
+An operand that is an object has the value its default member returns, and is a `Variant` operand when a `Variant` holds the object or the
+default member returns a `Variant`.
+
+**RD-VBA differs from MS-VBA:** where a `Variant` holds an object whose default member is the `Integer` 32767, `v + 1` is the `Long` 32768. In
+MS-VBA it is the `Integer` 32767, with no error: the addition is lost. An `Object` variable or a variable of the class gives 32768 in both.
+
 A `LongLong` result that overflows, with an operand declared `Variant`, is what MS-VBA 64-bit gives (observed in Excel,
 64-bit; MS-VBAL has no `LongLong` arithmetic). A `LongLong` operation of typed operands that overflows is 6.
 

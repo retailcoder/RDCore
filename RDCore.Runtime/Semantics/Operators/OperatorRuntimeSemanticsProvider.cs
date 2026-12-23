@@ -202,8 +202,10 @@ public sealed class OperatorRuntimeSemanticsProvider : IOperatorRuntimeSemantics
     }
 
     // replaces each operand that is an object, or a Variant that holds one, with its simple data value (ObjectDefaultMember.ValueOf); the error of the
-    // first that has none, raised at the operation unless its default member raised it somewhere of its own.
-    private static RuntimeSemanticsEvaluationResult? SimpleDataValues(IRuntimeSession session, ExpressionNode expression, VBTypedValue[] operands)
+    // first that has none, raised at the operation unless its default member raised it somewhere of its own. A value read of a Variant, or that a default
+    // member returned as one, is a Variant operand's (hasVariantOperand), which the value alone does not say.
+    private static RuntimeSemanticsEvaluationResult? SimpleDataValues(
+        IRuntimeSession session, ExpressionNode expression, VBTypedValue[] operands, ref bool hasVariantOperand)
     {
         for (var index = 0; index < operands.Length; index++)
         {
@@ -213,7 +215,8 @@ public sealed class OperatorRuntimeSemanticsProvider : IOperatorRuntimeSemantics
                 continue;
             }
 
-            var read = ObjectDefaultMember.ValueOf(session, operands[index]);
+            var read = ObjectDefaultMember.ValueOf(session, operands[index], out var isVariant);
+            hasVariantOperand |= isVariant;
             if (!read.IsSuccess)
             {
                 return read.ErrorInfo is VBRuntimeErrorInfo { Location: var location } error && location == default
@@ -315,7 +318,8 @@ public sealed class OperatorRuntimeSemanticsProvider : IOperatorRuntimeSemantics
         // the operands of Is are compared as they are: none is converted, so none is stated as an object operand.
         var isSimpleData = token != Tokens.CompareIsOp;
         var written = IsObserved && isSimpleData ? (VBTypedValue[])operands.Clone() : null;
-        var unreadable = isSimpleData ? SimpleDataValues(session, expression, operands) : null;
+        var hasVariantOperand = false;
+        var unreadable = isSimpleData ? SimpleDataValues(session, expression, operands, ref hasVariantOperand) : null;
         if (written is not null && _observation is { } reading)
         {
             ObserveObjectOperands(session, reading, expression, site, written, operands, unreadable);
@@ -323,12 +327,12 @@ public sealed class OperatorRuntimeSemanticsProvider : IOperatorRuntimeSemantics
 
         // an operation nothing observes is evaluated by its plan when it can be, and by the pipeline otherwise. An observed operation
         // always goes through the pipeline, which is what describes the conversions of its operands.
-        if (unreadable is null && !IsObserved && PlanExecutor.TryEvaluate(semantics, session, Empty<TContext>.Context, token, expression, site, operands) is { } planned)
+        if (unreadable is null && !IsObserved && PlanExecutor.TryEvaluate(semantics, session, Empty<TContext>.Context, token, expression, site, operands, hasVariantOperand) is { } planned)
         {
             return isDeclaredVariant ? AsVariant(planned) : planned;
         }
 
-        var result = unreadable ?? semantics.EvaluateAtSite(session, Empty<TContext>.Context, expression, site, operands);
+        var result = unreadable ?? semantics.EvaluateAtSite(session, Empty<TContext>.Context, expression, site, hasVariantOperand, operands);
         if (_observation is { IsSuspended: false } observation)
         {
             // describing the operation evaluates it again, operands and all: those conversions are not the code's.

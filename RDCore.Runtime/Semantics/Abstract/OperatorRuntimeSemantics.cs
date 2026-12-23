@@ -215,8 +215,22 @@ where TFlags : struct, Enum
         ExpressionNode expression,
         ConversionSite site,
         params VBTypedValue[] inputs)
+        => EvaluateAtSite(session, context, expression, site, hasVariantOperand: false, inputs);
+
+    // hasVariantOperand: whether an operand is the value of a Variant that the inputs no longer say it is of, an object's, read of its default member.
+    internal RuntimeSemanticsEvaluationResult EvaluateAtSite(
+        IRuntimeSession session,
+        TContext context,
+        ExpressionNode expression,
+        ConversionSite site,
+        bool hasVariantOperand,
+        VBTypedValue[] inputs)
     {
-        var frame = new OperatorEvaluationFrame(expression.Identity, ImmutableCollectionsMarshal.AsImmutableArray(inputs), VBUnknownType.TypeInfo, session.CurrentStringComparison(), site);
+        var frame = new OperatorEvaluationFrame(expression.Identity, ImmutableCollectionsMarshal.AsImmutableArray(inputs), VBUnknownType.TypeInfo, session.CurrentStringComparison(), site)
+        {
+            HasVariantOperand = hasVariantOperand,
+        };
+
         return Evaluate(session.Symbols.Resolver, context, expression, frame);
     }
 
@@ -458,7 +472,7 @@ where TFlags : struct, Enum
             // the determined effective type must be in the frame before operand validation and
             // evaluation run, since both key their own dispatch off frame.EffectiveType. Whether an operand is a Variant is said of the operands as they
             // are given, before validation coerces them.
-            frame = frame with { EffectiveType = effectiveType, HasVariantOperand = HasVariant(frame.Operands) };
+            frame = frame with { EffectiveType = effectiveType, HasVariantOperand = frame.HasVariantOperand || HasVariant(frame.Operands) };
 
             // 2. Validate the operands (let-coercion and overflow checks): every one of them, each coercion being evaluated - and observed - whether or not
             //    another fails, and only then the first that failed, in the order of the operands.

@@ -130,8 +130,14 @@ internal static class ObjectDefaultMember
     /// <param name="session">The session the object lives in.</param>
     /// <param name="argument">The argument, as the function was given it.</param>
     /// <returns>The value, never an object or a <c>Variant</c>; or the error reading it raised.</returns>
-    public static RuntimeSemanticsEvaluationResult ValueOf(IRuntimeSession session, VBTypedValue argument)
+    public static RuntimeSemanticsEvaluationResult ValueOf(IRuntimeSession session, VBTypedValue argument) => ValueOf(session, argument, out _);
+
+    /// <inheritdoc cref="ValueOf(IRuntimeSession, VBTypedValue)"/>
+    /// <param name="isVariant">Whether the value is a <c>Variant</c>'s: <paramref name="argument"/> is one, or the default member the value was read of
+    /// returned one.</param>
+    public static RuntimeSemanticsEvaluationResult ValueOf(IRuntimeSession session, VBTypedValue argument, out bool isVariant)
     {
+        isVariant = argument is VBVariantValue;
         var value = Unwrapped(argument);
         for (var depth = 0; value is VBObjectValue reference; depth++)
         {
@@ -157,6 +163,7 @@ internal static class ObjectDefaultMember
                 return called;
             }
 
+            isVariant = argument is VBVariantValue || called.Result is VBVariantValue;
             value = Unwrapped(called.Result!);
         }
 
