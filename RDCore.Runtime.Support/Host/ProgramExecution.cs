@@ -410,8 +410,8 @@ public sealed class ProgramExecution(IEnvironmentSessionProvider provider, ILogg
 
     // what makes the program's calls to the outside world is started as the program starts, in the background, and never before: a workspace that is only
     // opened starts none. The program does not wait for it: a call made before it is up does. A project that references no library makes no call of an
-    // object of one, and a console application's user interface is its console: what makes such a call, which hosts its forms too, is started when the
-    // program first makes one.
+    // object of one, and neither does one that references only the libraries of forms its own process hosts; a console application's user interface is its
+    // console. What makes such a call is started when the program first makes one.
     // Each is asked for once a session, by the first run that may need it, which an edit can make a later one: where it cannot start, a host that runs a
     // program for every request does not try again at each. A call that needs it starts it all the same. A failure here is not the program's, which runs.
     private void PrepareOutside(IRuntimeSession session)
@@ -420,7 +420,7 @@ public sealed class ProgramExecution(IEnvironmentSessionProvider provider, ILogg
         {
             var world = provider.Outside;
             if (!_automationPrepared && provider.Composed is { Libraries.Count: > 0 } composed && !session.Environment.ExecutionPolicy.Automation.Refuses
-                && !Build.ProgramDialogs.IsConsole(composed.Project.Build))
+                && !Build.ProgramDialogs.IsConsole(composed.Project.Build) && ReferencesAnOutsideLibrary(composed, world))
             {
                 _automationPrepared = true;
                 world.Automation.Prepare();
@@ -438,6 +438,17 @@ public sealed class ProgramExecution(IEnvironmentSessionProvider provider, ILogg
             logger?.LogWarning(exception, "🔌 The external host could not be got ready for the program: the first call that needs it starts it.");
         }
     }
+
+    // the libraries of the objects of RDForms' and Visual Basic 6.0's forms, and what those libraries reference.
+    private static readonly HashSet<string> FormLibraries = new(StringComparer.OrdinalIgnoreCase) { "VBA", "VB", "VBRUN", "stdole", "RDForms" };
+
+    // whether a library the program references, itself or through a project it references, has objects that are not in this process: any of them does, but the
+    // libraries of its forms when this process hosts those.
+    private static bool ReferencesAnOutsideLibrary(ComposedProject composed, ExternalWorld world)
+        => world.InProcessFormsFailure is null
+            || composed.ReferencedProjects.Select(referenced => referenced.Project).Prepend(composed.Project)
+                .SelectMany(project => project.References)
+                .Any(reference => !reference.IsProject && !FormLibraries.Contains(reference.Name));
 
     /// <summary>
     /// Writes the session's memory where no program runs in it: at a stop, or with no program. A program that runs owns its memory, and a byte written into a variable

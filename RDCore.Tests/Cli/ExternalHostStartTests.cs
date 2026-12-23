@@ -16,6 +16,7 @@ using RDCore.SDK.Platform.Components;
 using RDCore.SDK.Platform.Protocol;
 using RDCore.SDK.Runtime;
 using RDCore.SDK.Runtime.Hosting;
+using RDCore.SDK.Runtime.Libraries;
 using RDCore.SDK.Server.Configuration;
 using RDCore.SDK.Workspace;
 using RDCore.Symbols;
@@ -81,7 +82,8 @@ public sealed class ExternalHostStartTests
 
         public Workspace(
             bool inProcess = false, bool otherBitness = false, bool importsBlocked = false, bool automationBlocked = false, bool library = false,
-            bool fails = false, ProjectOutputType output = ProjectOutputType.Application)
+            bool fails = false, ProjectOutputType output = ProjectOutputType.Application, bool formsInProcess = false, string[]? references = null,
+            string[]? referencedReferences = null)
         {
             External = new RecordedLibraries { Fails = fails };
             if (fails)
@@ -106,8 +108,14 @@ public sealed class ExternalHostStartTests
                     [Path.Combine(ModuleWorkspace.Root, "Program.bas")] = new(ModuleWorkspace.StandardModule("Program")),
                     [Path.Combine(ModuleWorkspace.Root, "Other.bas")] = new(ModuleWorkspace.StandardModule("Other")),
                 }),
-                NullLogger<EnvironmentSessionProvider>.Instance, new InMemoryLibrarySource(LibraryFixtures.Widgets),
-                ExternalWorld.None with { Automation = Automation, Libraries = External, InProcessLibraries = inProcess ? InProcess : null });
+                NullLogger<EnvironmentSessionProvider>.Instance, new InMemoryLibrarySource([LibraryFixtures.Widgets, .. FormLibraries]),
+                ExternalWorld.None with
+                {
+                    Automation = Automation,
+                    Libraries = External,
+                    InProcessLibraries = inProcess ? InProcess : null,
+                    InProcessFormsFailure = formsInProcess ? _ => Substitute.For<IDisposable>() : null,
+                });
             _provider.Compose(
                 new RDCoreProject
                 {
@@ -116,12 +124,21 @@ public sealed class ExternalHostStartTests
                     References =
                     [
                         new RDCoreReference { Name = ReferencedProjectName, IsProject = true },
-                        .. library ? new[] { new RDCoreReference { Name = "Widgets" } } : [],
+                        .. Named(references ?? (library ? ["Widgets"] : [])),
                     ],
                     Build = new ProjectBuild { OutputType = output },
                 },
-                Wire.FileUri(ModuleWorkspace.Root), [new ReferencedProject(ReferencedProjectName, new RDCoreProject { Name = ReferencedProjectName })]);
+                Wire.FileUri(ModuleWorkspace.Root), [
+                    new ReferencedProject(
+                        ReferencedProjectName, new RDCoreProject { Name = ReferencedProjectName, References = Named(referencedReferences ?? []) }),
+                ]);
         }
+
+        // the libraries of forms, by their names: what they declare is nothing to what is got ready.
+        private static readonly LibraryDescription[] FormLibraries =
+            [.. new[] { "VB", "VBRUN", "RDForms" }.Select(name => new LibraryDescription { Name = name })];
+
+        private static RDCoreReference[] Named(string[] libraries) => [.. libraries.Select(name => new RDCoreReference { Name = name })];
 
         public RecordedLibraries External { get; }
 
@@ -373,6 +390,24 @@ public sealed class ExternalHostStartTests
         bool library, ProjectOutputType output, bool automationBlocked, int expected)
     {
         using var workspace = new Workspace(library: library, output: output, automationBlocked: automationBlocked);
+        await workspace.DefineAsync(Calling([]), Empty, "Program", "Other");
+
+        await workspace.RunAsync();
+
+        workspace.Automation.Received(expected).Prepare();
+    }
+
+    // a program whose own process hosts its forms has the objects of their libraries there: only another library needs the external host.
+    [TestMethod]
+    [DataRow("VB,VBRUN", "", true, 0, DisplayName = "the libraries of Visual Basic 6.0 forms, hosted by the program's process")]
+    [DataRow("RDForms", "", true, 0, DisplayName = "the library of RDForms forms, hosted by the program's process")]
+    [DataRow("VB,VBRUN,Widgets", "", true, 1, DisplayName = "another library beside them")]
+    [DataRow("VB,VBRUN", "Widgets", true, 1, DisplayName = "another library, of a project it references")]
+    [DataRow("VB,VBRUN", "", false, 1, DisplayName = "the libraries of forms the external host hosts")]
+    public async Task TheLibrariesOfForms_HaveTheExternalHostGotReady_OnlyWhereItHostsThem(string references, string referenced, bool formsInProcess, int expected)
+    {
+        using var workspace = new Workspace(
+            formsInProcess: formsInProcess, references: references.Split(','), referencedReferences: referenced.Split(',', StringSplitOptions.RemoveEmptyEntries));
         await workspace.DefineAsync(Calling([]), Empty, "Program", "Other");
 
         await workspace.RunAsync();
