@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using RDCore.External.Automation;
 using RDCore.Forms.Avalonia.Rendering;
+using RDCore.Forms.Libraries;
 using RDCore.Forms.Menus;
 using RDCore.Forms.Model;
 using RDCore.Forms.Porting;
@@ -45,6 +46,13 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             : string.Equals(library, RDFormsLibrary, StringComparison.OrdinalIgnoreCase)
                 ? string.Equals(className, FontProperty, StringComparison.OrdinalIgnoreCase)
                 : null;
+
+    // the names of the members each class of the VB library declares, RD-VBA's additions included.
+    private static readonly Lazy<Dictionary<string, HashSet<string>>> VisualBasicMembers = new(() =>
+        RDFormsLibraries.Instance.TryGet(RDFormsLibraries.VB, out var library)
+            ? library.Classes.ToDictionary(declared => declared.Name,
+                declared => declared.Members.Select(member => member.Name).ToHashSet(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase)
+            : []);
 
     private const string DefaultMemberName = "_Default";
     private const string DefaultMemberDispatchName = "[DISPID=0]";
@@ -118,17 +126,19 @@ public sealed class RDFormsAutomationServer : IAutomationServer
                 return RDFormsFontMembers.Invoke(handle.Form.Fonts.FontOf(component, fontProperty), fontMember, invocation, arguments, culture);
             }
 
+            // a name that is no member of the component's class of VB is a control of the form, or nothing: error 438.
+            if (handle.Form.IsVisualBasic && IsRDFormsAlone(handle, member))
+            {
+                var control = Control(handle, member) ?? throw new AutomationException(UnknownName, $"{handle} has no member named {member}.");
+                return invocation is AutomationInvocation.Get or AutomationInvocation.Method && arguments.Length == 0
+                    ? control
+                    : Invoke(control, DefaultMemberName, invocation, arguments, byReference, culture);
+            }
+
             // a control's default member (_Default early bound, DISPID 0 late bound) is the member its class names for it, reached as if the program named it.
             if (IsDefaultMember(member) && component.Class.DefaultMember is { } named)
             {
                 member = named;
-            }
-
-            // VB's two scroll bars have no Orientation: each is of one, which its class says.
-            if (handle is { Form.IsVisualBasic: true, VisualBasicClass.Orientation: not null }
-                && string.Equals(member, Properties.Orientation.Name, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new AutomationException(UnknownName, $"{handle} has no member named {member}.");
             }
 
             return handle.Form.IsVisualBasic && LegacyMemberOf(handle, member) is { } port
@@ -136,6 +146,14 @@ public sealed class RDFormsAutomationServer : IAutomationServer
                 : InvokeMember(handle, member, invocation, arguments, byReference, culture);
         });
     }
+
+    // a member a program reaches on RDForms' class, and that the component's class of VB does not declare: a ListBox's SelectedIndex and Items, a scroll bar's
+    // Orientation. What the server answers for by itself, such as Name and Container, is not of the model's class, and what no program reads, such as a Timer's
+    // Left, is error 393.
+    private static bool IsRDFormsAlone(RDFormsObject handle, string member)
+        => handle is { VisualBasicClass: { LegacyLibrary: VisualBasicLibrary, LegacyName: var className }, Component.Class: var modelled }
+            && (modelled.Method(member) is not null || modelled.Property(member) is { } property && !modelled.IsNotAvailableAtRunTime(property))
+            && VisualBasicMembers.Value.TryGetValue(className, out var declared) && !declared.Contains(member);
 
     // a member a VB6 form's code knows by another name, or with other values, than the model's, as the port map's row says: a form that is not ported keeps its
     // code. Every other member, a length among them, is the model's own.

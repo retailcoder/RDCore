@@ -8,8 +8,8 @@ namespace RDCore.Tests.External;
 
 /// <summary>
 /// The members of a Visual Basic 6.0 form's controls that the RDForms model names or values otherwise, reached as the code of a form that is not ported writes
-/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>, a Shape's <c>BorderStyle</c>; and the
-/// classes of its two scroll bars.
+/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>, a Shape's <c>BorderStyle</c>; the classes of its
+/// two scroll bars; and the names of RDForms' that its controls do not answer to.
 /// </summary>
 [TestClass]
 [TestCategory("External host")]
@@ -89,10 +89,10 @@ public sealed class VisualBasicFormLegacyMemberTests
     private static int ErrorOf(Action call)
         => Assert.ThrowsExactly<AutomationException>(call).HResult;
 
-    private static void OnForm(Action<RDFormsFormHost, object> test, FormDesignerKind kind = FormDesignerKind.VisualBasic6)
+    private static void OnForm(Action<RDFormsFormHost, object> test, FormDesignerKind kind = FormDesignerKind.VisualBasic6, string designer = Designer)
     {
         var host = new RDFormsFormHost(new RDFormsAutomationServer(RDFormsPlatform.Headless));
-        var text = kind == FormDesignerKind.VisualBasic6 ? Designer : Document;
+        var text = kind == FormDesignerKind.VisualBasic6 ? designer : Document;
         var form = host.Create(new FormDefinition("Form1", ReadOnlyMemory<byte>.Empty) { Kind = kind, Caption = "Form1", DesignerText = text });
         try
         {
@@ -232,16 +232,42 @@ public sealed class VisualBasicFormLegacyMemberTests
         }
     });
 
+    // the names RDForms gives VB's members, and what it adds under names VB6 has none of, are not a VB6 form's: DISP_E_UNKNOWNNAME, error 438.
     [TestMethod]
-    [DataRow("HScroll1")]
-    [DataRow("VScroll1")]
-    public void AScrollBarOfAnUnportedForm_HasNoOrientation(string control) => OnForm((host, form) =>
+    [DataRow("HScroll1", "Orientation")]
+    [DataRow("VScroll1", "Orientation")]
+    [DataRow("List1", "Items")]
+    [DataRow("List1", "SelectedItem")]
+    [DataRow("List1", "SelectedIndex")]
+    [DataRow("List1", "ItemCount")]
+    [DataRow("List1", "SelectionMode")]
+    [DataRow("Combo1", "Items")]
+    [DataRow("Combo1", "SelectedItem")]
+    [DataRow("Combo1", "DropDownStyle")]
+    [DataRow("Shape1", "LineWidth")]
+    [DataRow(null, "LineWidth", DisplayName = "the form's LineWidth")]
+    public void AMemberThatOnlyRDFormsHas_IsNoneOfAnUnportedForm(string? control, string member) => OnForm((host, form) =>
     {
-        var bar = Get(host, form, control)!;
+        var target = control is null ? form : Get(host, form, control)!;
 
-        Assert.AreEqual(UnknownName, ErrorOf(() => Get(host, bar, "Orientation")));
-        Assert.AreEqual(UnknownName, ErrorOf(() => Let(host, bar, "Orientation", (short)0)));
+        Assert.AreEqual(UnknownName, ErrorOf(() => Get(host, target, member)));
+        Assert.AreEqual(UnknownName, ErrorOf(() => Let(host, target, member, (short)0)));
     });
+
+    // RD-VBA adds members to VB's classes, which an unported form's code reaches late bound as well.
+    [TestMethod]
+    public void AnAdditionToVBsClasses_IsAMemberOfAnUnportedFormsControl() => OnForm((host, form)
+        => Assert.AreEqual(1d, Convert.ToDouble(Get(host, Get(host, form, "List1")!, "Opacity"), CultureInfo.InvariantCulture)));
+
+    [TestMethod]
+    public void AControlNamedAsAMemberThatOnlyRDFormsHas_IsReachedThroughItsForm() => OnForm((host, form) =>
+    {
+        var shape = Get(host, form, "LineWidth")!;
+        Let(host, form, "LineWidth", (short)3);
+
+        Assert.AreEqual("VB.Shape", host.Server.ClassNameOf(shape));
+        Assert.AreEqual(3, Convert.ToInt32(Get(host, shape, "Shape"), CultureInfo.InvariantCulture), "a control assigned a value gives it to its default member");
+    }, designer: Designer.Replace("VB.Shape Shape1", "VB.Shape LineWidth", StringComparison.Ordinal));
 
     // the ProgID a ported form's code still gives in a variable. The numbers are RDForms' and MSForms': 0 is vertical, and 1 horizontal.
     [TestMethod]
