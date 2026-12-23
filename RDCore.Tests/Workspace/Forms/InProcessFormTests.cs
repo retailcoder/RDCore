@@ -16,6 +16,7 @@ using RDCore.Forms.Avalonia.Dialogs;
 using RDCore.Runtime.Execution;
 using RDCore.Runtime.Semantics;
 using RDCore.Runtime.Support.Build;
+using RDCore.Runtime.Support.Host;
 using RDCore.SDK.Client;
 using RDCore.SDK.Client.Connection;
 using RDCore.SDK.Platform.Protocol;
@@ -24,6 +25,7 @@ using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Abstract.StdLib;
 using RDCore.SDK.Runtime.Libraries;
 using RDCore.SDK.Server;
+using RDCore.SDK.Server.Configuration;
 using RDCore.SDK.Workspace;
 using RDCore.SDK.Workspace.Forms;
 using RDCore.Tests.Cli;
@@ -31,6 +33,8 @@ using RDCore.Tests.External;
 using RDCore.Tests.Runtime.Libraries;
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 
 namespace RDCore.Tests.Workspace.Forms;
 
@@ -199,10 +203,13 @@ public sealed class InProcessFormTests
         }
 
         // the next click is the user's once this one's handler is over: a DoEvents or a window inside it takes none.
-        form.Form.Window.GetLogicalDescendants().OfType<Button>().Single(button => RDFormsControl.GetInstance(button) is { } instance && instance.Name == buttons[next])
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Press(form, buttons[next]);
         Click(form, buttons, next + 1);
     }, DispatcherPriority.Background);
+
+    private static void Press(RDFormsObject form, string name)
+        => form.Form.Window.GetLogicalDescendants().OfType<Button>().Single(button => RDFormsControl.GetInstance(button) is { } instance && instance.Name == name)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static string Form(string name, params string[] body) => string.Join("\r\n", [
         "VERSION 5.00",
@@ -348,6 +355,83 @@ public sealed class InProcessFormTests
         finally
         {
             RDFormsUI.Run(program, opened.Dispose);
+        }
+    }
+
+    private delegate void TimerProc(nint window, uint message, nuint timer, uint time);
+
+    [DllImport("user32.dll")]
+    private static extern nuint SetTimer(nint window, nuint timer, uint elapse, TimerProc tick);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool KillTimer(nint window, nuint timer);
+
+    // a handler that dispatches its thread's messages with a trusted library's functions, as a native dialog does, has the events they raise handled inside the
+    // call. The messages are a timer's, which has no window: each clicks the second button.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    [OSCondition(OperatingSystems.Windows)]
+    [SupportedOSPlatform("windows")]
+    public async Task AHandlerThatRunsAMessageLoop_InATrustedLibrary_HasAnotherEventHandledMeanwhile()
+    {
+        var source = Form("Form1", "Private Type Msg", "Window As LongPtr", "Number As Long", "First As LongPtr", "Second As LongPtr", "Stamp As Long", "X As Long",
+            "Y As Long", "Extra As Long", "End Type",
+            "Private Declare PtrSafe Function GetMessage Lib \"user32\" Alias \"GetMessageW\" "
+                + "(ByRef Taken As Msg, ByVal Window As LongPtr, ByVal Lowest As Long, ByVal Highest As Long) As Long",
+            "Private Declare PtrSafe Function DispatchMessage Lib \"user32\" Alias \"DispatchMessageW\" (ByRef Taken As Msg) As LongPtr",
+            "Private Looping As Boolean", "Private Done As Boolean",
+            Sub("Command1_Click()", "Dim Taken As Msg: Debug.Print \"loop\": Looping = True: "
+                + "Do Until Done: GetMessage Taken, 0, 0, 0: DispatchMessage Taken: Loop: Debug.Print \"looped\": Unload Me"),
+            Sub("Command2_Click()", "If Looping And Not Done Then Debug.Print \"meanwhile\": Done = Looping"));
+
+        foreach (var engine in new[] { VBExecutionEngine.Interpreter, VBExecutionEngine.Compiled })
+        {
+            Assert.IsNull(_hung, "a program of an earlier test hung, and has the windows' thread");
+            RDFormsObject? shown = null;
+            TimerProc tick = (_, _, _, _) =>
+            {
+                if (!shown!.Form.IsDestroyed)
+                {
+                    Press(shown, "Command2");
+                }
+            };
+            nuint timer = 0;
+            var (automation, hosted) = RDFormsHosting.Compose(
+                UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { Headless = true });
+            var forms = new Used(hosted, form => Dispatcher.UIThread.Post(() =>
+            {
+                shown = form;
+                timer = SetTimer(0, 0, 10, tick);
+                Press(form, "Command1");
+            }, DispatcherPriority.Background));
+            var world = new ExternalWorld(automation, UnavailableNativeLibraryHost.Instance) { Forms = forms, Interaction = RDFormsHosting.DialogsOf(hosted)! };
+            ExecuteResult? ran = null;
+            try
+            {
+                await ModuleWorkspace.InspectAsync([], Program("Form1.Show vbModal"), (_, result, _) =>
+                {
+                    ran = result;
+                    return Task.CompletedTask;
+                }, libraries: new ModuleWorkspace.WorkspaceLibraries(["VB", "VBRUN"], VisualBasicFormLifecycleTests.Shipped, Outside: world,
+                        InProcessLibraries: MachineExternal.NativeLibraries),
+                    engine: engine, forms: [("Form1", source, FormDesigner.Read(source)!)],
+                    environment: profile => profile with
+                    {
+                        Policy = new SdkExecutionPolicyOptions { LibraryImports = new() { TrustedLibraries = ["user32"] } }.ToPolicy(),
+                    }).WaitAsync(Bound);
+            }
+            catch (TimeoutException)
+            {
+                _hung = $"{engine}: the handler's message loop did not end";
+                Assert.Fail(_hung);
+            }
+
+            RDFormsUI.Dispatcher.Invoke(() => KillTimer(0, timer));
+            GC.KeepAlive(tick);
+
+            Assert.AreEqual(ExecutionOutcome.Completed, ran!.Outcome, $"{engine}: {ran.ErrorMessage}");
+            Assert.AreEqual("loop | meanwhile | looped", string.Join(" | ", ran.Output.Select(line => line.Trim())), engine.ToString());
         }
     }
 
