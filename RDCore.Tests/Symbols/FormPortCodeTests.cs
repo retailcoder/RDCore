@@ -232,6 +232,26 @@ public sealed class FormPortCodeTests
     public void AMemberRDFormsRenames_RefusesTheForm_WhereTheNewNameMayBeAnothers(string statements, string declaration, string written)
         => Assert.AreEqual(written, RefusedFor("Pad", ("Pad.frm", Pad([declaration, .. Procedure(statements)]))));
 
+    private static readonly string LineWidthModule = Lines("Attribute VB_Name = \"Module1\"", "Option Explicit", "Public Const LineWidth = 3");
+
+    // the ported form's LineWidth would be read, or assigned, in place of the project's.
+    [TestMethod]
+    [DataRow("Me.DrawWidth = LineWidth", DisplayName = "given to the renamed member")]
+    [DataRow("Picture1.DrawWidth = LineWidth", DisplayName = "given to a control's renamed member")]
+    [DataRow("LineWidth = 5", DisplayName = "no renamed member is written")]
+    public void ANewNameOfTheForm_WrittenAloneAndDeclaredOutsideIt_RefusesTheForm(string statements)
+        => Assert.AreEqual("LineWidth", RefusedFor("Pad", ("Pad.frm", Pad(Procedure(statements))), ("Module1.bas", LineWidthModule)));
+
+    [TestMethod]
+    public void ANewNameOfTheForm_WrittenAloneAndNotDeclared_RefusesTheForm()
+        => Assert.AreEqual("LineWidth", RefusedFor("Pad", ("Pad.frm", Pad(Procedure("n = LineWidth")))));
+
+    [TestMethod]
+    [DataRow("Dim LineWidth As Long | Me.DrawWidth = LineWidth", "Dim LineWidth As Long | Me.LineWidth = LineWidth", DisplayName = "a local of the name")]
+    [DataRow("Me.DrawWidth = 2", "Me.LineWidth = 2", DisplayName = "the project's name is not written")]
+    public async Task ANewNameOfTheForm_ThatTheFormDoesNotTake_IsPorted(string statements, string written)
+        => Assert.AreEqual(written, await Rewritten("Pad", "Pad.rdform", ("Pad.frm", Pad(Procedure(statements))), ("Module1.bas", LineWidthModule)));
+
     [TestMethod]
     [DataRow("File1.ListIndex = 0 | n = File1.ListCount", DisplayName = "a FileListBox's, which keep their names")]
     [DataRow("Dim b As Basket | Set b = New Basket | b.ListIndex = 5", DisplayName = "a class of the project's")]
@@ -274,7 +294,7 @@ public sealed class FormPortCodeTests
     private static string PortedInUserForm(string statements)
     {
         var designer = new FormDescriptor("Dialog", FormDesignerKind.MSForms, new FormControlClass("MSForms", "UserForm"), new Dictionary<string, string>(),
-            [.. new[] { "ListBox", "ComboBox", "MultiPage", "TabStrip", "CheckBox", "OptionButton", "ToggleButton", "TextBox" }
+            [.. new[] { "ListBox", "ComboBox", "MultiPage", "TabStrip", "CheckBox", "OptionButton", "ToggleButton", "TextBox", "CommandButton" }
                 .Select(type => new FormControlDescriptor($"{type}1", new FormControlClass("MSForms", type), null, null, []))]);
         var source = UserForm(Procedure(statements));
         var (composition, modules) = Compose([("Dialog.frm", source, ReadOnlyMemory<byte>.Empty)], _ => designer);
@@ -301,6 +321,7 @@ public sealed class FormPortCodeTests
     [DataRow("ListBox1.MultiSelect = fmMultiSelectMulti", "ListBox1.SelectionMode = fmMultiSelectMulti")]
     [DataRow("MultiPage1.Value = 1 | MultiPage1.Style = fmTabStyleNone", "MultiPage1.SelectedIndex = 1 | MultiPage1.TabStyle = fmTabStyleNone")]
     [DataRow("n = TabStrip1.Value + TabStrip1.Style", "n = TabStrip1.SelectedIndex + TabStrip1.TabStyle")]
+    [DataRow("CommandButton1.ControlTipText = s", "CommandButton1.ToolTipText = s")]
     // MSForms names the caption's side, and RDForms the box's.
     [DataRow("CheckBox1.Alignment = fmAlignmentLeft | CheckBox1.Alignment = fmAlignmentRight", "CheckBox1.CheckAlign = 1 | CheckBox1.CheckAlign = 0")]
     [DataRow("OptionButton1.Alignment = 0 | OptionButton1.Alignment = 1", "OptionButton1.CheckAlign = 1 | OptionButton1.CheckAlign = 0")]
@@ -317,6 +338,15 @@ public sealed class FormPortCodeTests
     [DataRow("s = ComboBox1.Value", "Value")]
     public void AUserFormsMemberWhoseValuesDiffer_RefusesTheForm(string statements, string written)
         => Assert.AreEqual("refused: " + written, PortedInUserForm(statements));
+
+    // a UserForm's new names are its members' and its events', such as ViewScroll; a control's handler moves to Validate, which the form is not given.
+    [TestMethod]
+    [DataRow("n = ScaleWidth", "refused: ScaleWidth")]
+    [DataRow("Appearance = 1", "refused: Appearance")]
+    [DataRow("ViewScroll = 1", "refused: ViewScroll")]
+    [DataRow("Call Validate", "Call Validate", DisplayName = "a new name of a control's event")]
+    public void OnlyANewNameOfTheUserFormItself_WrittenAlone_RefusesTheForm(string statements, string written)
+        => Assert.AreEqual(written, PortedInUserForm(statements));
 
     // a form with the scroll bars given, by their VB classes: an HScrollBar is HBar, and a VScrollBar VBar.
     private static string Sliders(string bars, params string[] code) => Lines([

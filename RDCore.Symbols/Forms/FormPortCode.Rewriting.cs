@@ -138,6 +138,15 @@ internal sealed partial class FormPortCode
                     || _module.Syntax.WrittenDescendants().OfType<SimpleNameExpressionNode>()
                         .Any(written => string.Equals(written.IdentifierName, name, StringComparison.OrdinalIgnoreCase) && !IsMemberName(written))));
 
+    // a new name of the form's own, written alone in its module where neither the procedure nor the module declares it: it is the project's or a variable
+    // that is not declared, and the ported form, which has a member or an event of that name, may take it from them. The port has no edit for it.
+    private FormCodeUse? TakenNameUse(SimpleNameExpressionNode name)
+        => _isForm && _newNamesOfTheForm.Contains(name.IdentifierName)
+            && !NameOccurrences.ScopeOf(_context, _module, name.SourceLocation.Range.Start).SelfAndAncestors()
+                .SelectMany(scope => scope.DeclaredAs(name.IdentifierName)).Any(IsOfTheForm)
+            ? Use(name, name.IdentifierName)
+            : null;
+
     // a value the port converts, where a literal or a constant of the library is assigned: what another expression gives is not known, nor what reads the member.
     private FormCodeEdit? ValueEdit(ExpressionNode node, ValuePort values)
     {
