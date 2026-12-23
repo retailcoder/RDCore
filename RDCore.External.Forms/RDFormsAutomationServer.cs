@@ -149,10 +149,11 @@ public sealed class RDFormsAutomationServer : IAutomationServer
                     : Invoke(control, DefaultMemberName, invocation, arguments, byReference, culture);
             }
 
-            // a control's default member (_Default early bound, DISPID 0 late bound) is the member its class names for it, reached as if the program named it.
+            // a control's default member (_Default early bound, DISPID 0 late bound) is the member its class names for it, reached as if the program named it:
+            // by VB's name on a VB6 form.
             if (IsDefaultMember(member) && component.Class.DefaultMember is { } named)
             {
-                member = named;
+                member = handle.Form.IsVisualBasic ? VisualBasicNameOf(handle, named) : named;
             }
 
             return handle.Form.IsVisualBasic && LegacyMemberOf(handle, member) is { } port
@@ -168,6 +169,12 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         => handle is { VisualBasicClass: { LegacyLibrary: VisualBasicLibrary, LegacyName: var className }, Component.Class: var modelled }
             && (modelled.Method(member) is not null || modelled.Property(member) is { } property && !modelled.IsNotAvailableAtRunTime(property))
             && VisualBasicMembers.Value.TryGetValue(className, out var declared) && !declared.Contains(member);
+
+    // the name VB has for a member the port map renames, a TextBox's Text for RDForms' Value, which an error gives the program; else the model's.
+    private static string VisualBasicNameOf(RDFormsObject handle, string member)
+        => FormsPortMap.VB6.Members.FirstOrDefault(port => port.IsRenamed
+            && string.Equals(port.LegacyClass, handle.VisualBasicClass?.LegacyName, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(port.RDFormsName, member, StringComparison.OrdinalIgnoreCase))?.LegacyName ?? member;
 
     // a member a VB6 form's code knows by another name, or with other values, than the model's, as the port map's row says: a form that is not ported keeps its
     // code. Every other member, a length among them, is the model's own.
