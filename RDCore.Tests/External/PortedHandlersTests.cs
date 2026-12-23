@@ -151,6 +151,56 @@ public sealed class PortedHandlersTests
         CollectionAssert.AreEqual(new[] { "Load" }.Concat(expected).ToArray(), after, "the port: " + string.Join(" | ", after));
     }
 
+    // VB6 raises nothing for a selected item that RemoveItem or Clear takes away; the Click before each is the selection's.
+    [TestMethod]
+    [DataRow("List1", "L1", DisplayName = "a ListBox")]
+    [DataRow("Combo1", "C1", DisplayName = "a ComboBox")]
+    public async Task AnUnportedFormsList_RunsNoHandler_AsItsSelectedItemIsTakenAway(string list, string handler)
+    {
+        var main = $"Form1.{list}.ListIndex = 1: Form1.{list}.RemoveItem 1: Form1.{list}.ListIndex = 0: Form1.{list}.Clear";
+
+        var printed = await ModuleWorkspace.RunAsync([], Program(main), Libraries, [("Form1", Form1, FormDesigner.Read(Form1)!)], SupportedLanguages.VB6);
+
+        CollectionAssert.AreEqual(new[] { "Load", $"{handler} Click  1", $"{handler} Click  0" }, printed, string.Join(" | ", printed));
+    }
+
+    private static readonly string Form2 = Lines(
+        "Attribute VB_Name = \"Form2\"",
+        "Attribute VB_GlobalNameSpace = False",
+        "Attribute VB_Creatable = False",
+        "Attribute VB_PredeclaredId = True",
+        "Attribute VB_Exposed = False",
+        "Option Explicit",
+        "Private Sub List1_Changed()",
+        "    Debug.Print \"Changed\"",
+        "End Sub",
+        "Private Sub List1_SelectionChanged()",
+        "    Debug.Print \"SelectionChanged\"",
+        "End Sub",
+        "Private Sub List1_Click()",
+        "    Debug.Print \"Click\"",
+        "End Sub");
+
+    private const string Form2Document =
+        "<Form xmlns=\"https://rubberduckvba.ca/schemas/rdforms\" FormatVersion=\"1\" Name=\"Form2\">\n" +
+        "  <ListBox Name=\"List1\" Left=\"8\" Top=\"8\" Width=\"81\" Height=\"60\" TabIndex=\"0\" />\n" +
+        "</Form>\n";
+
+    [TestMethod]
+    [DataRow("RemoveItem 1", new[] { "Changed", "SelectionChanged", "Click" }, DisplayName = "RemoveItem")]
+    [DataRow("Clear", new[] { "Changed", "SelectionChanged" }, DisplayName = "Clear")]
+    public async Task AnRDFormsFormsList_RunsItsHandlers_AsItsSelectedItemIsTakenAway(string call, string[] expected)
+    {
+        var program = Lines("Attribute VB_Name = \"Program\"", "Option Explicit", "Public Sub Main()", "    Load Form2",
+            "    Form2.List1.AddItem \"a\"", "    Form2.List1.AddItem \"b\"", "    Form2.List1.SelectedIndex = 1", "    Debug.Print \"-\"",
+            $"    Form2.List1.{call}", "    Unload Form2", "End Sub");
+
+        var printed = await ModuleWorkspace.RunAsync([], program, Libraries, [("Form2", Form2, FormXamlDocumentReader.DescriptorOf(Form2Document))],
+            SupportedLanguages.VB6);
+
+        CollectionAssert.AreEqual(expected, printed.SkipWhile(line => line != "-").Skip(1).ToArray(), string.Join(" | ", printed));
+    }
+
     // UserForm1: a ListBox, with a Click handler that prints what it is. Its designer is the one its .frx gives, without the .frx.
     private static readonly string UserForm1 = Lines(
         "VERSION 5.00",
