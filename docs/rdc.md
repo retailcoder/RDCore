@@ -237,8 +237,11 @@ code for both, in its module and in the others that use it, and lists the lines 
 |`Controls.Add("VB.Label", "box")`|`Controls.Add("RDForms.Label", "box")`|
 |`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
 |`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
+|`Me.DrawWidth = 2`|`Me.LineWidth = 2`|
 
-The last two are members RDForms has under another name.
+The last three are members RDForms has under another name. The port writes the new name in a UserForm's code too, and turns the constant or the number assigned
+to a UserForm CheckBox's or OptionButton's `Alignment` into the `CheckAlign` that places the box on the same side. The names are listed for
+[VB6 forms](https://rubberduck-vba.github.io/RDCore.Forms/import/vb6.html) and [UserForms](https://rubberduck-vba.github.io/RDCore.Forms/import/msforms.html).
 
 An RDForms control raises `Changed` when its value changes, `SelectionChanged` when a list's selected item changes, and `Validate` and `Validated` as the
 focus leaves it. The port moves the handlers of Change and Click, and a UserForm's BeforeUpdate, AfterUpdate, Enter and Exit, to the event RDForms raises in
@@ -262,7 +265,9 @@ when the code has one of these:
 
 - a position or a size of an object that may not be the form's, such as an `Object` parameter of a public procedure;
 - a control's position or size, when the form or the code sets a `ScaleMode` other than twips;
-- a member RDForms renames, such as `ListIndex`, of an object whose class is not known (an `Object`, a `Control`, `Controls("List1")`);
+- a member RDForms renames, such as `ListIndex` or `Style`, of an object whose class is not known (an `Object`, a `Control`, `Controls("List1")`), when the form or
+  one of its controls has a member of that name, or the code adds controls to the form;
+- a renamed member of the form, such as `DrawWidth`, where the form's code already has the new name;
 - `CallByName` with the name of such a member, or with one the code computes;
 - a VB6 CheckBox's `Value`, an `Appearance`, or an Image's `Stretch`;
 - a VB6 `DblClick` handler;
@@ -270,7 +275,8 @@ when the code has one of these:
 - a UserForm handler's `Cancel` used for anything but its value, such as `Cancel.Value` or an argument;
 - a class of the form's library in another module.
 
-A UserForm is refused when its code has any other member, class or handler that is another in RDForms, such as `Width`, `UserForm_Initialize`. A form is also refused when a module of its project has a syntax
+A UserForm is refused when its code has any other member, class or handler that is another in RDForms, such as `Width`, `UserForm_Initialize`, a TextBox's
+`Value`, or an `Alignment` that is read or is assigned anything but a constant or a number. A form is also refused when a module of its project has a syntax
 error, and when a `.rdform` or a `.xaml` of its name exists. An `MDIForm`, a `UserControl` and a `PropertyPage` are not ported.
 
 Each form is ported whole or not at all, and a refused form does not keep the others from being ported. The exit code is 0 when every form was ported, and 1

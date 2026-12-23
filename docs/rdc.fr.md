@@ -248,8 +248,12 @@ réécrit le code d'un formulaire VB6 pour les deux, dans son module et dans les
 |`Controls.Add("VB.Label", "box")`|`Controls.Add("RDForms.Label", "box")`|
 |`List1.ListIndex = 0`|`List1.SelectedIndex = 0`|
 |`For i = 0 To List1.ListCount - 1`|`For i = 0 To List1.ItemCount - 1`|
+|`Me.DrawWidth = 2`|`Me.LineWidth = 2`|
 
-Les deux derniers sont des membres que RDForms a sous un autre nom.
+Les trois derniers sont des membres que RDForms a sous un autre nom. Le portage écrit aussi le nouveau nom dans le code d'un UserForm, et transforme la constante
+ou le nombre assigné à l'`Alignment` d'une CheckBox ou d'un OptionButton d'un UserForm en la valeur de `CheckAlign` qui place la case du même côté. Les noms sont
+listés pour les [formulaires VB6](https://rubberduck-vba.github.io/RDCore.Forms/import/vb6.fr.html) et les
+[UserForms](https://rubberduck-vba.github.io/RDCore.Forms/import/msforms.fr.html).
 
 Un contrôle RDForms déclenche `Changed` quand sa valeur change, `SelectionChanged` quand l'élément choisi d'une liste change, et `Validate` et `Validated`
 quand le focus le quitte. Le portage déplace les gestionnaires de Change et de Click, et ceux de BeforeUpdate, AfterUpdate, Enter et Exit d'un UserForm, vers
@@ -275,7 +279,9 @@ chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 
 - une position ou une taille d'un objet qui peut ne pas être du formulaire, comme un paramètre `Object` d'une procédure publique;
 - la position ou la taille d'un contrôle, quand le formulaire ou le code choisit un `ScaleMode` autre que les twips;
-- un membre que RDForms renomme, comme `ListIndex`, d'un objet dont la classe n'est pas connue (un `Object`, un `Control`, `Controls("List1")`);
+- un membre que RDForms renomme, comme `ListIndex` ou `Style`, d'un objet dont la classe n'est pas connue (un `Object`, un `Control`, `Controls("List1")`), quand
+  le formulaire ou l'un de ses contrôles a un membre de ce nom, ou que le code ajoute des contrôles au formulaire;
+- un membre renommé du formulaire, comme `DrawWidth`, là où le code du formulaire a déjà le nouveau nom;
 - `CallByName` avec le nom d'un tel membre, ou avec un nom que le code calcule;
 - la `Value` d'une CheckBox de VB6, une `Appearance` ou le `Stretch` d'une Image;
 - un gestionnaire `DblClick` de VB6;
@@ -284,7 +290,7 @@ chaque fichier et chaque ligne, quand le code contient un de ces éléments :
 - une classe de la bibliothèque du formulaire dans un autre module.
 
 Un UserForm est refusé quand son code contient un autre membre, une autre classe ou un autre gestionnaire qui est autre dans RDForms, comme `Width`,
-`UserForm_Initialize`. Un formulaire est
+`UserForm_Initialize`, la `Value` d'une TextBox, ou un `Alignment` qui est lu ou auquel est assigné autre chose qu'une constante ou un nombre. Un formulaire est
 aussi refusé quand un module de son projet a une erreur de syntaxe, et quand un `.rdform` ou un `.xaml` de son nom existe. Un `MDIForm`, un `UserControl` et une
 `PropertyPage` ne sont pas portés.
 

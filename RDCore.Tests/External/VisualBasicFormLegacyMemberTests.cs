@@ -8,7 +8,7 @@ namespace RDCore.Tests.External;
 
 /// <summary>
 /// The members of a Visual Basic 6.0 form's controls that the RDForms model names or values otherwise, reached as the code of a form that is not ported writes
-/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>.
+/// them: an Image's <c>Stretch</c>, a CheckBox's <c>Value</c>, a ListBox's <c>Style</c> and <c>ListIndex</c>, a Shape's <c>BorderStyle</c>.
 /// </summary>
 [TestClass]
 [TestCategory("External host")]
@@ -51,6 +51,12 @@ public sealed class VisualBasicFormLegacyMemberTests
         "   Begin VB.ListBox List2 \r\n" +
         "      Style           =   1  'Checkbox\r\n" +
         "      TabIndex        =   4\r\n" +
+        "   End\r\n" +
+        "   Begin VB.ComboBox Combo1 \r\n" +
+        "      Style           =   2  'Dropdown List\r\n" +
+        "      TabIndex        =   5\r\n" +
+        "   End\r\n" +
+        "   Begin VB.Shape Shape1 \r\n" +
         "   End\r\n" +
         "End\r\n" +
         "Attribute VB_Name = \"Form1\"\r\n";
@@ -172,6 +178,30 @@ public sealed class VisualBasicFormLegacyMemberTests
     [DataRow("ListCount", 1, 383)]
     public void AListsIndexOrCount_IsRefusedAsVBsIntegerIs(string member, object assigned, int error) => OnForm((host, form)
         => Assert.AreEqual(VisualBasicError | error, ErrorOf(() => Let(host, Get(host, form, "List1")!, member, assigned))));
+
+    // read by VB's names, as Integers, and set by them.
+    [TestMethod]
+    [DataRow("Combo1", "Style", (short)2)]
+    [DataRow("Check1", "Style", (short)0)]
+    [DataRow("List1", "MultiSelect", (short)0)]
+    [DataRow("List1", "ListIndex", (short)-1)]
+    [DataRow("List1", "ListCount", (short)0)]
+    public void AMemberRDFormsRenames_IsReadByVBsName_AnInteger(string control, string member, object read) => OnForm((host, form)
+        => Assert.AreEqual(read, Get(host, Get(host, form, control)!, member)));
+
+    [TestMethod]
+    [DataRow("Shape1", "BorderStyle", (short)3)]
+    [DataRow("Shape1", "BorderWidth", (short)2)]
+    [DataRow("Check1", "Alignment", (short)1)]
+    [DataRow(null, "DrawWidth", (short)2, DisplayName = "the form's DrawWidth")]
+    public void AMemberRDFormsRenames_IsSetByVBsName_AndReadBack(string? control, string member, object assigned) => OnForm((host, form) =>
+    {
+        var target = control is null ? form : Get(host, form, control)!;
+
+        Let(host, target, member, assigned);
+
+        Assert.AreEqual(assigned, Get(host, target, member));
+    });
 
     [TestMethod]
     public void AMemberThePortMapHasNoValuesFor_IsTheModelsOwn() => OnForm((host, form) =>
