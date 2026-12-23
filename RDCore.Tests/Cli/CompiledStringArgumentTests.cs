@@ -8,7 +8,7 @@ namespace RDCore.Tests.Cli;
 /// A <c>String</c> given to a procedure of the workspace by compiled code, as the interpreter gives it (MS-VBAL §5.3.1.11): the text of Strings given by
 /// value, of which the callee makes a <c>String</c> of its own; a <c>String</c> variable given by reference, which the parameter is a second name for, with
 /// the variable's one address. A compiled callee is called directly, through its typed entry: its activation holds the cells of its Strings, and its frame
-/// is given them once something is to see it. What compiled code gives nothing of (a <c>Variant</c>, a number, a field, an element) the interpreter gives,
+/// is given them once something is to see it. What compiled code gives nothing of (a <c>Variant</c>, a number, an element) the interpreter gives,
 /// making the call. A program runs the same either way.
 /// </summary>
 [TestClass]
@@ -284,10 +284,10 @@ public sealed class CompiledStringArgumentTests
         AssertCallsAreStepped(program, result, "= Size(F)");
     }
 
-    // a String field of the module, and an element of an array of Strings, given by reference: the interpreter gives them, making the call, as a support
-    // call. The Let of the field and the read of it are compiled, in its cell, which the call writes: 0.
+    // a String field of the module given by reference is given by its cell, in a call compiled code makes: 1. An element of an array of Strings is the
+    // interpreter's to give, making the call, as a support call. The Let of the field and the read of it are compiled, in the same cell: 0.
     [TestMethod]
-    public async Task AStringFieldAndAStringElementGivenByReference_AreTheInterpretersToGive()
+    public async Task AStringFieldIsGivenByReference_AndAStringElementIsTheInterpretersToGive()
     {
         var program = Program(
             "Private Field As String",
@@ -310,7 +310,8 @@ public sealed class CompiledStringArgumentTests
             "End Sub");
         var result = await AssertAlikeAsync(program, "Given", recoveries: 0);
 
-        AssertCallsAreSupportCalls(program, result, "    Appended ");
+        AssertCallsAreSupportCalls(program, result, "    Appended A(1)");
+        AssertCalledDirectly(result, 1);
     }
 
     // a String variable given by reference has one address, whichever of its names it is asked for by, as MS-VBA gives it (VarPtr of a ByRef parameter is
@@ -407,12 +408,11 @@ public sealed class CompiledStringArgumentTests
     }
 
     // Strings given by name, in another order than their parameters, and an Optional String omitted: the callee is given each where its parameter is, and
-    // its default when it is omitted. S is "y", "yd", "ydy", then "ydyd". Compiled code makes the call given names, at each of 2 passes; it gives no
-    // argument of an omitted parameter, so the interpreter makes that call, as a support call, at each of 2 passes, stepping nothing: 0.
+    // its default when it is omitted. S is "y", "yd", "ydy", then "ydyd". Compiled code makes both calls, at each of 2 passes: 4, stepping nothing: 0.
     [TestMethod]
-    public async Task StringsGivenByName_AreGivenWhereTheirParametersAre_AndAnOmittedOneIsTheInterpretersToGive()
+    public async Task StringsGivenByName_AreGivenWhereTheirParametersAre_AndAnOmittedOneIsGivenItsDefault()
     {
-        var program = Program(
+        var result = await AssertAlikeAsync(Program(
             "Public Sub Main()",
             "    Debug.Print Tagged()",
             "End Sub",
@@ -426,11 +426,9 @@ public sealed class CompiledStringArgumentTests
             "End Function",
             "Private Sub Tag(ByRef T As String, Optional ByVal Suffix As String = \"d\")",
             "    T = T & Suffix",
-            "End Sub");
-        var result = await AssertAlikeAsync(program, "Tagged", recoveries: 0, expected: " 1 ");
+            "End Sub"), "Tagged", recoveries: 0, expected: " 1 ");
 
-        AssertCallsAreSupportCalls(program, result, "Call Tag(S)");
-        AssertCalledDirectly(result, 2);
+        AssertCalledDirectly(result, 4);
     }
 
     // how many activations of the procedure named were given a frame after they were entered: by the interpreter running a statement of theirs, or
