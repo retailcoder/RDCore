@@ -5,7 +5,7 @@ namespace RDCore.Tests.Cli;
 
 /// <summary>
 /// An object in parentheses (<strong>MS-VBAL §5.6.6</strong>) is what its default member returns, read once, whether an object variable or a <c>Variant</c>
-/// holds it. Each row is what MS-VBA does (observed in Excel, 64-bit).
+/// holds it. Each row is what MS-VBA does (observed in Excel, 64-bit), but for the ones whose comment says they are not recorded.
 /// </summary>
 [TestClass]
 [TestCategory("RD-VBAL §5.6.6 Parenthesized Expressions")]
