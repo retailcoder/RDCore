@@ -288,7 +288,8 @@ public sealed class StopEndsAHandlersCallTests
         var held = Task.Factory.StartNew(() =>
         {
             using var making = RunCalls.OnThisThread(stopped);
-            _ = Assert.ThrowsExactly<AutomationException>(() => servers.Invoke(target, "Wait", AutomationInvocation.Method, [], [], CultureInfo.InvariantCulture));
+            _ = Assert.ThrowsExactly<AutomationException>(
+                () => servers.Invoke(target, "Wait", AutomationInvocation.Method, [], [], CultureInfo.InvariantCulture));
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         await lab.Called.Task.WaitAsync(Bound);
 
@@ -359,7 +360,8 @@ public sealed class StopEndsAHandlersCallTests
         }
 
         private static async Task RunAsync(
-            EventfulServer lab, ExternalHost host, bool inProcess, string told, Func<EnvironmentSessionProvider, ExecuteResult, Func<Task<ExecuteResult>>, Task> inspect,
+            EventfulServer lab, ExternalHost host, bool inProcess, string told,
+            Func<EnvironmentSessionProvider, ExecuteResult, Func<Task<ExecuteResult>>, Task> inspect,
             Func<EnvironmentSessionProvider, Task>? cancelWhen = null)
             => await EndsAsync(
                 InspectAsync(Listener(told), Waiting, inspect, cancelWhen, debug: cancelWhen is null, libraries: LibrariesOf(host, inProcess),

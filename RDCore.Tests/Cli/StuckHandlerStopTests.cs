@@ -119,8 +119,8 @@ public sealed class StuckHandlerStopTests
 /// external host that has it. Each process has an apartment of its own, so that one whose call is held keeps nothing of the next.
 /// </summary>
 /// <remarks>
-/// <c>Raise</c> returns, and then <c>Told</c> is raised; <c>CallBack</c> returns, and then the member <c>Telling</c> of the object it was given is called. <c>Wait</c> returns once the test lets it (<see cref="Let"/>), while <see cref="Holds"/> is set.
-/// <c>AskThenWait</c> raises <c>Asked</c>, and does as <c>Wait</c> does once it is handled. <c>Meet</c>, which needs no apartment, returns once a call of
+/// <c>Raise</c> returns, and then <c>Told</c> is raised; <c>CallBack</c> returns, and then the member <c>Telling</c> of the object it was given is
+/// called. <c>Wait</c> returns once the test lets it (<see cref="Let"/>), while <see cref="Holds"/> is set. <c>AskThenWait</c> raises <c>Asked</c>, and does as <c>Wait</c> does once it is handled. <c>Meet</c>, which needs no apartment, returns once a call of
 /// <c>Wait</c> is held. <c>Linger</c> returns once the test lets it (<see cref="LetOthers"/>): it is another session's.
 /// </remarks>
 internal sealed class EventfulServer : IDisposable
