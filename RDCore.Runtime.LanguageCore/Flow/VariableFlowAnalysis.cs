@@ -38,9 +38,11 @@ public static class VariableFlowAnalysis
     /// <param name="automaticLocals">
     /// The automatic local variables of the procedure: those declared with <c>Dim</c>, in a procedure that is not <c>Static</c>.
     /// </param>
+    /// <param name="accesses">The definitions and uses of its variables, when they are already known.</param>
     /// <returns>Both lists, each in the order it is written in; empty when nothing could be established.</returns>
     public static (ImmutableArray<InitialValueReadFact> Reads, ImmutableArray<UnreadAssignmentFact> Assignments) Of(
-        ProcedureSemanticModel model, InstructionList instructions, ScopeTree scopes, IReadOnlySet<SemanticId> automaticLocals)
+        ProcedureSemanticModel model, InstructionList instructions, ScopeTree scopes, IReadOnlySet<SemanticId> automaticLocals,
+        DefinitionsAndUses? accesses = null)
     {
         if (!model.IsFullyAnalyzed)
         {
@@ -53,7 +55,7 @@ public static class VariableFlowAnalysis
             return ([], []);
         }
 
-        var accesses = DefinitionsAndUses.Of(instructions, model, scopes);
+        accesses ??= DefinitionsAndUses.Of(instructions, model, scopes);
         var states = ErrorHandlingStates.Of(graph);
         return (ReadsOf(graph, accesses, ReachingDefinitions.Of(graph, accesses, states), automaticLocals),
             AssignmentsOf(graph, accesses, LiveVariables.Of(graph, accesses, states)));

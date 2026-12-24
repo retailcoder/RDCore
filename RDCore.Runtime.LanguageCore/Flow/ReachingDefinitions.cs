@@ -63,6 +63,56 @@ public sealed class ReachingDefinitions
             .Distinct()];
 
     /// <summary>
+    /// The definitions that may give a variable, or a part of one, the value it has before the instruction at <paramref name="node"/> executes: those of the
+    /// part, of what it is in, and of what is in it, found on the paths back from there. A definition of the part, or of what it is in, ends each path it
+    /// completes on; one of an element whose subscripts are not constants may be of another element, and ends none.
+    /// </summary>
+    /// <param name="states">The error-handling states of the body, whose edges are walked; an instruction no path reaches defines nothing.</param>
+    /// <param name="accesses">The definitions and uses of its variables.</param>
+    /// <param name="node">The offset of an instruction.</param>
+    /// <param name="part">The variable, or the part of it.</param>
+    /// <param name="isSeenByCallees">Whether code of another procedure may write the variable.</param>
+    /// <returns>
+    /// The definitions, in the order of <see cref="DefinitionsAndUses.Definitions"/>, and whether they are all there are: not when code of the project that runs
+    /// on the way (<see cref="DefinitionsAndUses.MayRunProjectCode"/>), by the instruction itself included, may write the variable too.
+    /// </returns>
+    public static (IReadOnlyList<VariableDefinition> Definitions, bool AreAll) Before(
+        ErrorHandlingStates states, DefinitionsAndUses accesses, int node, VariablePart part, bool isSeenByCallees)
+    {
+        var found = new HashSet<VariableDefinition>((IEqualityComparer<VariableDefinition>)ReferenceEqualityComparer.Instance);
+        var areAll = !(isSeenByCallees && accesses.MayRunProjectCode(node));
+        var visited = new HashSet<int> { node };
+        var pending = new Stack<int>([node]);
+        while (pending.TryPop(out var at))
+        {
+            if (states.Graph.Entries.Contains(at))
+            {
+                found.UnionWith(accesses.DefinitionsAt(-1).Where(definition => definition.Variable == part.Variable));
+            }
+
+            foreach (var edge in states.Edges.PredecessorsOf(at).Where(edge => !states.At(edge.From).IsEmpty))
+            {
+                // what an instruction that completes assigns, it assigns last: v = F(v) replaces what F wrote to its argument.
+                var written = accesses.DefinitionsAt(edge.From)
+                    .Where(definition => definition.Variable == part.Variable && part.WrittenAt(definition.Path).MayOverlap).ToArray();
+                var replacing = edge.Kind is ControlFlowEdgeKind.Error ? []
+                    : written.Where(definition => definition.ReplacesPart && part.WrittenAt(definition.Path).Covers).ToArray();
+                found.UnionWith(replacing.Length > 0 ? replacing : written);
+                if (replacing.Length == 0)
+                {
+                    areAll &= !(isSeenByCallees && accesses.MayRunProjectCode(edge.From));
+                    if (visited.Add(edge.From))
+                    {
+                        pending.Push(edge.From);
+                    }
+                }
+            }
+        }
+
+        return ([.. found.OrderBy(definition => definition.Offset)], areAll);
+    }
+
+    /// <summary>
     /// Analyzes a procedure body.
     /// </summary>
     /// <param name="graph">The code paths of the body.</param>

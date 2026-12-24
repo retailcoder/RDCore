@@ -143,6 +143,8 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
         // those the writes of each give it.
         var readSubtypes = ImmutableDictionary.CreateBuilder<SyntaxNodeId, VBType>();
         var assignedSubtypes = ImmutableDictionary.CreateBuilder<SemanticId, VariantSubtypes>();
+        // which additions of each procedure concatenate, whatever path the code takes to them.
+        var concatenations = new Dictionary<SemanticId, ImmutableDictionary<SyntaxNodeId, bool>>();
         foreach (var member in written.Children.OfType<MemberDeclarationNode>())
         {
             // a procedure written once in each #If branch is the one of the live branch, and a header written once in each around one body is the live
@@ -188,13 +190,14 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
                 ? new HashSet<SemanticId>()
                 : scope.Declarations.OfType<VBLocalVariableSymbol>().Where(local => local is { IsStatic: false } and not VBParameterSymbol)
                     .Select(local => local.SemanticId).ToHashSet();
-            var (initialValueReads, unreadAssignments) = VariableFlowAnalysis.Of(model, lowering.InstructionList, session.Symbols.Scopes, automaticLocals);
+            var accesses = DefinitionsAndUses.Of(lowering.InstructionList, model, session.Symbols.Scopes);
+            var (initialValueReads, unreadAssignments) = VariableFlowAnalysis.Of(model, lowering.InstructionList, session.Symbols.Scopes, automaticLocals, accesses);
             IReadOnlySet<SemanticId> variantLocals = scope is null
                 ? new HashSet<SemanticId>()
                 : scope.Declarations.OfType<VBLocalVariableSymbol>()
                     .Where(local => automaticLocals.Contains(local.SemanticId) && local.ResolvedType is VBVariantType)
                     .Select(local => local.SemanticId).ToHashSet();
-            var variants = VariantSubtypeAnalysis.Of(model, lowering.InstructionList, session.Symbols.Scopes, variantLocals);
+            var variants = VariantSubtypeAnalysis.Of(model, lowering.InstructionList, session.Symbols.Scopes, variantLocals, automaticLocals, accesses);
             readSubtypes.AddRange(variants.ReadSubtypes);
             assignedSubtypes.AddRange(variants.Assigned);
             procedureModels.Add(model with
@@ -215,6 +218,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
             if (model.IsValid && swept.Add(procedure.SemanticId))
             {
                 sweepable.Add((procedure, lowering.InstructionList));
+                concatenations.Add(procedure.SemanticId, variants.Concatenations);
             }
         }
 
@@ -281,7 +285,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
         var sweep = sweepable.Count == 0
             ? null
             : ModuleSweep.Prepare(session, syntaxTree.SourceLocation.Uri, sweepable, errorDetails, syntaxTree, module.Uri,
-                readSubtypes.ToImmutable(), moduleModel.Procedures);
+                readSubtypes.ToImmutable(), moduleModel.Procedures, concatenations);
         // and each member with the declarations its annotations are above, which an extension may call it from outside the project by
         // (SemanticModelStore.AcrossProject).
         image.Semantics.Store(moduleModel, sweep is null ? null : sweep.Evaluate, declarationFacts, excludedBranchNames, platforms,
