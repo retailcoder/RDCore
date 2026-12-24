@@ -362,8 +362,6 @@ public static class VariantSubtypeAnalysis
                 // the elements of an array of another type than Variant are of a declared type, unless a Variant holds the array.
                 RedimDeclarationNode { AsType: null, TypeHint: null } redim when !rest.IsEmpty && ReferenceEquals(redim.Target, definition.Expression)
                     => Held.Of(VBEmptyType.TypeInfo),
-                KeywordStatementNode { Token: Tokens.Erase } erase when !rest.IsEmpty && erase.Inputs.Any(input => ReferenceEquals(input, definition.Expression))
-                    => Held.Of(VBEmptyType.TypeInfo),
                 _ => Held.NotKnown,
             };
         }
@@ -389,10 +387,7 @@ public static class VariantSubtypeAnalysis
 
                 if ((DeclaredTypeOf(expression) ?? fact?.ConstantValue?.TypeInfo) is { } type)
                 {
-                    // an object is read as its default member (MS-VBAL §5.6.2.2), of the type that is declared as.
-                    return !Held.IsObject(type) ? Held.Of(type)
-                        : fact?.DefaultMember is { TypeKind: DeclaredTypeKind.Intrinsic, IsArray: false, DeclaredType: VBTypeNames.VBString } ? Held.Of(VBStringType.TypeInfo)
-                        : Held.NotKnown;
+                    return Held.IsObject(type) ? Held.NotKnown : Held.Of(type);
                 }
             }
             else if (DeclaredTypeOf(expression) is VBArrayType { ItemType: not (VBVariantType or VBUnknownType) and var item } && path.Length == 1)
@@ -405,7 +400,9 @@ public static class VariantSubtypeAnalysis
                 case VBUnaryOperatorExpressionNode { Token: OperatorSymbolNames.UnaryArithmeticPrecedenceOp or OperatorSymbolNames.UnaryLetCoerceOp } parentheses:
                     return HeldBy(parentheses.Operand, path, offset);
                 case ArrayExpressionNode array when !path.IsEmpty:
-                    return ElementsOf(array.Elements, optionBase, path, offset);
+                    // the element a constant subscript names, or any of them.
+                    return array.Elements.Where((_, index) => path[0] is not { } step || step == $"({index + optionBase})")
+                        .Aggregate(Held.Nothing, (all, value) => all.Or(HeldBy(value, path.RemoveAt(0), offset)));
                 case VBBinaryOperatorExpressionNode binary:
                     return ResultOf(binary, offset);
                 // the element of an array has no binding: what is bound is a call.
@@ -465,7 +462,6 @@ public static class VariantSubtypeAnalysis
                 return name switch
                 {
                     "STRINGS.SPLIT" or "STRINGS.FILTER" when path.Length == 1 => Held.Of(VBStringType.TypeInfo),
-                    "_HIDDENMODULE.ARRAY" => ElementsOf(arguments, 0, path, offset),
                     _ => Held.NotKnown,
                 };
             }
@@ -497,11 +493,6 @@ public static class VariantSubtypeAnalysis
                     && ((int)constant.AsDouble & (int)VBStrConv.VBFromUnicode) == 0;
             return isText ? Held.Of(VBStringType.TypeInfo) : Held.NotNull;
         }
-
-        // what the array of the values has at the path: the element a constant subscript names, or any of them.
-        private Held ElementsOf(ImmutableArray<ExpressionNode> values, int lowerBound, ImmutableArray<string?> path, int offset)
-            => values.Where((_, index) => path[0] is not { } element || element == $"({index + lowerBound})")
-                .Aggregate(Held.Nothing, (all, value) => all.Or(HeldBy(value, path.RemoveAt(0), offset)));
 
         private bool IsTakenAsVariant(ExpressionNode argument)
             => !_arguments.Value.TryGetValue((argument is NamedArgumentNode named ? named.Value : argument).Identity, out var given)
