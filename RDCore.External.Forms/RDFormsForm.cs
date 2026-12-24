@@ -188,13 +188,7 @@ internal sealed class RDFormsForm : IComponentEventSink
     // control reads back.
     public void Raise(ComponentInstance source, EventDefinition definition, FormValue[] arguments)
     {
-        if (RDFormsUI.Keep(() =>
-        {
-            if (!IsDestroyed)
-            {
-                Raise(source, definition, arguments);
-            }
-        }))
+        if (IsDestroyed || RDFormsUI.Keep(() => Raise(source, definition, arguments)))
         {
             return;
         }
