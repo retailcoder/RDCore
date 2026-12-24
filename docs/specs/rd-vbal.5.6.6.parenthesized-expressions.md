@@ -46,7 +46,7 @@ This deviates from MS-VBAL §5.6.6, which has no exception for a call.
 ### Bound early
 
 A `Sub` or a `Function`, a class's member and a library's member have one rule for a parameter declared `Variant` (recorded in
-Excel, except for the last row given to a `ByVal` parameter):
+Excel, except, for a `ByVal` parameter, the last row, `Nothing` and an object with no default member):
 
 |What is in the parentheses|A `ByVal` parameter|A `ByRef` parameter|
 |---|---|---|
