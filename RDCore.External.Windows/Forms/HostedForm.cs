@@ -70,7 +70,9 @@ internal sealed class HostedForm
     /// <summary>The window the form is in.</summary>
     public IntPtr Window { get; }
 
-    /// <summary>Where the form starts up when it is first shown: what its definition says, until the program says otherwise.</summary>
+    /// <summary>
+    /// Where the form starts up when it is first shown: what its definition says, until the program says otherwise.
+    /// </summary>
     public FormStartUpPosition StartUpPosition { get; set; }
 
     /// <summary>Whether the form is destroyed.</summary>
