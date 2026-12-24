@@ -6,11 +6,13 @@ using RDCore.External.Automation;
 using RDCore.External.Client;
 using RDCore.External.Forms;
 using RDCore.External.Forms.RDForms;
+using RDCore.External.Interaction;
 using RDCore.External.Native;
 using RDCore.Runtime.Support.Host;
 using RDCore.SDK.Platform.Components;
 using RDCore.SDK.Platform.Protocol;
 using RDCore.SDK.Runtime.Abstract.Execution;
+using RDCore.SDK.Runtime.Abstract.StdLib;
 using RDCore.SDK.Runtime.Hosting;
 using RDCore.SDK.Workspace;
 using RDCore.SDK.Workspace.Forms;
@@ -118,6 +120,34 @@ public sealed class StopEndsAHandlersCallTests
             AssertRan(await runAgain().WaitAsync(Bound), ExecutionOutcome.Completed, "told|answered|done");
             Assert.AreEqual(2, host.Running?.Number);
         }, cancelWhen: _ => lab.Called.Task, libraries: LibrariesOf(host), engine: VBExecutionEngine.Interpreter);
+
+        await EndsAsync(running, lab);
+    }
+
+    // the program's own thread is held in a dialog until the handler whose call was ended is done, and only then goes on to its end: the run is ended all the
+    // same, and not left at a break.
+    [TestMethod]
+    public async Task ARunWhoseRequestIsCancelled_IsEnded_WhenItsHandlerIsDoneBeforeTheProgramIs()
+    {
+        using var lab = new EventfulServer { Holds = true };
+        var clock = new HeldExternalHost.ArmedClock();
+        using var host = HostOf(lab, clock);
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dialogs = Substitute.For<IUserInteraction>();
+        dialogs.ShowMessage(default!, default).ReturnsForAnyArgs(_ =>
+        {
+            // asked on the thread that runs the program, which has given its turn up; the handler is in its call by now (Meet).
+            shown.TrySetResult();
+            RunCalls.Current!.WaitForHandlers();
+            return VBMsgBoxResult.VBOK;
+        });
+        var passed = clock.Armed.Task.ContinueWith(_ => clock.PassTheGrace(), TaskScheduler.Default);
+        var libraries = LibrariesOf(host) with { Outside = ExternalHosts.WorldOf(host) with { Interaction = dialogs } };
+        var running = InspectAsync(Listener("Source.Wait"), Program("MsgBox \"wait\""), async (_, first, _) =>
+        {
+            await passed.WaitAsync(Bound);
+            AssertRan(first, ExecutionOutcome.Halted, "told");
+        }, cancelWhen: _ => shown.Task, libraries: libraries, engine: VBExecutionEngine.Interpreter);
 
         await EndsAsync(running, lab);
     }
