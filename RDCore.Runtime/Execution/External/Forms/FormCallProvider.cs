@@ -39,9 +39,10 @@ namespace RDCore.Runtime.Execution.External.Forms;
 /// </para>
 /// <para>
 /// What the form host adds to the form is the window, so the members that are the window's are asked of it: <c>Show</c>, <c>Hide</c>, <c>Visible</c>, the
-/// <c>Caption</c>, which is the window's caption and not the Microsoft Forms form's own, and <c>Left</c>, <c>Top</c>, <c>Width</c> and <c>Height</c>, which are
-/// where the window is and its size. Every other member of the <c>UserForm</c> (<c>Controls</c>, <c>InsideWidth</c>) and every control is the form object's,
-/// called through the automation server as any server object's member is.
+/// <c>Caption</c>, which is the window's caption and not the Microsoft Forms form's own, <c>Left</c>, <c>Top</c>, <c>Width</c> and <c>Height</c>, which are
+/// where the window is and its size, and <c>Move</c>, which sets them together. Every other member of the <c>UserForm</c> (<c>Controls</c>,
+/// <c>InsideWidth</c>) and every control is the form object's, called through the automation server as any server object's member is. A control is itself,
+/// whatever its name.
 /// </para>
 /// <para>
 /// The standard library's <c>Load</c> and <c>Unload</c> are answered here too: <c>Unload</c> asks the form (<c>QueryClose</c>), terminates it, destroys its
@@ -54,8 +55,8 @@ namespace RDCore.Runtime.Execution.External.Forms;
 /// server calls, as it does every other member of the form.
 /// </para>
 /// <para>
-/// 🚧 Not yet: the <c>UserForms</c> collection; the window's own events (<c>Activate</c>, <c>Deactivate</c>, the close button's <c>QueryClose</c>); the form
-/// object's other members (<c>Move</c>, <c>Tag</c>…), which say so.
+/// 🚧 Not yet: the form object's <c>StartUpPosition</c>, <c>Tag</c>, <c>HelpContextID</c>, <c>RightToLeft</c>, <c>PrintForm</c>, <c>WhatsThisMode</c>,
+/// <c>WhatsThisButton</c> and <c>WhatsThisHelp</c>, which raise error 438.
 /// </para>
 /// </remarks>
 /// <param name="session">The session whose forms these are.</param>
@@ -172,7 +173,10 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
             var designer = DesignerOf(identity);
             var visualBasic6 = designer is { HasVisualBasic6FormModel: true };
             var bound = session.ExternalObjects.TryGet(identity, out var owner, out _) && ReferenceEquals(owner, outside.Automation);
-            switch (member.ToUpperInvariant(), kind)
+
+            // a control of the form's designer is itself, whatever its name: it matches none of the arms below, and the automation server is asked for it.
+            var name = request.Member.GetProperty(SymbolProperties.DesignerControl) ? string.Empty : member.ToUpperInvariant();
+            switch (name, kind)
             {
                 case ("NAME", PropertyGet) when !visualBasic6:
                     return RuntimeSemanticsEvaluationResult.Success(new VBStringValue(form));
@@ -195,7 +199,7 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
                 return failed;
             }
 
-            return (member.ToUpperInvariant(), kind) switch
+            return (name, kind) switch
             {
                 ("NAME", PropertyGet) => RuntimeSemanticsEvaluationResult.Success(new VBStringValue(form)),
                 ("SHOW", _) when visualBasic6 => ShowVisualBasic6(hosted, identity, request, resolver),
@@ -209,10 +213,11 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
                     RuntimeSemanticsEvaluationResult.Success(new VBSingleValue(Side(Hosted(() => outside.Forms.GetBounds(hosted)), member))),
                 ("LEFT" or "TOP" or "WIDTH" or "HEIGHT", PropertyLet) when !visualBasic6 =>
                     Hosted(SingleOf(request.Arguments[^1]), side => outside.Forms.SetBounds(hosted, WithSide(outside.Forms.GetBounds(hosted), member, side))),
+                ("MOVE", _) when !visualBasic6 => Move(hosted, request),
 
                 // a member of the VBA form object that the form host does not host raises 438 on a UserForm; a Visual Basic 6.0 form's own object model
                 // has it, and its server calls it.
-                _ when FormObjectMembers.Contains(member) && !visualBasic6 => RuntimeSemanticsEvaluationResult.Error(VBRuntimeErrorInfo.For(
+                _ when FormObjectMembers.Contains(name) && !visualBasic6 => RuntimeSemanticsEvaluationResult.Error(VBRuntimeErrorInfo.For(
                     VBRuntimeErrorId.ObjectDoesntSupportThisPropertyOrMethod, request.CallSite, $"{request.Describe()}: the form host does not host '{member}' yet.")),
 
                 // a control, or a member of the Microsoft Forms UserForm: a member of the form object, which the automation server calls.
@@ -549,6 +554,34 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
         }
 
         return Hosted(() => outside.Forms.Hide(hosted));
+    }
+
+    // Move Left[, Top][, Width][, Height] of a UserForm: each argument given is read as a Single, all of them before the window is touched, and the window is
+    // then moved and sized once; a side left out stays as it is.
+    private RuntimeSemanticsEvaluationResult Move(object hosted, ExternalCallRequest request)
+    {
+        // Left, Top, Width and Height, which follow the form in the arguments.
+        var sides = new float?[4];
+        for (var index = 0; index < sides.Length && index + 1 < request.Arguments.Length; index++)
+        {
+            if (VariantOf(request.Arguments[index + 1]) is { } argument and not VBMissingValue)
+            {
+                var side = ValueConversions.ToNumeric(argument, VBSingleType.TypeInfo, session.Environment.Regional);
+                if (!side.IsSuccess)
+                {
+                    return RuntimeSemanticsEvaluationResult.Error(VBRuntimeErrorInfo.For(side.Error ?? VBRuntimeErrorId.TypeMismatch, request.CallSite,
+                        $"{request.Describe()}: a value of type {argument.TypeInfo.Name} is no position or size."));
+                }
+
+                sides[index] = (float)((VBNumericTypedValue)side.Value!).AsDouble;
+            }
+        }
+
+        return Hosted(() =>
+        {
+            var bounds = outside.Forms.GetBounds(hosted);
+            outside.Forms.SetBounds(hosted, new FormBounds(sides[0] ?? bounds.Left, sides[1] ?? bounds.Top, sides[2] ?? bounds.Width, sides[3] ?? bounds.Height));
+        });
     }
 
     // Show [Modal]: modal when it says vbModal, and as the designer's ShowModal says when it says nothing: a UserForm's is True unless its designer says
