@@ -243,6 +243,14 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
     }
 
     /// <inheritdoc/>
+    public void SetStartUpPosition(object form, Forms.FormStartUpPosition position)
+    {
+        var remote = Live(form);
+        var request = new FormStartUpPositionParams { Target = remote.Handle, Position = position, HandlingEvent = _handlingEvent };
+        _ = Send<FormStartUpPositionParams, ExternalDoneResult>(remote.Incarnation, ExternalProtocol.FormStartUpPosition, request);
+    }
+
+    /// <inheritdoc/>
     public void Leave(object form)
     {
         var remote = Live(form);

@@ -91,6 +91,11 @@ public static class ExternalProtocol
     /// </summary>
     public const string FormBounds = "rdcore/external/forms/bounds";
 
+    /// <summary>
+    /// <c>rdcore/external/forms/startUpPosition</c>: says where a form starts up (<see cref="Forms.IFormHost.SetStartUpPosition"/>).
+    /// </summary>
+    public const string FormStartUpPosition = "rdcore/external/forms/startUpPosition";
+
     /// <summary><c>rdcore/external/forms/leave</c>: the focus leaves a form for good - its active control is exited - as it does when the form is unloaded.</summary>
     public const string FormLeave = "rdcore/external/forms/leave";
 

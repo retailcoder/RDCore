@@ -61,6 +61,7 @@ internal sealed class HostedForm
         _site = new FormSite(window);
         _apartment = apartment;
         _client = definition is { ClientWidth: { } width, ClientHeight: { } height } ? (width, height) : null;
+        StartUpPosition = definition.StartUpPosition;
     }
 
     /// <summary>The form: the automation object its own object model is.</summary>
@@ -68,6 +69,9 @@ internal sealed class HostedForm
 
     /// <summary>The window the form is in.</summary>
     public IntPtr Window { get; }
+
+    /// <summary>Where the form starts up when it is first shown: what its definition says, until the program says otherwise.</summary>
+    public FormStartUpPosition StartUpPosition { get; set; }
 
     /// <summary>Whether the form is destroyed.</summary>
     public bool IsDestroyed { get; private set; }
@@ -364,12 +368,12 @@ internal sealed class HostedForm
     private void Place()
     {
         // a manual form starts up where it is: where the designer block put it, or the program moved it (Excel-measured).
-        if (_definition.StartUpPosition is FormStartUpPosition.WindowsDefault or FormStartUpPosition.Manual)
+        if (StartUpPosition is FormStartUpPosition.WindowsDefault or FormStartUpPosition.Manual)
         {
             return;
         }
 
-        var monitor = _definition.StartUpPosition switch
+        var monitor = StartUpPosition switch
         {
             FormStartUpPosition.CenterScreen => Desktop.MonitorFromPoint(default, Desktop.MONITOR_DEFAULTTOPRIMARY),
             _ => Desktop.MonitorFromWindow(Desktop.GetForegroundWindow(), Desktop.MONITOR_DEFAULTTOPRIMARY),
@@ -387,8 +391,8 @@ internal sealed class HostedForm
 
         // CenterScreen centers the window on its monitor. CenterOwner centers it on the window that owns it: no window of the program does, so the desktop's
         // active window is the owner, or the work area when there is none.
-        var around = _definition.StartUpPosition == FormStartUpPosition.CenterScreen ? info.Monitor : info.WorkArea;
-        if (_definition.StartUpPosition == FormStartUpPosition.CenterOwner && Desktop.GetForegroundWindow() is var owner && owner != IntPtr.Zero && owner != Window)
+        var around = StartUpPosition == FormStartUpPosition.CenterScreen ? info.Monitor : info.WorkArea;
+        if (StartUpPosition == FormStartUpPosition.CenterOwner && Desktop.GetForegroundWindow() is var owner && owner != IntPtr.Zero && owner != Window)
         {
             _ = Desktop.GetWindowRect(owner, out around);
         }

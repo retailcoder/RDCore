@@ -183,6 +183,22 @@ public sealed record class FormBoundsParams : AutomationRequest
 }
 
 /// <summary>
+/// Request for <see cref="ExternalProtocol.FormStartUpPosition"/>: <see cref="IFormHost.SetStartUpPosition"/>.
+/// </summary>
+public sealed record class FormStartUpPositionParams : AutomationRequest
+{
+    /// <summary>
+    /// The handle of the form.
+    /// </summary>
+    public long Target { get; init; }
+
+    /// <summary>
+    /// Where the form starts up.
+    /// </summary>
+    public FormStartUpPosition Position { get; init; }
+}
+
+/// <summary>
 /// Response for <see cref="ExternalProtocol.FormBounds"/>.
 /// </summary>
 public sealed record class FormBoundsResult : ExternalResult

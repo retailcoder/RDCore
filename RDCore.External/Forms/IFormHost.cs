@@ -238,6 +238,20 @@ public interface IFormHost
     void SetBounds(object form, FormBounds bounds);
 
     /// <summary>
+    /// Says where a form starts up, as its <c>StartUpPosition</c> written in code does: a form that was not shown yet is placed by it when it is first shown.
+    /// Nothing moves before that, or afterwards.
+    /// </summary>
+    /// <remarks>
+    /// A host whose forms take no start-up position from the program ignores it, which is what a host does unless it says otherwise.
+    /// </remarks>
+    /// <param name="form">The handle of the form.</param>
+    /// <param name="position">Where it starts up.</param>
+    /// <exception cref="Automation.AutomationException">The handle is not a form of this host, or the form was destroyed.</exception>
+    void SetStartUpPosition(object form, FormStartUpPosition position)
+    {
+    }
+
+    /// <summary>
     /// The focus leaves a form for good, as it does when the form is unloaded: the form is deactivated and closed, and the control that has the focus is left - the
     /// events of the extender MS-VBA wraps it in, its pending update (<c>BeforeUpdate</c>, asked once more when it is cancelled, then <c>AfterUpdate</c> unless it
     /// is cancelled again) and its <c>Exit</c>, whose cancel changes nothing (observed in Excel). The form's window stays until

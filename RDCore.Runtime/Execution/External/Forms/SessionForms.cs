@@ -44,6 +44,7 @@ internal sealed class SessionForms
     private readonly HashSet<VBRuntimeObjectId> _unloading = [];
     private readonly List<VBRuntimeObjectId> _modal = [];
     private readonly HashSet<VBRuntimeObjectId> _loadedVisualBasic6 = [];
+    private readonly Dictionary<VBRuntimeObjectId, FormObjectState> _objectStates = [];
     private bool _holding;
 
     // the form host's side of the pipeline that runs the session's program: what says whether a host can create a form, when a New makes one.
@@ -260,6 +261,7 @@ internal sealed class SessionForms
             _unloading.Clear();
             _modal.Clear();
             _loadedVisualBasic6.Clear();
+            _objectStates.Clear();
             Collection = null;
             FormsCollection = null;
             Monitor.PulseAll(_gate);
@@ -639,6 +641,35 @@ internal sealed class SessionForms
         }
     }
 
+    /// <summary>
+    /// What the program wrote to the members of a form's object: its own for each instance, kept until <see cref="Forget"/>.
+    /// </summary>
+    /// <param name="form">The instance of the form's class.</param>
+    public FormObjectState StateOf(VBRuntimeObjectId form)
+    {
+        lock (_gate)
+        {
+            if (!_objectStates.TryGetValue(form, out var state))
+            {
+                _objectStates[form] = state = new FormObjectState();
+            }
+
+            return state;
+        }
+    }
+
+    /// <summary>
+    /// Drops what was written to a form's object, which is gone.
+    /// </summary>
+    /// <param name="form">The instance of the form's class.</param>
+    public void Forget(VBRuntimeObjectId form)
+    {
+        lock (_gate)
+        {
+            _ = _objectStates.Remove(form);
+        }
+    }
+
     /// <summary>A form is unloaded: it is no longer loaded, and its object is one whose form is gone.</summary>
     public void Unload(VBRuntimeObjectId form)
     {
@@ -665,6 +696,17 @@ internal sealed class SessionForms
             return _loaded.Remove(form);
         }
     }
+}
+
+/// <summary>
+/// What a program wrote to the members of the VBA form object of one instance of a form's class; <see langword="null"/> for a member it did not write.
+/// </summary>
+internal sealed class FormObjectState
+{
+    /// <summary>
+    /// <c>StartUpPosition</c>, as written.
+    /// </summary>
+    public short? StartUpPosition { get; set; }
 }
 
 /// <summary>

@@ -45,6 +45,11 @@ namespace RDCore.Runtime.Execution.External.Forms;
 /// whatever its name.
 /// </para>
 /// <para>
+/// <c>StartUpPosition</c> is what the program wrote to the instance, or else what the designer says. A written value is given to the form host, which places
+/// the window by it when the form is first shown; a value that is none of <see cref="FormStartUpPosition"/>'s reads back as written, and places the form as
+/// <see cref="FormStartUpPosition.CenterOwner"/> does.
+/// </para>
+/// <para>
 /// The standard library's <c>Load</c> and <c>Unload</c> are answered here too: <c>Unload</c> asks the form (<c>QueryClose</c>), terminates it, destroys its
 /// window and lets its default instance go, and leaves an object whose designer's members fail (<see cref="SessionForms"/>).
 /// </para>
@@ -55,8 +60,8 @@ namespace RDCore.Runtime.Execution.External.Forms;
 /// server calls, as it does every other member of the form.
 /// </para>
 /// <para>
-/// 🚧 Not yet: the form object's <c>StartUpPosition</c>, <c>Tag</c>, <c>HelpContextID</c>, <c>RightToLeft</c>, <c>PrintForm</c>, <c>WhatsThisMode</c>,
-/// <c>WhatsThisButton</c> and <c>WhatsThisHelp</c>, which raise error 438.
+/// 🚧 Not yet: the form object's <c>Tag</c>, <c>HelpContextID</c>, <c>RightToLeft</c>, <c>PrintForm</c>, <c>WhatsThisMode</c>, <c>WhatsThisButton</c> and
+/// <c>WhatsThisHelp</c>, which raise error 438.
 /// </para>
 /// </remarks>
 /// <param name="session">The session whose forms these are.</param>
@@ -182,6 +187,8 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
                     return RuntimeSemanticsEvaluationResult.Success(new VBStringValue(form));
                 case ("VISIBLE", PropertyGet) when !bound && !visualBasic6:
                     return RuntimeSemanticsEvaluationResult.Success(new VBBooleanValue(false));
+                case ("STARTUPPOSITION", PropertyGet) when !visualBasic6:
+                    return RuntimeSemanticsEvaluationResult.Success(new VBIntegerValue(StartUpPositionOf(identity, designer)));
 
                 // a program run unattended shows no form, modal or not, in the process or through an external host, and makes none to show: nobody is there to
                 // answer it, and the run fails (IRuntimeSession.RunsUnattended).
@@ -214,6 +221,7 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
                 ("LEFT" or "TOP" or "WIDTH" or "HEIGHT", PropertyLet) when !visualBasic6 =>
                     Hosted(SingleOf(request.Arguments[^1]), side => outside.Forms.SetBounds(hosted, WithSide(outside.Forms.GetBounds(hosted), member, side))),
                 ("MOVE", _) when !visualBasic6 => Move(hosted, request),
+                ("STARTUPPOSITION", PropertyLet) when !visualBasic6 => SetStartUpPosition(hosted, identity, request),
 
                 // a member of the VBA form object that the form host does not host raises 438 on a UserForm; a Visual Basic 6.0 form's own object model
                 // has it, and its server calls it.
@@ -582,6 +590,33 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
             var bounds = outside.Forms.GetBounds(hosted);
             outside.Forms.SetBounds(hosted, new FormBounds(sides[0] ?? bounds.Left, sides[1] ?? bounds.Top, sides[2] ?? bounds.Width, sides[3] ?? bounds.Height));
         });
+    }
+
+    // what the program wrote, or else the designer's; CenterOwner where neither says.
+    private short StartUpPositionOf(VBRuntimeObjectId identity, FormDescriptor? designer)
+        => _forms.StateOf(identity).StartUpPosition ?? (short)(designer?.StartUpPosition ?? (int)FormStartUpPosition.CenterOwner);
+
+    // StartUpPosition = value of a UserForm: the form host is told, for the form's first Show, and the value is then kept as written. A value that is none of
+    // the host's places the form as a designer's such value does (FormDefinition.Of).
+    private RuntimeSemanticsEvaluationResult SetStartUpPosition(object hosted, VBRuntimeObjectId identity, ExternalCallRequest request)
+    {
+        if (VariantOf(request.Arguments[^1]) is not { } argument)
+        {
+            return RuntimeSemanticsEvaluationResult.InternalError();
+        }
+
+        var converted = ValueConversions.ToNumeric(argument, VBIntegerType.TypeInfo, session.Environment.Regional);
+        if (!converted.IsSuccess)
+        {
+            return RuntimeSemanticsEvaluationResult.Error(VBRuntimeErrorInfo.For(converted.Error ?? VBRuntimeErrorId.TypeMismatch, request.CallSite,
+                $"{request.Describe()}: a value of type {argument.TypeInfo.Name} is no start-up position."));
+        }
+
+        var written = (short)ValueConversions.WholeValueOf(converted.Value!)!.Value;
+        var position = Enum.IsDefined((FormStartUpPosition)written) ? (FormStartUpPosition)written : FormStartUpPosition.CenterOwner;
+        var told = Hosted(position, value => outside.Forms.SetStartUpPosition(hosted, value));
+        _forms.StateOf(identity).StartUpPosition = written;
+        return told;
     }
 
     // Show [Modal]: modal when it says vbModal, and as the designer's ShowModal says when it says nothing: a UserForm's is True unless its designer says

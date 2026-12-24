@@ -70,6 +70,7 @@ public sealed class ExternalAutomationService(IAutomationServer platform, Forms.
         channel.Handle<FormParams, FormIsShownResult>(ExternalProtocol.FormIsShown, IsFormShown);
         channel.Handle<FormCaptionParams, FormCaptionResult>(ExternalProtocol.FormCaption, FormCaption);
         channel.Handle<FormBoundsParams, FormBoundsResult>(ExternalProtocol.FormBounds, FormBounds);
+        channel.Handle<FormStartUpPositionParams, ExternalDoneResult>(ExternalProtocol.FormStartUpPosition, SetStartUpPosition);
         channel.Handle<FormParams, ExternalDoneResult>(ExternalProtocol.FormLeave, LeaveForm);
         channel.Handle<FormHoldParams, ExternalDoneResult>(ExternalProtocol.FormHold, HoldForms);
         channel.Handle<FormDoEventsParams, ExternalDoneResult>(ExternalProtocol.FormDoEvents, DoEvents);
@@ -333,6 +334,15 @@ public sealed class ExternalAutomationService(IAutomationServer platform, Forms.
 
         return new FormBoundsResult { Bounds = _forms.GetBounds(form) };
     }, Failed<FormBoundsResult>);
+
+    /// <summary>
+    /// Answers <see cref="ExternalProtocol.FormStartUpPosition"/>.
+    /// </summary>
+    public ExternalDoneResult SetStartUpPosition(FormStartUpPositionParams request) => Answer(request.HandlingEvent, () =>
+    {
+        _forms.SetStartUpPosition(_handles.ObjectOf(request.Target), request.Position);
+        return new ExternalDoneResult();
+    }, Failed<ExternalDoneResult>);
 
     /// <summary>Answers <see cref="ExternalProtocol.AutomationCreate"/>.</summary>
     public AutomationObjectResult Create(AutomationCreateParams request)

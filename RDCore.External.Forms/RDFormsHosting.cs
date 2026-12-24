@@ -183,6 +183,8 @@ public static class RDFormsHosting
 
         public void SetBounds(object form, FormBounds bounds) => HostOf(form).SetBounds(form, bounds);
 
+        public void SetStartUpPosition(object form, FormStartUpPosition position) => HostOf(form).SetStartUpPosition(form, position);
+
         public void Leave(object form) => HostOf(form).Leave(form);
 
         public void Destroy(object form) => HostOf(form).Destroy(form);
