@@ -63,10 +63,10 @@ public sealed partial class RuntimeExpressionEvaluator
     // are given as they are bound with the call, or as they are written. Null when the arguments call nothing and the target nothing either, or reads
     // nothing the target could change: the target is evaluated first. Otherwise what End lets go of. A call bound late is evaluated in the order
     // ArgumentOrder's remarks give (ArgumentOrder.InWrittenOrder); one in an expression whose arguments call nothing is ordered where it is bound
-    // (OrderOf).
+    // (OrderOf). The arguments of an assignment are given with what it assigns, whose accessor says what an index in parentheses is given to.
     private ArgumentCalls? EvaluateArgumentsFirst(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode? target,
         ImmutableArray<BoundArgument> given, ImmutableArray<ExpressionNode> written, bool statement, bool lateBound,
-        out RuntimeSemanticsEvaluationResult? error)
+        out RuntimeSemanticsEvaluationResult? error, (IndexExpressionNode Target, bool IsSet)? assigned = null)
     {
         error = null;
         if (session.CallStack.Current is not CallStackFrame || given.IsDefault && written.IsDefaultOrEmpty || IsAnEvaluatedIndexList(written))
@@ -112,15 +112,10 @@ public sealed partial class RuntimeExpressionEvaluator
             var evaluation = step.CallsOnly ? Evaluation.CallsOnly : order.IsCall(step.Index) ? Evaluation.Whole : Evaluation.Rest;
             if (given.IsDefault)
             {
-                // the parameter an index of an assigned property is given to is not known here: a call in parentheses is made, and what it returned is
-                // read, or given as it is, where the argument is bound to the parameter (EvaluateArgument). The last argument is the value assigned.
-                var value = values[step.Index];
-                if (!lateBound && step.Index < values.Length - 1 && value is not null && IsInParentheses(value) && ArgumentOrder.IsCall(EnclosedBy(value)))
-                {
-                    value = EnclosedBy(value);
-                }
-
-                error = value is not null ? Evaluated(value, evaluation, byValue: false, parameter: null) : null;
+                error = values[step.Index] is { } value
+                    ? Evaluated(value, evaluation, byValue: false, !lateBound && assigned is { } property && IsInParentheses(value)
+                        ? IndexParameterOf(session, context, property.Target, written[step.Index], property.IsSet) : null)
+                    : null;
             }
             else if (given[step.Index] is { Value: { } bound } argument)
             {

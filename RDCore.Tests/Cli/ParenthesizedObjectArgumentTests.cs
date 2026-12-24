@@ -37,7 +37,7 @@ public sealed class ParenthesizedObjectArgumentTests
             "Public Function F(ByRef x As Variant) As String", "    Got = TypeName(x)", "    F = Got", "End Function",
             "Public Property Let PL(ByVal x As Variant)", "    Got = TypeName(x)", "End Property",
             "Public Property Set PS(ByVal x As Variant)", "    Got = TypeName(x)", "End Property")),
-        ("Keeper", ClassModule("Keeper", "Option Explicit", "Public V As Variant")),
+        ("Keeper", ClassModule("Keeper", "Option Explicit", "Public V As Variant", "Public T As Taker")),
     ];
 
     // what the statement gave, its error, how often the default property of h was read, and the type of what v holds after it.
@@ -53,6 +53,7 @@ public sealed class ParenthesizedObjectArgumentTests
             "Private Sub Relay(ByRef x As Variant)", "    o.L (x)", "End Sub",
             "Private Function Made(ByVal x As Variant) As Variant", "    Set Made = x", "End Function",
             "Private Function MadeObject(ByVal x As Object) As Object", "    Set MadeObject = x", "End Function",
+            "Private Function Idx() As Long", "    Idx = 0", "End Function",
             "Private Function Numbered(ByRef x As Variant) As Long", "    x = 7", "End Function",
             "Private Function Filled(ByRef x As Variant) As Long", "    x(0) = 7", "End Function",
             "Public Sub Main()",
@@ -199,6 +200,8 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("h", "t.PM (Made(v))", "HasDef|0|0|HasDef", DisplayName = "a class's ParamArray, what a function As Variant returns")]
     [DataRow("n", "c.Add (d(\"a\")): t.Got = TypeName(c(1))", "NoDef|0|0|NoDef", DisplayName = "Collection.Add, an item with no default member")]
     [DataRow("h", "it.Take (v)", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter of an interface's member")]
+    [DataRow("h", "Set k.T = t: k.T.PI((v)) = 1", "HasDef|0|0|HasDef", DisplayName = "the ByVal index of a property let of a public variable's object")]
+    [DataRow("h", "Set a(0) = v: t.PI((a(Idx()))) = 1", "HasDef|0|0|HasDef", DisplayName = "the ByVal index of a property let, an element whose index calls")]
     public async Task AnObjectInParentheses_GivenToAVariantParameterBoundEarly_IsGivenOrReadWhateverItIs(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
@@ -233,7 +236,7 @@ public sealed class ParenthesizedObjectArgumentTests
         => await AssertInBothEnginesAsync(held, statement, expected);
 
     // what §5.6.6 says of an operand, and what §5.6.9.5 says of a Variant compared with a String. The comparison is not recorded in Excel; the one operand
-    // that is, (v) + 1, gave a Double, 0, with one read, which nothing explains yet.
+    // that is, (v) + 1, gave a Double, 0, with one read: why is not measured.
     [TestMethod]
     [DataRow("h", "w = (v) + 1: t.Got = TypeName(w)", "Long|0|1|HasDef", DisplayName = "an operand")]
     [DataRow("h", "t.Got = ((v) = \"5.0\")", "False|0|1|HasDef", DisplayName = "compared with a String, as text")]

@@ -389,7 +389,7 @@ public sealed class StatementRuntimeSemanticsProvider : IStatementRuntimeSemanti
             return isSet ? ExecuteSetAssignment(session, context, assignment) : ExecuteLetAssignment(session, context, assignment);
         }
 
-        return _expressionEvaluator.WithAccessorArgumentsFirst(session, context, assignment.Target, owner, arguments, assignment.Value,
+        return _expressionEvaluator.WithAccessorArgumentsFirst(session, context, assignment.Target, owner, arguments, assignment.Value, isSet,
             (Provider: this, session, context, assignment, isSet),
             static (state, failed) => failed is { } error
                 ? error.IsInternalError ? RuntimeExecutionOutcome.InternalError : RuntimeExecutionOutcome.Error(error.ErrorInfo!)

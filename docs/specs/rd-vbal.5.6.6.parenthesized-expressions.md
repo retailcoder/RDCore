@@ -55,7 +55,8 @@ Excel):
 |An `Object`, or an object of a class: `P (ob)`, `P (MadeObject())`|What its default member returns|What its default member returns|
 
 An element of an array, a field of a record and a function's own name in its body are treated as a variable is, and a public
-variable of an object as a call. The index of a property that is assigned (`t.P((v)) = 1`) is an argument like another.
+variable of an object as a call. `(v("a"))`, with `v` a `Variant` that holds an object, is treated as an element of an array is, like
+`(v(0))`: this is not measured in Excel. The index of a property that is assigned (`t.P((v)) = 1`) is an argument like another.
 
 A library's parameter is `ByRef` when its type library declares it so, as the `VBA` library does for its `Variant` parameters
 ([**RD-VBAL §5.6.13**](rd-vbal.5.6.13.index-expressions.md)). `k.Add (v)`, with `k` a `Collection`, adds what the default member
@@ -78,8 +79,8 @@ decides (recorded in Excel):
 |`o.M (ob)`, `ob` an `Object` or of a class|What the default member of `ob` returns: error 438 when it has none, error 91 for `Nothing`.|
 
 Any expression declared `Variant` is given this way: an element of an array, a public variable of an object, what a function
-returns. The member is still given a value, so what it assigns to a `ByRef` parameter does not reach `v`. `CallByName` is a call of
-a function of the standard library, whose arguments in parentheses are read whatever they are declared as.
+returns. The member is still given a value, so what it assigns to a `ByRef` parameter does not reach `v`. `CallByName` is a
+function of the standard library, called early: its `ParamArray` is given the arguments as [any `ParamArray`](#bound-early) is.
 
 A class module's member can take the object into a parameter declared as a type other than `Variant`, `Object` or a class, such
 as a `Long`. The object is read there: once, or a type mismatch (error 13) when it has no default member.
