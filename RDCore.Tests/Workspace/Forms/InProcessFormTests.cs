@@ -16,6 +16,7 @@ using RDCore.Forms.Avalonia.Dialogs;
 using RDCore.Runtime.Execution;
 using RDCore.Runtime.Semantics;
 using RDCore.Runtime.Support.Build;
+using RDCore.Runtime.Support.Host;
 using RDCore.SDK.Client;
 using RDCore.SDK.Client.Connection;
 using RDCore.SDK.Platform.Protocol;
@@ -217,9 +218,11 @@ public sealed class InProcessFormTests
 
     private static string Sub(string name, string body) => $"Private Sub {name}\r\n{body.Replace(": ", "\r\n")}\r\nEnd Sub";
 
+    private const string ShownWithForm1 = "Debug.Print \"shown \" & Form1.Text1.Text";
+
     // the program: Form1 holds the server in a WithEvents variable, and the handlers are what a row says they do. Command2 unloads it. Form2 hides as soon
     // as it is shown.
-    private static (string, string, FormDescriptor)[] Forms(string click, string told, string change)
+    private static (string, string, FormDescriptor)[] Forms(string click, string told, string change, string shown = ShownWithForm1)
     {
         var first = Form("Form1", "Private WithEvents Server As Outside.Server", "Private Changing As Boolean",
             Sub("Form_Load()", "Set Server = New Outside.Server"),
@@ -227,32 +230,51 @@ public sealed class InProcessFormTests
             Sub("Command2_Click()", "Debug.Print \"close\": Unload Me"),
             Sub("Server_Told(ByVal Message As String)", $"Debug.Print \"told \" & Message: {told}: Debug.Print \"handled \" & Message"),
             Sub("Text1_Change()", change));
-        var second = Form("Form2", Sub("Form_Resize()", "Debug.Print \"shown \" & Form1.Text1.Text: Me.Hide"));
+        var second = Form("Form2", Sub("Form_Resize()", $"{shown}: Me.Hide"));
         return [("Form1", first, FormDesigner.Read(first)!), ("Form2", second, FormDesigner.Read(second)!)];
     }
 
     private static string Program(string main) => $"Attribute VB_Name = \"Program\"\r\nPublic Sub Main()\r\n{main.Replace(": ", "\r\n")}\r\nEnd Sub\r\n";
 
     private static async Task<(ExecuteResult Result, string[] Printed)> RunAsync(
-        VBExecutionEngine engine, string main, string click, string told, string change, string[] clicks, IAutomationServer? inProcess = null)
+        VBExecutionEngine engine, string main, string click, string told, string change, string[] clicks, IAutomationServer? inProcess = null,
+        string shown = ShownWithForm1, bool formsAcrossThePipe = false, Task? cancelWhen = null, Func<EnvironmentSessionProvider, ExecuteResult, Task>? atItsStop = null)
     {
         Assert.IsNull(_hung, "a program of an earlier test hung, and has the windows' thread");
 
-        // the program's forms are in its process, and its server is across a pipe, unless the test gives one that is in the process too.
-        using var host = ExternalHosts.InThisProcess(new StandInServer(), UnavailableFormHost.Instance);
-        var servers = new RemoteAutomationServer(host);
-        var (automation, hosted) = RDFormsHosting.Compose(inProcess ?? servers, servers, new FormsOptions { Headless = true });
-        var forms = new Used(hosted, form => Click(form, clicks));
-        var world = new ExternalWorld(automation, UnavailableNativeLibraryHost.Instance) { Forms = forms, Interaction = RDFormsHosting.DialogsOf(hosted)! };
+        // the program's forms are in its process, and its server is across a pipe, unless the test gives one that is in the process too; or its forms are across the
+        // pipe with its server, as an external host has them.
+        ExternalHost host;
+        Used forms;
+        ExternalWorld world;
+        if (formsAcrossThePipe)
+        {
+            var (outside, hosted) = RDFormsHosting.Compose(new StandInServer(), UnavailableFormHost.Instance, new FormsOptions { Headless = true });
+            forms = new Used(hosted, form => Click(form, clicks));
+            host = ExternalHosts.InThisProcess(outside, forms);
+            var servers = new RemoteAutomationServer(host);
+            world = new ExternalWorld(servers, UnavailableNativeLibraryHost.Instance) { Forms = servers };
+        }
+        else
+        {
+            host = ExternalHosts.InThisProcess(new StandInServer(), UnavailableFormHost.Instance);
+            var servers = new RemoteAutomationServer(host);
+            var (automation, hosted) = RDFormsHosting.Compose(inProcess ?? servers, servers, new FormsOptions { Headless = true });
+            forms = new Used(hosted, form => Click(form, clicks));
+            world = new ExternalWorld(automation, UnavailableNativeLibraryHost.Instance) { Forms = forms, Interaction = RDFormsHosting.DialogsOf(hosted)! };
+        }
+
+        using var hosting = host;
         ExecuteResult? ran = null;
         try
         {
-            await ModuleWorkspace.InspectAsync([], Program(main), (_, result, _) =>
+            await ModuleWorkspace.InspectAsync([], Program(main), (provider, result, _) =>
             {
                 ran = result;
-                return Task.CompletedTask;
-            }, libraries: new ModuleWorkspace.WorkspaceLibraries(["VB", "VBRUN", "Outside"], Libraries(), Outside: world), language: SupportedLanguages.VB6, engine: engine,
-                forms: Forms(click, told, change)).WaitAsync(Bound);
+                return atItsStop?.Invoke(provider, result) ?? Task.CompletedTask;
+            }, cancelWhen: cancelWhen is null ? null : _ => cancelWhen, debug: atItsStop is not null,
+                libraries: new ModuleWorkspace.WorkspaceLibraries(["VB", "VBRUN", "Outside"], Libraries(), Outside: world), language: SupportedLanguages.VB6, engine: engine,
+                forms: Forms(click, told, change, shown)).WaitAsync(Bound);
         }
         catch (TimeoutException)
         {
@@ -267,11 +289,12 @@ public sealed class InProcessFormTests
     }
 
     private static async Task AssertPrintsAsync(
-        string expected, string main, string click, string told, string change, string[] clicks, IAutomationServer? inProcess = null)
+        string expected, string main, string click, string told, string change, string[] clicks, IAutomationServer? inProcess = null,
+        string shown = ShownWithForm1, bool formsAcrossThePipe = false)
     {
         foreach (var engine in new[] { VBExecutionEngine.Interpreter, VBExecutionEngine.Compiled })
         {
-            var (result, printed) = await RunAsync(engine, main, click, told, change, clicks, inProcess);
+            var (result, printed) = await RunAsync(engine, main, click, told, change, clicks, inProcess, shown, formsAcrossThePipe);
 
             Assert.AreEqual(expected, string.Join(" | ", printed), $"{engine}: {result.Outcome} {result.ErrorMessage}");
             Assert.AreEqual(ExecutionOutcome.Completed, result.Outcome, $"{engine}: {result.ErrorMessage}");
@@ -348,6 +371,87 @@ public sealed class InProcessFormTests
             var (result, printed) = await RunAsync(engine, "Form1.Show", "Err.Raise 5", "", "", ["Command1"]);
 
             Assert.AreEqual((ExecutionOutcome.RuntimeError, 5, "click"), (result.Outcome, result.ErrorNumber, string.Join(" | ", printed)), engine.ToString());
+        }
+    }
+
+    // a handler that unloads the last form, then makes a call that lets other code run, runs to its end; the program ends then, and so does a modal Show (measured
+    // in VB6). Form2 is shown modal once the last form is unloaded, and hides as soon as it is.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    [DataRow("Form1.Show", "Debug.Print \"b\": Server.Say \"x\"", "click | b | clicked", DisplayName = "calls an outside server")]
+    [DataRow("Form1.Show", "Debug.Print \"b\": DoEvents", "click | b | clicked", DisplayName = "calls DoEvents")]
+    [DataRow("Form1.Show", "Set Form1 = Nothing: Debug.Print \"b\": Server.Say \"x\"", "click | b | clicked", DisplayName = "lets go of the form, and calls an outside server")]
+    [DataRow("Form1.Show vbModal: Debug.Print \"main\"", "Debug.Print \"b\": Server.Say \"x\"", "click | b | clicked | main",
+        DisplayName = "calls an outside server, under a modal Show")]
+    [DataRow("Form1.Show", "Form2.Show vbModal: Unload Form2: Debug.Print \"b\": Server.Say \"x\"", "click | shown | b | clicked",
+        DisplayName = "shows another form modal, and calls an outside server")]
+    [DataRow("Form1.Show vbModal: Debug.Print \"main\"", "Form2.Show vbModal: Unload Form2: Debug.Print \"b\": Server.Say \"x\"", "click | shown | b | clicked | main",
+        DisplayName = "shows another form modal, under a modal Show")]
+    public async Task AHandlerThatUnloadsTheLastForm_RunsToItsEnd(string main, string then, string expected)
+    {
+        await AssertPrintsAsync(expected, main, $"Unload Me: {then}", "", "", ["Command1"], shown: "Debug.Print \"shown\"");
+        await AssertPrintsAsync(expected, main, $"Unload Me: {then}", "", "", ["Command1"], shown: "Debug.Print \"shown\"", formsAcrossThePipe: true);
+    }
+
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    [DataRow("End", ExecutionOutcome.Halted, 0, DisplayName = "End")]
+    [DataRow("Err.Raise 5", ExecutionOutcome.RuntimeError, 5, DisplayName = "an error nothing catches")]
+    public async Task WhatEndsTheProgram_AfterItsLastFormIsUnloaded_EndsIt(string then, ExecutionOutcome outcome, int number)
+    {
+        foreach (var acrossThePipe in new[] { false, true })
+        {
+            foreach (var engine in new[] { VBExecutionEngine.Interpreter, VBExecutionEngine.Compiled })
+            {
+                var (result, printed) = await RunAsync(engine, "Form1.Show", $"Unload Me: Server.Say \"x\": {then}", "", "", ["Command1"], formsAcrossThePipe: acrossThePipe);
+
+                Assert.AreEqual((outcome, number, "click"), (result.Outcome, result.ErrorNumber, string.Join(" | ", printed)), $"{engine}, forms across the pipe: {acrossThePipe}");
+            }
+        }
+    }
+
+    // a loop that never ends by itself, with no form left, is what the user stops: whether the program or its handler is the first to see the stop, the run ends.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    public async Task ADoEventsLoop_WithNoFormLeft_IsEndedByAStop()
+    {
+        foreach (var engine in new[] { VBExecutionEngine.Interpreter, VBExecutionEngine.Compiled })
+        {
+            var looping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var server = new StandInServer(() => looping.TrySetResult());
+
+            var (result, printed) = await RunAsync(
+                engine, "Form1.Show", "Unload Me: Do: DoEvents: Server.Await \"x\": Loop", "", "", ["Command1"], server, cancelWhen: looping.Task);
+
+            CollectionAssert.Contains(new[] { ExecutionOutcome.Halted, ExecutionOutcome.Interrupted }, result.Outcome, $"{engine}: {result.ErrorMessage}");
+            Assert.AreEqual("click", string.Join(" | ", printed), engine.ToString());
+        }
+    }
+
+    // a debugger that stops the handler once the last form is unloaded has a program to go on with, or to end.
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    [DataRow(true, DisplayName = "resumed")]
+    [DataRow(false, DisplayName = "ended")]
+    public async Task AHandlerThatStops_AfterItsLastFormIsUnloaded_WaitsForTheDebugger(bool resumed)
+    {
+        foreach (var engine in new[] { VBExecutionEngine.Interpreter, VBExecutionEngine.Compiled })
+        {
+            _ = await RunAsync(engine, "Form1.Show", "Unload Me: Stop", "", "", ["Command1"], atItsStop: async (provider, stopped) =>
+            {
+                Assert.AreEqual(ExecutionOutcome.Suspended, stopped.Outcome, $"{engine}: {stopped.ErrorMessage}");
+                if (resumed)
+                {
+                    var ended = await provider.Execution.ResumeAsync(step: null, CancellationToken.None).WaitAsync(WaitBound);
+                    Assert.AreEqual((ExecutionOutcome.Completed, "clicked"), (ended.Outcome, string.Join(" | ", ended.Output.Select(line => line.Trim()))), engine.ToString());
+                }
+                else
+                {
+                    _ = await provider.Execution.TerminateAsync(wipe: true).WaitAsync(WaitBound);
+                }
+
+                Assert.AreEqual(ProgramState.Idle, provider.Execution.State, engine.ToString());
+            });
         }
     }
 
