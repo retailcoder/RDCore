@@ -271,7 +271,7 @@ public sealed class InProcessFormTests
             await ModuleWorkspace.InspectAsync([], Program(main), (provider, result, _) =>
             {
                 ran = result;
-                return atItsStop?.Invoke(provider, result) ?? Task.CompletedTask;
+                return atItsStop is null ? Task.CompletedTask : atItsStop(provider, result);
             }, cancelWhen: cancelWhen is null ? null : _ => cancelWhen, debug: atItsStop is not null,
                 libraries: new ModuleWorkspace.WorkspaceLibraries(["VB", "VBRUN", "Outside"], Libraries(), Outside: world), language: SupportedLanguages.VB6, engine: engine,
                 forms: Forms(click, told, change, shown)).WaitAsync(Bound);

@@ -309,7 +309,7 @@ internal sealed class SessionForms
         RDCore.External.Forms.IFormHost? host;
         lock (_gate)
         {
-            if (_visualBasic6.Count == 0 || !IsInUse(session))
+            if (!_designers.Values.Any(designer => designer.HasVisualBasic6FormModel) || !IsInUse(session))
             {
                 return null;
             }
