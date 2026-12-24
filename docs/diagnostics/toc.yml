@@ -410,6 +410,8 @@
   href: vbr00481.md
 - name: "VBR00482: Printer error"
   href: vbr00482.md
+- name: "VBR00521: Can't open Clipboard"
+  href: vbr00521.md
 - name: "VBR00735: Can't save file to TEMP"
   href: vbr00735.md
 - name: "VBR00744: Search text not found"

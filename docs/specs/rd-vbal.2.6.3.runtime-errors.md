@@ -190,6 +190,7 @@ A library the platform implements itself is in no `Automation` rule: its calls a
 |[`VBR00463`](../diagnostics/vbr00463.md)|Class not registered on local machine|
 |[`VBR00481`](../diagnostics/vbr00481.md)|Invalid picture|
 |[`VBR00482`](../diagnostics/vbr00482.md)|Printer error|
+|[`VBR00521`](../diagnostics/vbr00521.md)|Can't open Clipboard|
 |[`VBR00735`](../diagnostics/vbr00735.md)|Can't save file to TEMP|
 |[`VBR00744`](../diagnostics/vbr00744.md)|Search text not found|
 |[`VBR00746`](../diagnostics/vbr00746.md)|Replacements too long|

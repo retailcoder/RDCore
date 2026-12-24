@@ -246,6 +246,7 @@ token, which literal, which type) are carried in the diagnostic's verbose detail
 |[VBR00463](vbr00463.md)|Class not registered on local machine|A class is not registered on the local machine|
 |[VBR00481](vbr00481.md)|Invalid picture|A picture is not valid|
 |[VBR00482](vbr00482.md)|Printer error|A printer error occurred|
+|[VBR00521](vbr00521.md)|Can't open Clipboard|The clipboard cannot be read or written, because another program holds it|
 |[VBR00735](vbr00735.md)|Can't save file to TEMP|A file cannot be saved to the temporary directory|
 |[VBR00744](vbr00744.md)|Search text not found|The text searched for is not found|
 |[VBR00746](vbr00746.md)|Replacements too long|The replacement text is too long|
