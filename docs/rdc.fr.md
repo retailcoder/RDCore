@@ -74,6 +74,25 @@ seulement `INTERRUPTION À LA LIGNE` et le numéro de ligne, ou l'erreur à laqu
 sont listées de chaque côté, à partir du prochain démarrage du _shell_; `0` n'en liste aucune. Lors d'un arrêt, vous pouvez taper des instructions comme
 dans le volet _exécution_ du VBIDE, et modifier le programme avant de reprendre.
 
+Mettre fin à un programme qui attend un appel à une procédure `Declare` ou à l'objet d'un serveur d'automatisation met fin à cet appel une demi-seconde
+plus tard, s'il n'est pas terminé : quand un débogueur met fin au programme (Arrêter dans VS Code), ou à un `Ctrl+C` dans `rdc run`. Le programme est
+arrêté sans erreur, et aucun de ses gestionnaires d'erreurs ne s'exécute. Le processus qui fait les appels est arrêté avec l'appel, et l'appel suivant en
+démarre un autre. Tous les objets de ce processus sont perdus : une variable d'une autre session qui en contient un obtient l'erreur 462 à sa prochaine
+utilisation. Un appel en cours d'une autre session échoue aussitôt, avec l'erreur 462, ou 49 pour une procédure `Declare`. Une
+application que le programme a démarrée avec `CreateObject` et qui a son propre processus, comme Excel, reste en cours d'exécution, et peut rester ouverte
+sans fenêtre.
+
+Un appel qui ne fait qu'attendre la fin d'un appel d'une autre session est abandonné, et le processus reste en cours d'exécution : il fait quand même
+l'appel abandonné à son tour. Certains appels ne sont pas interrompus, et le programme s'arrête quand ils sont terminés :
+
+- Un appel qui affiche un formulaire ou qui agit sur sa fenêtre. Un formulaire modal rend la main quand il est masqué.
+- Un appel à une procédure `Declare` d'une [bibliothèque approuvée](specs/rd-vbal.2.3.4.external-host.html#trusted-libraries) qui s'exécute dans le
+  processus.
+- Un appel fait par un espion, ou par une instruction tapée lors d'un arrêt.
+- Un appel fait par une exécution de tests qu'on annule.
+
+`Ctrl+C` dans le _shell_ est une interruption et ne met fin à aucun appel non plus.
+
 Une ligne tapée à l'invite s'exécute sous le débogueur comme avec `RUN` : un `Stop`, un point d'arrêt ou une erreur dans le code qu'elle appelle
 l'arrête là, et `STACK` montre la procédure propre à la ligne sous celle qui s'est arrêtée. Un arrêt dans un module d'un espace de travail liste les
 lignes du module autour de cet arrêt comme `LIST` liste le programme, puis affiche `INTERRUPTION DANS`, le module et sa ligne. Un arrêt à une erreur
@@ -106,7 +125,7 @@ aucun de ses dossiers est refusé, avec la raison pour chacun.
 |`rdc export-library <bibliothèque>`|`xl`|Décrit une bibliothèque de types de cette machine (un fichier comme `scrrun.dll`, son identifiant ou son nom) dans un fichier qu'un projet peut référencer par son nom. `--dependencies` décrit aussi les bibliothèques dont elle dépend.|
 |`rdc compilation [<chemin>]`|`cc`|Indique, pour chaque procédure, si elle s'exécute compilée, ce qui la garde dans l'interpréteur, et ce que l'interpréteur exécute pour elle lorsqu'elle est compilée.|
 |`rdc bench [<chemin>]`|`b`|Chronomètre un espace de travail : son analyse syntaxique, son chargement, son analyse, puis l'exécution de chaque `Public Sub Bench*()` de ses modules standard par le moteur d'exécution configuré, avec ce que chaque cas alloue.|
-|`rdc bench-msvba`|`bm`|Écrit les chiffres de référence MS-VBA des bancs d'essai (`msvba.json`, ou le fichier que nomme `--out`). Il exécute le corpus intégré, les cas d'automatisation d'Excel et les cas Declare dans MS-VBA, dans un Excel masqué, et dans RD-VBA, chacun en tours alternés qui lui sont propres sur cette machine (`--rounds`, 5; `--excel-rounds`, 3, pour les cas d'automatisation d'Excel), exécute chaque cas `--runs` fois par tour (7; `--excel-runs`, 5, pour un cas d'automatisation d'Excel), et retient l'exécution la plus rapide de chaque cas, de chaque côté. `--only corpus,excel,declare` n'exécute que les sections nommées et les réécrit dans le fichier existant. Il requiert Windows, Excel, et le paramètre « Accès approuvé au modèle d'objet du projet VBA » d'Excel; les cas Declare requièrent Excel 64 bits.|
+|`rdc bench-msvba`|`bm`|Écrit les chiffres de référence MS-VBA des bancs d'essai (`msvba.json`, ou le fichier que nomme `--out`). Il exécute le corpus intégré, les cas d'automatisation d'Excel et les cas Declare dans MS-VBA, dans un Excel masqué, et dans RD-VBA, chacun en tours alternés qui lui sont propres sur cette machine (`--rounds`, 5; `--excel-rounds`, 3, pour les cas d'automatisation d'Excel), exécute chaque cas `--runs` fois par tour (7; `--excel-runs`, 5, pour un cas d'automatisation d'Excel), et retient l'exécution la plus rapide de chaque cas, de chaque côté. `--only corpus,excel,declare` n'exécute que les sections nommées et les réécrit dans le fichier existant. Il requiert Windows, Excel, et le paramètre « Accès approuvé au modèle d'objet du projet VBA » d'Excel; les cas Declare requièrent Excel 64 bits. Leur section est sautée, avec un avertissement, et le fichier conserve ses chiffres, lorsque la politique d'exécution ne permet pas que leur bibliothèque soit appelée dans le processus ([Appels Declare](benchmarks/declare-calls.fr.md#de-confiance-dans-le-processus); [Mesurer MS-VBA](benchmarks/index.fr.md#mesurer-ms-vba)).|
 |`rdc describe-ext <extension>`|`x`|Écrit le manifeste d'une extension de la plateforme (voir [Bâtir sur RDCore](building-on-rdcore.fr.md)). `--rid` y inscrit l'identificateur d'exécution pour lequel l'extension a été publiée, comme `win-x64`.|
 |`rdc install`||Installe pour votre compte d'utilisateur la plateforme d'où `rdc` est lancé, et met `rdc` dans votre PATH (ci-dessous). Elle ne prend pas d'espace de travail.|
 |`rdc install <package>`||Installe un paquet d'extension, le `.zip` que joint la publication d'une extension, dans la plateforme d'où `rdc` est lancé (ci-dessous).|
