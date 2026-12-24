@@ -169,14 +169,22 @@ internal sealed class SessionObjectHost : ISessionObjectHost
         }
         else
         {
-            using (_session.Turn.Waiting())
+            try
             {
-                while (!_session.Turn.IsOpenForEvents)
+                using (_session.Turn.Waiting())
                 {
-                    call.Serve(TimeSpan.FromMilliseconds(10));
-                }
+                    while (!_session.Turn.IsOpenForEvents)
+                    {
+                        call.Serve(TimeSpan.FromMilliseconds(10));
+                    }
 
-                _session.Turn.RunEvent(Handle);
+                    _session.Turn.RunEvent(Handle);
+                }
+            }
+            finally
+            {
+                // the program can wait for this call to be done, as for a handler of an event.
+                Forms.SessionForms.Of(_session).EventHandled(_session);
             }
         }
 
