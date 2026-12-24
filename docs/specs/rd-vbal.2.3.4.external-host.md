@@ -59,6 +59,8 @@ from outside its process, so ending the run ends the external host that makes th
 - Otherwise the run ends with no run-time error, whatever `On Error` statement is in effect, and nothing more of the program runs, a handler of an event the call
   raised included. The external host is asked to stop, and is terminated if it is still running about ten seconds later. The next call starts a new
   incarnation meanwhile.
+- The call may be one that a handler of an event makes while the program waits at a stop, or for its forms once its own code is over. It has the same half
+  second, the run is over once the handler is, and nothing more of the handler runs.
 - The external host loses every object it held, those of the other sessions of the environment host included: their next use of one is error 462, and
   their next call to the outside world goes to the new incarnation. A call another session has in progress fails at once: error 462 for a call to an
   object, 49 for a `Declare`d procedure.

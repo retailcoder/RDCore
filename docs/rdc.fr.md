@@ -76,7 +76,8 @@ dans le volet _exécution_ du VBIDE, et modifier le programme avant de reprendre
 
 Mettre fin à un programme qui attend un appel à une procédure `Declare` ou à l'objet d'un serveur d'automatisation met fin à cet appel une demi-seconde
 plus tard, s'il n'est pas terminé : quand un débogueur met fin au programme (Arrêter dans VS Code), ou à un `Ctrl+C` dans `rdc run`. Le programme est
-arrêté sans erreur, et aucun de ses gestionnaires d'erreurs ne s'exécute. Le processus qui fait les appels est arrêté avec l'appel, et l'appel suivant en
+arrêté sans erreur, et aucun de ses gestionnaires d'erreurs ne s'exécute. Il en va de même pour un appel que fait un gestionnaire d'événement alors que le
+code du programme est terminé et que ses formulaires sont encore ouverts. Le processus qui fait les appels est arrêté avec l'appel, et l'appel suivant en
 démarre un autre. Tous les objets de ce processus sont perdus : une variable d'une autre session qui en contient un obtient l'erreur 462 à sa prochaine
 utilisation. Un appel en cours d'une autre session échoue aussitôt, avec l'erreur 462, ou 49 pour une procédure `Declare`. Une
 application que le programme a démarrée avec `CreateObject` et qui a son propre processus, comme Excel, reste en cours d'exécution, et peut rester ouverte
