@@ -145,7 +145,12 @@ internal sealed class EventfulServer : IDisposable
                 Members =
                 [
                     Method("Raise"), Method("Wait"), Method("AskThenWait"), Method("Meet"),
-                    Method("CallBack") with { Parameters = [new ParameterDescription { Name = "Target", Type = "Object", IsByVal = true }] },
+                    new MemberDescription
+                    {
+                        Name = "CallBack",
+                        Kind = MemberKind.Method,
+                        Parameters = [new ParameterDescription { Name = "Target", Type = "Variant", IsByVal = true }],
+                    },
                 ],
                 Events = [new EventDescription { Name = "Told" }, new EventDescription { Name = "Asked" }],
             },
