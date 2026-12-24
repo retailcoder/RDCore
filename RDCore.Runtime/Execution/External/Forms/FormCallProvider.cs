@@ -600,19 +600,8 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
     // the host's places the form as a designer's such value does (FormDefinition.Of).
     private RuntimeSemanticsEvaluationResult SetStartUpPosition(object hosted, VBRuntimeObjectId identity, ExternalCallRequest request)
     {
-        if (VariantOf(request.Arguments[^1]) is not { } argument)
-        {
-            return RuntimeSemanticsEvaluationResult.InternalError();
-        }
-
-        var converted = ValueConversions.ToNumeric(argument, VBIntegerType.TypeInfo, session.Environment.Regional);
-        if (!converted.IsSuccess)
-        {
-            return RuntimeSemanticsEvaluationResult.Error(VBRuntimeErrorInfo.For(converted.Error ?? VBRuntimeErrorId.TypeMismatch, request.CallSite,
-                $"{request.Describe()}: a value of type {argument.TypeInfo.Name} is no start-up position."));
-        }
-
-        var written = (short)ValueConversions.WholeValueOf(converted.Value!)!.Value;
+        // the value has been let-coerced to the Integer the property is declared with, as Left's to a Single.
+        var written = IntegerOf(request.Arguments[^1]);
         var position = Enum.IsDefined((FormStartUpPosition)written) ? (FormStartUpPosition)written : FormStartUpPosition.CenterOwner;
         var told = Hosted(position, value => outside.Forms.SetStartUpPosition(hosted, value));
         _forms.StateOf(identity).StartUpPosition = written;
@@ -681,6 +670,9 @@ public sealed class FormCallProvider(IRuntimeSession session, ExternalWorld outs
 
     private static float SingleOf(IRuntimeValue argument)
         => VBSingleType.TypeInfo.CreateValue(new ValueBindingHandle(argument)) is VBSingleValue { Value: var value } ? value : 0;
+
+    private static short IntegerOf(IRuntimeValue argument)
+        => VBIntegerType.TypeInfo.CreateValue(new ValueBindingHandle(argument)) is VBIntegerValue { Value: var value } ? value : (short)0;
 
     private static string StringOf(IRuntimeValue argument)
         => VBStringType.TypeInfo.CreateValue(new ValueBindingHandle(argument)) is VBStringValue { Value: var text } ? text : string.Empty;
