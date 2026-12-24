@@ -160,6 +160,11 @@ internal sealed class HeldExternalHost : IDisposable
 
                 return new NativeCallResult { Lookup = NativeLookup.Found };
             });
+            _served.Handle<FormHoldParams, ExternalDoneResult>(ExternalProtocol.FormHold, _ =>
+            {
+                owner.Hold();
+                return new ExternalDoneResult();
+            });
             lock (owner._processes)
             {
                 owner._processes.Add(this);

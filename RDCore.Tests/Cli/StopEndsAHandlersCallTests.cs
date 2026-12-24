@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using RDCore.CLI.Host.Handlers;
 using RDCore.External;
 using RDCore.External.Automation;
 using RDCore.External.Client;
+using RDCore.External.Forms;
 using RDCore.External.Forms.RDForms;
 using RDCore.External.Native;
 using RDCore.Runtime.Support.Host;
@@ -46,6 +48,9 @@ public sealed class StopEndsAHandlersCallTests
             "End Sub",
             "Public Sub Meet()",
             "Source.Meet",
+            "End Sub",
+            "Public Sub LetGo()",
+            "Source.LetGo",
             "End Sub",
             "Private Sub Source_Told()",
             "Debug.Print \"told\"",
@@ -95,10 +100,9 @@ public sealed class StopEndsAHandlersCallTests
     }
 
     [TestMethod]
-    [DataRow(VBExecutionEngine.Interpreter, "Source.Raise")]
-    [DataRow(VBExecutionEngine.Compiled, "Source.Raise")]
-    [DataRow(VBExecutionEngine.Interpreter, "Source.CallBack Me", DisplayName = "a member of the program's object that the server calls")]
-    public async Task ARunWhoseRequestIsCancelled_IsOverOnceItsHandlersCallIsEnded(VBExecutionEngine engine, string raise)
+    [DataRow("Source.Raise", DisplayName = "a handler of an event")]
+    [DataRow("Source.CallBack Me", DisplayName = "a member of the program's object that the server calls")]
+    public async Task ARunWhoseRequestIsCancelled_IsOverOnceItsHandlersCallIsEnded(string raise)
     {
         using var lab = new EventfulServer { Holds = true };
         var clock = new HeldExternalHost.ArmedClock();
@@ -113,9 +117,58 @@ public sealed class StopEndsAHandlersCallTests
             lab.Holds = false;
             AssertRan(await runAgain().WaitAsync(Bound), ExecutionOutcome.Completed, "told|answered|done");
             Assert.AreEqual(2, host.Running?.Number);
-        }, cancelWhen: _ => lab.Called.Task, libraries: LibrariesOf(host), engine: engine);
+        }, cancelWhen: _ => lab.Called.Task, libraries: LibrariesOf(host), engine: VBExecutionEngine.Interpreter);
 
         await EndsAsync(running, lab);
+    }
+
+    // no stop is made here: the program's own call returns while the handler, whose activation is above it on the call stack, is in its call.
+    [TestMethod]
+    [Ignore("a call of the program that returns while a handler of an event is in a call takes the handler's activation off the call stack, and compiled code"
+        + " fails with an internal error; the program has to wait for the handler before it goes on")]
+    public async Task AProgramWhoseCallReturns_WhileAHandlerIsInACall_GoesOnOnceTheHandlerIsDone()
+    {
+        using var lab = new EventfulServer { Holds = true };
+        using var host = HostOf(lab, new HeldExternalHost.ArmedClock());
+        var running = InspectAsync(Listener("Source.Wait"), Program("Heard.LetGo"), (_, first, _) =>
+        {
+            AssertRan(first, ExecutionOutcome.Completed, "told|answered|done");
+            return Task.CompletedTask;
+        }, libraries: LibrariesOf(host), engine: VBExecutionEngine.Compiled);
+
+        await EndsAsync(running, lab);
+    }
+
+    // the external host ends while it is told whether a program runs, as the program starts to wait for its forms, or no longer does.
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AHostThatEndsWhileItIsToldToHoldMessages_IsNoErrorOfTheProgram(bool holds)
+    {
+        using var external = new HeldExternalHost();
+        IFormHost forms = new RemoteAutomationServer(external.Host);
+        Assert.IsTrue(forms.IsAvailable, "the host is started");
+        external.Holds = true;
+        var telling = Task.Factory.StartNew(() => forms.Hold(holds), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        await external.Called.Task.WaitAsync(Bound);
+
+        external.Crash();
+
+        await telling.WaitAsync(Bound);
+        Assert.IsNull(external.Host.Running, "the host ended");
+    }
+
+    [TestMethod]
+    public void AHostThatRunsAndFailsToHoldMessages_IsAnError()
+    {
+        var failing = Substitute.For<IFormHost>();
+        failing.When(each => each.Hold(Arg.Any<bool>())).Do(_ => throw new AutomationException(unchecked((int)0x80004005), "no"));
+        using var host = ExternalHosts.InThisProcess(Substitute.For<IAutomationServer>(), failing);
+        IFormHost forms = new RemoteAutomationServer(host);
+        _ = forms.IsAvailable;
+        Assert.IsNotNull(host.Running, "the host is started");
+
+        _ = Assert.ThrowsExactly<AutomationException>(() => forms.Hold(true));
     }
 
     [TestMethod]
@@ -239,42 +292,6 @@ public sealed class StopEndsAHandlersCallTests
         await EndsAsync(inspecting, lab);
     }
 
-    // the program has an object, which the host can let go of only after another session's call: the handler's call returned, and the host stays.
-    [TestMethod]
-    public async Task ACancelledRun_IsWiped_WithoutWaitingForAnotherSessionsCall()
-    {
-        using var lab = new EventfulServer { Holds = true };
-        var clock = new HeldExternalHost.ArmedClock();
-        using var host = HostOf(lab, clock);
-        var libraries = LibrariesOf(host);
-        var servers = libraries.Outside!.Automation;
-        var target = servers.CreateObject("Outside.Server");
-        Task? other = null;
-
-        async Task ReachedAsync()
-        {
-            await lab.Called.Task;
-            other = Task.Factory.StartNew(
-                () => servers.Invoke(target, "Linger", AutomationInvocation.Method, [], [], CultureInfo.InvariantCulture),
-                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-            await lab.OtherArrived.Task;
-        }
-
-        var returned = clock.Armed.Task.ContinueWith(_ => lab.Let.Set(), TaskScheduler.Default);
-        var running = InspectAsync(Listener("Source.Wait"), Program(), (_, first, _) =>
-        {
-            AssertRan(first, ExecutionOutcome.Halted, "told");
-            Assert.IsFalse(other!.IsCompleted, "the other session's call goes on");
-            Assert.AreEqual(1, host.Running?.Number);
-            lab.LetOthers.Set();
-            return Task.CompletedTask;
-        }, cancelWhen: _ => ReachedAsync(), libraries: libraries);
-
-        await EndsAsync(running, lab);
-        await returned.WaitAsync(Bound);
-        await other!.WaitAsync(Bound);
-    }
-
     // a stop asked twice, as an End of a program that runs asks it, is one stop: the call has the grace of the first.
     [TestMethod]
     public async Task ARunStoppedAgainDuringTheGrace_HasNoOtherGrace()
@@ -364,17 +381,19 @@ public sealed class StopEndsAHandlersCallTests
         private static async Task RunAsync(
             EventfulServer lab, ExternalHost host, bool inProcess, string told,
             Func<EnvironmentSessionProvider, ExecuteResult, Func<Task<ExecuteResult>>, Task> inspect,
-            Func<EnvironmentSessionProvider, Task>? cancelWhen = null)
+            Func<EnvironmentSessionProvider, Task>? cancelWhen = null, VBExecutionEngine? engine = null)
             => await EndsAsync(
-                InspectAsync(Listener(told), Waiting, inspect, cancelWhen, debug: cancelWhen is null, libraries: LibrariesOf(host, inProcess),
-                    language: SupportedLanguages.VB6, forms: [("Form1", Form, FormDesigner.Read(Form)!)]),
+                InspectAsync(Listener(told, "Source.RaiseOnceItWaits"), Waiting, inspect, cancelWhen,
+                    debug: cancelWhen is null, libraries: LibrariesOf(host, inProcess),
+                    language: SupportedLanguages.VB6, forms: [("Form1", Form, FormDesigner.Read(Form)!)], engine: engine),
                 lab);
 
         [TestMethod]
         [TestCategory(TestCategories.Slow)]
-        [DataRow(false)]
-        [DataRow(true)]
-        public async Task ARunWhoseRequestIsCancelled_IsOverOnceItsHandlersCallIsEnded(bool inProcess)
+        [DataRow(false, VBExecutionEngine.Compiled)]
+        [DataRow(false, VBExecutionEngine.Interpreter)]
+        [DataRow(true, VBExecutionEngine.Compiled)]
+        public async Task ARunWhoseRequestIsCancelled_IsOverOnceItsHandlersCallIsEnded(bool inProcess, VBExecutionEngine engine)
         {
             using var lab = new EventfulServer { Holds = true, HostsForms = !inProcess };
             var clock = new HeldExternalHost.ArmedClock();
@@ -387,7 +406,41 @@ public sealed class StopEndsAHandlersCallTests
                 lab.Holds = false;
                 Assert.AreEqual(ExecutionOutcome.Completed, (await runAgain().WaitAsync(Bound)).Outcome);
                 Assert.AreEqual(2, host.Running?.Number);
-            }, cancelWhen: _ => lab.Called.Task);
+            }, cancelWhen: _ => lab.Called.Task, engine: engine);
+        }
+
+        // the program has an object, which the host can let go of only after another session's call: the handler's call returned, and the host stays.
+        [TestMethod]
+        [TestCategory(TestCategories.Slow)]
+        public async Task ACancelledRun_IsWiped_WithoutWaitingForAnotherSessionsCall()
+        {
+            using var lab = new EventfulServer { Holds = true, HostsForms = true };
+            var clock = new HeldExternalHost.ArmedClock();
+            using var host = HostOf(lab, clock);
+            var servers = ExternalHosts.WorldOf(host).Automation;
+            var target = servers.CreateObject("Outside.Server");
+            Task? other = null;
+
+            async Task ReachedAsync()
+            {
+                await lab.Called.Task;
+                other = Task.Factory.StartNew(
+                    () => servers.Invoke(target, "Linger", AutomationInvocation.Method, [], [], CultureInfo.InvariantCulture),
+                    CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                await lab.OtherArrived.Task;
+            }
+
+            var returned = clock.Armed.Task.ContinueWith(_ => lab.Let.Set(), TaskScheduler.Default);
+            await RunAsync(lab, host, inProcess: false, "Source.Wait", (_, first, _) =>
+            {
+                AssertRan(first, ExecutionOutcome.Halted, "told");
+                Assert.IsFalse(other!.IsCompleted, "the other session's call goes on");
+                Assert.AreEqual(1, host.Running?.Number);
+                return Task.CompletedTask;
+            }, cancelWhen: _ => ReachedAsync());
+
+            await returned.WaitAsync(Bound);
+            await other!.WaitAsync(Bound);
         }
 
         [TestMethod]

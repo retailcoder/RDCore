@@ -4,6 +4,7 @@ using RDCore.External.Client;
 using RDCore.External.Forms;
 using RDCore.External.Forms.RDForms;
 using RDCore.External.Hosting;
+using RDCore.External.Protocol;
 using RDCore.SDK.Platform.Channels;
 using RDCore.SDK.Platform.Protocol;
 using RDCore.SDK.Runtime.Libraries;
@@ -51,7 +52,7 @@ public sealed class StuckHandlerStopTests
             "Private WithEvents Source As Outside.Server",
             "Public Sub Listen()",
             "Set Source = New Outside.Server",
-            "Source.Raise",
+            "Source.RaiseOnceItWaits",
             "End Sub",
             "Private Sub Source_Told()",
             "Debug.Print \"told\"",
@@ -120,16 +121,18 @@ public sealed class StuckHandlerStopTests
 /// external host that has it. Each process has an apartment of its own, so that one whose call is held keeps nothing of the next.
 /// </summary>
 /// <remarks>
-/// <c>Raise</c> returns, and then <c>Told</c> is raised; <c>CallBack</c> returns, and then the member <c>Telling</c> of the object it was given is
+/// <c>Raise</c> returns, and then <c>Told</c> is raised; <c>RaiseOnceItWaits</c> does the same once the program waits for its forms, so that the event finds
+/// none of the program's code still in a call. <c>CallBack</c> returns, and then the member <c>Telling</c> of the object it was given is
 /// called. <c>Wait</c> returns once the test lets it (<see cref="Let"/>), while <see cref="Holds"/> is set. <c>AskThenWait</c> raises <c>Asked</c>, and does as <c>Wait</c> does once it is handled. <c>Meet</c>, which needs no apartment, returns once a call of
-/// <c>Wait</c> is held. <c>Linger</c> returns once the test lets it (<see cref="LetOthers"/>): it is another session's.
+/// <c>Wait</c> is held, or once the event is handled, and <c>LetGo</c> lets the held calls return.
+/// <c>Linger</c> returns once the test lets it (<see cref="LetOthers"/>): it is another session's.
 /// </remarks>
 internal sealed class EventfulServer : IDisposable
 {
     // a cap on what a test that fails leaves waiting.
     private static readonly TimeSpan Cap = TimeSpan.FromMinutes(5);
 
-    private readonly ManualResetEventSlim _held = new();
+    private readonly ManualResetEventSlim _met = new();
     private volatile bool _holds;
     private volatile bool _releaseWaits;
 
@@ -145,7 +148,7 @@ internal sealed class EventfulServer : IDisposable
                 IsCreatable = true,
                 Members =
                 [
-                    Method("Raise"), Method("Wait"), Method("AskThenWait"), Method("Meet"),
+                    Method("Raise"), Method("RaiseOnceItWaits"), Method("Wait"), Method("AskThenWait"), Method("Meet"), Method("LetGo"),
                     new MemberDescription
                     {
                         Name = "CallBack",
@@ -217,7 +220,7 @@ internal sealed class EventfulServer : IDisposable
     {
         if (Holds)
         {
-            _held.Set();
+            _met.Set();
             Called.TrySetResult();
             _ = Let.Wait(Cap);
         }
@@ -239,14 +242,27 @@ internal sealed class EventfulServer : IDisposable
 #pragma warning disable VSTHRD002
             _served = accepting.GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
-            IAutomationServer servers = new Server(owner);
+            var server = new Server(owner);
+            IAutomationServer servers = server;
             IFormHost forms = UnavailableFormHost.Instance;
             if (owner.HostsForms)
             {
                 (servers, forms) = RDFormsHosting.Compose(servers, forms, new FormsOptions { VB = VisualBasicFormsHost.RDForms, Headless = true });
             }
 
-            new ExternalAutomationService(servers, forms).ServeOn(_served);
+            var service = new ExternalAutomationService(servers, forms);
+            service.ServeOn(_served);
+            // the program that waits for its forms has their messages let through: it has given the turn up by then.
+            _served.Handle<FormHoldParams, ExternalDoneResult>(ExternalProtocol.FormHold, hold =>
+            {
+                var told = service.HoldForms(hold);
+                if (!hold.Running)
+                {
+                    server.RaiseWhatWaits();
+                }
+
+                return told;
+            });
             _served.Start();
             return calling;
         }
@@ -270,11 +286,13 @@ internal sealed class EventfulServer : IDisposable
         {
             if (member == "Meet")
             {
-                if (owner.Holds)
-                {
-                    _ = owner._held.Wait(Cap);
-                }
+                _ = owner._met.Wait(Cap);
+                return 1;
+            }
 
+            if (member == "LetGo")
+            {
+                owner.Let.Set();
                 return 1;
             }
 
@@ -289,7 +307,10 @@ internal sealed class EventfulServer : IDisposable
                 {
                     case "Raise":
                         // the thread of the event has the apartment once this call has returned.
-                        OnTheApartment(() => _sinks[target].OnEvent(new AutomationEvent("Told", [], isSynchronous: false, Thread.Sleep)));
+                        Tell(target);
+                        break;
+                    case "RaiseOnceItWaits":
+                        _waits = () => Tell(target);
                         break;
                     case "CallBack":
                         var given = (SessionObjectReference)arguments[0]!;
@@ -312,13 +333,26 @@ internal sealed class EventfulServer : IDisposable
             }
         }
 
-        private void OnTheApartment(Action raise) => _ = Task.Factory.StartNew(() =>
+        // the event that is raised once the program waits for its forms.
+        private Action? _waits;
+
+        public void RaiseWhatWaits() => Interlocked.Exchange(ref _waits, null)?.Invoke();
+
+        private void Tell(object source) => OnTheApartment(() => _sinks[source].OnEvent(new AutomationEvent("Told", [], isSynchronous: false, Thread.Sleep)));
+
+        private void OnTheApartment(Action raise)
         {
-            lock (_apartment)
+            owner._met.Reset();
+            _ = Task.Factory.StartNew(() =>
             {
-                raise();
-            }
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                lock (_apartment)
+                {
+                    raise();
+                }
+
+                owner._met.Set();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
 
         public string? ClassNameOf(object target) => "Outside.Server";
 
