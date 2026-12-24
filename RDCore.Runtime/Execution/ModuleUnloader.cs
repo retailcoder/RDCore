@@ -46,7 +46,6 @@ public sealed class ModuleUnloader(IRuntimeSession session, ProgramImage image)
             }
         }
 
-        (session.Symbols as SessionSymbols)?.ForgetSizes(declared);
         image.Unload(moduleUri);
         image.Semantics.Remove(moduleUri);
         return undefined;
