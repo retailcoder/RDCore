@@ -1,4 +1,5 @@
 ﻿using RDCore.External.Automation;
+using RDCore.External.Client;
 using RDCore.Runtime.LanguageCore.StdLib.Abstract;
 using RDCore.Runtime.LanguageCore.Static;
 using RDCore.Runtime.StdLib;
@@ -146,6 +147,8 @@ internal sealed class SessionObjectHost : ISessionObjectHost
     /// <inheritdoc/>
     public object? Invoke(SessionObjectCall call)
     {
+        // a stopped run waits for what the server called as it does for a handler of an event.
+        using var handling = RunCalls.Handling();
         object? returned = null;
         AutomationException? failure = null;
         void Handle()

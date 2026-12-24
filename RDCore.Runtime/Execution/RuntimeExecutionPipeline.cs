@@ -125,27 +125,23 @@ public sealed class RuntimeExecutionPipeline
         }
         finally
         {
-            WaitForStoppedHandlers(end);
+            WaitForStoppedHandlers();
         }
     }
 
     // a run that is stopped while a handler of its events is in a call to the external host, on a thread of its own, is not over until that handler is done:
     // the call is ended once its grace is over only for as long as the run is in progress, and whatever the external host is asked next would wait for it.
-    private void WaitForStoppedHandlers(CancellationToken end)
+    private void WaitForStoppedHandlers()
     {
         if (Calls is not { AwaitsHandlers: true } calls)
         {
             return;
         }
 
-        // nothing more of the program runs while the turn is given up, neither what is left of the handler nor another event's. A run that is ended at a stop
-        // is not cancelled, and a break alone lets an event's handler begin: it is ended as an End ends it.
-        if (!end.IsCancellationRequested || _session.Halt.Pending is null)
-        {
-            _session.Halt.Clear();
-            _session.Halt.Request(RuntimeHaltKind.End);
-        }
-
+        // nothing more of the program runs while the turn is given up, neither what is left of the handler nor another event's: the program is ended as an End
+        // ends it. A break alone, which is what stopped its own thread, lets both go on.
+        _session.Halt.Clear();
+        _session.Halt.Request(RuntimeHaltKind.End);
         using (_session.Turn.Yield())
         {
             calls.WaitForHandlers();

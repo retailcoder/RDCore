@@ -1,4 +1,5 @@
 ﻿using RDCore.External.Automation;
+using RDCore.External.Client;
 using RDCore.SDK.Model;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
@@ -91,6 +92,9 @@ internal sealed class ServerEventRouter(
     /// <inheritdoc/>
     public void OnEvent(AutomationEvent raised)
     {
+        // a stopped run that waits for the handlers waits until they are done with its forms too (Ended).
+        using var handling = RunCalls.Handling();
+
         // the thread the event was raised on is served while the event waits - for the turn, or for a stop of the program to be over - and while a handler of it
         // waits at a stop itself.
         if (raised.IsSynchronous)

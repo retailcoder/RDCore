@@ -283,7 +283,6 @@ internal sealed class SessionTurn : ISessionTurn
             (_role.Value, _serve.Value) = (role, serve);
             try
             {
-                using var handling = RunCalls.Handling();
                 handle();
             }
             finally
