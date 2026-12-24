@@ -46,9 +46,11 @@ public sealed class RunCalls(ExternalHost host)
     private volatile bool _wasCut;
     private ITimer? _grace;
 
-    // whether the run is in progress with what ends it, and how many threads handle an event of it whose handlers it waits for once it is stopped.
+    // whether the run is in progress with what ends it, how many threads handle an event of it whose handlers it waits for once it is stopped, and whether one
+    // it was to wait for is done.
     private bool _runs;
     private int _handlers;
+    private bool _handlerDone;
 
     /// <summary>
     /// The run whose code the current thread runs, if one does.
@@ -157,15 +159,16 @@ public sealed class RunCalls(ExternalHost host)
     }
 
     /// <summary>
-    /// Whether the run was stopped while handlers of its events were in a call to the external host, and they are not done yet.
+    /// Whether the run was stopped while handlers of its events were in a call to the external host. It stays so once they are done, until the run is over: how
+    /// the run ends does not depend on which of its threads is first.
     /// </summary>
-    public bool AwaitsHandlers
+    public bool StoppedAHandler
     {
         get
         {
             lock (_gate)
             {
-                return IsStopped && _handlers > 0;
+                return IsStopped && (_handlers > 0 || _handlerDone);
             }
         }
     }
@@ -221,6 +224,7 @@ public sealed class RunCalls(ExternalHost host)
         lock (_gate)
         {
             _handlers--;
+            _handlerDone |= IsStopped;
             Monitor.PulseAll(_gate);
         }
     }
@@ -261,6 +265,7 @@ public sealed class RunCalls(ExternalHost host)
             _end = default;
             _ending = false;
             _isCut = false;
+            _handlerDone = false;
         }
     }
 

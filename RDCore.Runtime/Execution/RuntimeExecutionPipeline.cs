@@ -133,11 +133,12 @@ public sealed class RuntimeExecutionPipeline
     // the call is ended once its grace is over only for as long as the run is in progress, and whatever the external host is asked next would wait for it.
     private void WaitForStoppedHandlers()
     {
-        if (Calls is not { AwaitsHandlers: true } calls)
+        if (Calls is not { StoppedAHandler: true } calls)
         {
             return;
         }
 
+        // a handler that is done already can have left a break, as its call was cut: it is not how the program ends either.
         // nothing more of the program runs while the turn is given up, neither what is left of the handler nor another event's: the program is ended as an End
         // ends it. A break alone, which is what stopped its own thread, lets both go on.
         _session.Halt.Clear();

@@ -111,6 +111,14 @@ public sealed class ExternalHost : IDisposable
                 return running;
             }
 
+            // a run that was stopped makes no other call, so none is started for it: what it asks is refused as a call of it is.
+            if (RunCalls.Current is { IsStopped: true } stopped)
+            {
+                stopped.Calling();
+                stopped.Cut();
+                throw new ExternalHostUnavailableException(new ExternalHostStoppedException());
+            }
+
             // a process that cannot be made is a host that could not be started, as one that fails to come up is.
             IExternalHostProcess process;
             try
