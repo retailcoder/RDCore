@@ -9,7 +9,7 @@ namespace RDCore.Tests.External;
 
 /// <summary>
 /// A form's <c>StartUpPosition</c> written in code reaches the host that made the form: through the routing host of an external host, and over the wire to an
-/// external host. The form hosts are stand-ins: these run on any platform.
+/// external host, over a named pipe (Slow). The form hosts are stand-ins: these run on any platform.
 /// </summary>
 [TestClass]
 [TestCategory("External host")]
@@ -29,6 +29,7 @@ public sealed class StartUpPositionHostingTests
 
     // Manual is the enum's zero and WindowsDefault is not: a position lost on the way reads as the one and not the other.
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     [DataRow(FormStartUpPosition.Manual)]
     [DataRow(FormStartUpPosition.WindowsDefault)]
     public void StartUpPosition_ReachesTheExternalHostsForm(FormStartUpPosition position)

@@ -13,7 +13,8 @@ namespace RDCore.Tests.Workspace.Forms;
 /// <summary>
 /// The members of the VBA form object of a UserForm (<see cref="FormObject"/>): each one declared on a form's class is answered, or is in the list here of those
 /// that are not yet; <c>Move</c> moves and sizes the form's window; <c>StartUpPosition</c> is the instance's, and the form host is told it; and a control named
-/// like one of them is the control. A stand-in server and form host have no window: these run on any platform.
+/// like one of them is the control. A stand-in server and form host have no window: these run on any platform. Each case is a workspace run of its own, so all
+/// but the test of the declared members are in the Slow category.
 /// </summary>
 [TestClass]
 public sealed class FormObjectMembersTests
@@ -90,6 +91,7 @@ public sealed class FormObjectMembersTests
 
     // the stand-in's window is at 10, 20 and is 300 by 200.
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     [DataRow("f.Move 100", "Set 100 20 300 200", DisplayName = "Left alone")]
     [DataRow("f.Move 100, 50", "Set 100 50 300 200", DisplayName = "Left and Top")]
     [DataRow("f.Move 100, 50, 310", "Set 100 50 310 200", DisplayName = "three")]
@@ -109,6 +111,7 @@ public sealed class FormObjectMembersTests
     }
 
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     [DataRow("f.Move \"abc\"", "13", DisplayName = "the first is no number")]
     [DataRow("f.Move 10, 20, \"abc\"", "13", DisplayName = "the third is no number")]
     [DataRow("f.Move 10, Null", "94", DisplayName = "Null")]
@@ -125,6 +128,7 @@ public sealed class FormObjectMembersTests
     }
 
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     public async Task StartUpPosition_IsWhatWasWrittenToTheInstance_AndTheDesignersForAnother()
     {
         var printed = await RunPanelAsync(new StandInForms(), [], "2", [],
@@ -135,6 +139,7 @@ public sealed class FormObjectMembersTests
     }
 
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     public async Task StartUpPosition_OfADesignerThatSaysNone_IsCenterOwner()
     {
         var printed = await RunAsync(new StandInForms(), [], "Dim f As Panel", "Set f = New Panel", "Debug.Print f.StartUpPosition");
@@ -143,6 +148,7 @@ public sealed class FormObjectMembersTests
     }
 
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     public async Task StartUpPosition_OfADefaultInstanceMadeAgainAfterUnload_IsTheDesigners()
     {
         var printed = await RunPanelAsync(new StandInForms(), [], "2", [],
@@ -152,6 +158,7 @@ public sealed class FormObjectMembersTests
     }
 
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     public async Task StartUpPosition_IsStillTheWrittenOne_InUserFormTerminate()
     {
         var printed = await RunPanelAsync(new StandInForms(), [], null,
@@ -163,6 +170,7 @@ public sealed class FormObjectMembersTests
 
     // a value that is none of the four is kept as written, and the host is told what a designer's such value makes it.
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     [DataRow("f.StartUpPosition = 0", "Manual", "0", DisplayName = "Manual")]
     [DataRow("f.StartUpPosition = \"3\"", "WindowsDefault", "3", DisplayName = "a numeric string")]
     [DataRow("Set o = f: o.StartUpPosition = 2", "CenterScreen", "2", DisplayName = "late bound")]
@@ -179,6 +187,7 @@ public sealed class FormObjectMembersTests
     }
 
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     [DataRow("f.StartUpPosition = \"x\"", "13", DisplayName = "no number")]
     [DataRow("f.StartUpPosition = Null", "94", DisplayName = "Null")]
     [DataRow("f.StartUpPosition = 40000", "6", DisplayName = "past an Integer")]
@@ -193,7 +202,38 @@ public sealed class FormObjectMembersTests
         Assert.IsEmpty(forms.Calls, string.Join(" | ", forms.Calls));
     }
 
+    // the value reaches the form host whatever the variable it is written from holds it as, assigned or through CallByName.
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    public async Task StartUpPosition_WrittenFromAVariableOfAnyType_IsGivenToTheFormHost()
+    {
+        var forms = new StandInForms();
+
+        var printed = await RunAsync(forms, [],
+            "Dim f As Panel, o As Object, n As Integer, l As Long, s As String, v As Variant",
+            "On Error Resume Next", "Set f = New Panel", "Set o = f", "n = 2: l = 3: s = \"0\": v = 2",
+            "f.StartUpPosition = n: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "f.StartUpPosition = l: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "f.StartUpPosition = s: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "f.StartUpPosition = v: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "CallByName f, \"StartUpPosition\", VbLet, l: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "CallByName f, \"StartUpPosition\", VbLet, s: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "CallByName f, \"StartUpPosition\", VbLet, n: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "v = 3: CallByName f, \"StartUpPosition\", VbLet, v: Debug.Print Err.Number & \" \" & f.StartUpPosition",
+            "o.StartUpPosition = s: Debug.Print Err.Number & \" \" & f.StartUpPosition");
+
+        CollectionAssert.AreEqual(new[] { "0 2", "0 3", "0 0", "0 2", "0 3", "0 0", "0 2", "0 3", "0 0" }, printed, string.Join(" | ", printed));
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                "Start CenterScreen", "Start WindowsDefault", "Start Manual", "Start CenterScreen",
+                "Start WindowsDefault", "Start Manual", "Start CenterScreen", "Start WindowsDefault", "Start Manual",
+            },
+            forms.Calls, string.Join(" | ", forms.Calls));
+    }
+
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     public async Task StartUpPosition_TheHostRefuses_IsNotKept()
     {
         var printed = await RunAsync(new StandInForms { RefusesStartUpPosition = true }, [],
@@ -205,6 +245,7 @@ public sealed class FormObjectMembersTests
 
     // the stand-in server answers every member with error 5, which is then what reaching the control through it raises.
     [TestMethod]
+    [TestCategory(TestCategories.Slow)]
     [DataRow("Tag", DisplayName = "a member that is not hosted")]
     [DataRow("Left", DisplayName = "a member of the window")]
     [DataRow("Name", DisplayName = "a member answered without a window")]
