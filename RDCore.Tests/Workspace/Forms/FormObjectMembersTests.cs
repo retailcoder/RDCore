@@ -12,8 +12,8 @@ namespace RDCore.Tests.Workspace.Forms;
 
 /// <summary>
 /// The members of the VBA form object of a UserForm (<see cref="FormObject"/>): each one declared on a form's class is answered, or is in the list here of those
-/// that are not yet; <c>Move</c> moves and sizes the form's window; and a control named like one of them is the control. A stand-in server and form host have no
-/// window: these run on any platform.
+/// that are not yet; <c>Move</c> moves and sizes the form's window; <c>StartUpPosition</c> is the instance's, and the form host is told it; and a control named
+/// like one of them is the control. A stand-in server and form host have no window: these run on any platform.
 /// </summary>
 [TestClass]
 public sealed class FormObjectMembersTests
@@ -37,22 +37,31 @@ public sealed class FormObjectMembersTests
     // the members of the form object that are declared and not answered: each raises 438.
     private static readonly string[] NotHosted =
     [
-        "PrintForm Method", "WhatsThisMode Method", "Tag PropertyGet", "Tag PropertyLet", "StartUpPosition PropertyGet", "StartUpPosition PropertyLet",
-        "HelpContextID PropertyGet", "HelpContextID PropertyLet", "RightToLeft PropertyGet", "RightToLeft PropertyLet", "WhatsThisButton PropertyGet",
-        "WhatsThisHelp PropertyGet",
+        "PrintForm Method", "WhatsThisMode Method", "Tag PropertyGet", "Tag PropertyLet", "HelpContextID PropertyGet", "HelpContextID PropertyLet",
+        "RightToLeft PropertyGet", "RightToLeft PropertyLet", "WhatsThisButton PropertyGet", "WhatsThisHelp PropertyGet",
     ];
 
     private static Task<string[]> RunAsync(StandInForms forms, FormControlDescriptor[] controls, params string[] body)
+        => RunPanelAsync(forms, controls, startUpPosition: null, code: [], body);
+
+    // the same, of a Panel whose designer block says the StartUpPosition given, if any, and whose code has the procedures given.
+    private static Task<string[]> RunPanelAsync(
+        StandInForms forms, FormControlDescriptor[] controls, string? startUpPosition, string[] code, params string[] body)
     {
+        var properties = new Dictionary<string, string> { ["Caption"] = "Panel" };
+        if (startUpPosition is not null)
+        {
+            properties["StartUpPosition"] = startUpPosition;
+        }
+
         var designer = new FormDescriptor(
-            "Panel", FormDesignerKind.MSForms, new FormControlClass("MSForms", "UserForm", FormDesigner.MSFormsClassId),
-            new Dictionary<string, string> { ["Caption"] = "Panel" }, controls);
+            "Panel", FormDesignerKind.MSForms, new FormControlClass("MSForms", "UserForm", FormDesigner.MSFormsClassId), properties, controls);
         var world = new ExternalWorld(new StandInServer(), UnavailableNativeLibraryHost.Instance) { Forms = forms };
         return ModuleWorkspace.RunAsync(
             [],
             ModuleWorkspace.StandardModule("Program", ["Public Sub Main()", .. body, "End Sub"]),
             new ModuleWorkspace.WorkspaceLibraries([], Shipped, Outside: world),
-            [("Panel", Panel, designer)]);
+            [("Panel", Panel + string.Join("\r\n", code), designer)]);
     }
 
     private static string AccessorOf(MemberDescription member) => $"{member.Name} {member.Kind}";
@@ -115,6 +124,85 @@ public sealed class FormObjectMembersTests
         Assert.IsEmpty(forms.Calls, string.Join(" | ", forms.Calls));
     }
 
+    [TestMethod]
+    public async Task StartUpPosition_IsWhatWasWrittenToTheInstance_AndTheDesignersForAnother()
+    {
+        var printed = await RunPanelAsync(new StandInForms(), [], "2", [],
+            "Dim a As Panel, b As Panel", "Set a = New Panel", "Set b = New Panel",
+            "Debug.Print a.StartUpPosition", "a.StartUpPosition = 0", "Debug.Print a.StartUpPosition", "Debug.Print b.StartUpPosition");
+
+        CollectionAssert.AreEqual(new[] { "2", "0", "2" }, printed, string.Join(" | ", printed));
+    }
+
+    [TestMethod]
+    public async Task StartUpPosition_OfADesignerThatSaysNone_IsCenterOwner()
+    {
+        var printed = await RunAsync(new StandInForms(), [], "Dim f As Panel", "Set f = New Panel", "Debug.Print f.StartUpPosition");
+
+        CollectionAssert.AreEqual(new[] { "1" }, printed, string.Join(" | ", printed));
+    }
+
+    [TestMethod]
+    public async Task StartUpPosition_OfADefaultInstanceMadeAgainAfterUnload_IsTheDesigners()
+    {
+        var printed = await RunPanelAsync(new StandInForms(), [], "2", [],
+            "Panel.StartUpPosition = 0", "Debug.Print Panel.StartUpPosition", "Unload Panel", "Debug.Print Panel.StartUpPosition");
+
+        CollectionAssert.AreEqual(new[] { "0", "2" }, printed, string.Join(" | ", printed));
+    }
+
+    [TestMethod]
+    public async Task StartUpPosition_IsStillTheWrittenOne_InUserFormTerminate()
+    {
+        var printed = await RunPanelAsync(new StandInForms(), [], null,
+            ["Private Sub UserForm_Terminate()", "    Debug.Print Me.StartUpPosition", "End Sub", string.Empty],
+            "Dim f As Panel", "Set f = New Panel", "f.StartUpPosition = 3", "Set f = Nothing", "Debug.Print \"gone\"");
+
+        CollectionAssert.AreEqual(new[] { "3", "gone" }, printed, string.Join(" | ", printed));
+    }
+
+    // a value that is none of the four is kept as written, and the host is told what a designer's such value makes it.
+    [TestMethod]
+    [DataRow("f.StartUpPosition = 0", "Manual", "0", DisplayName = "Manual")]
+    [DataRow("f.StartUpPosition = \"3\"", "WindowsDefault", "3", DisplayName = "a numeric string")]
+    [DataRow("Set o = f: o.StartUpPosition = 2", "CenterScreen", "2", DisplayName = "late bound")]
+    [DataRow("f.StartUpPosition = 4", "CenterOwner", "4", DisplayName = "none of the four")]
+    public async Task StartUpPosition_Written_IsGivenToTheFormHost(string statement, string told, string reads)
+    {
+        var forms = new StandInForms();
+
+        var printed = await RunAsync(forms, [],
+            "Dim f As Panel, o As Object", "On Error Resume Next", "Set f = New Panel", statement, "Debug.Print Err.Number & \" \" & f.StartUpPosition");
+
+        CollectionAssert.AreEqual(new[] { $"0 {reads}" }, printed, string.Join(" | ", printed));
+        CollectionAssert.AreEqual(new[] { $"Start {told}" }, forms.Calls, string.Join(" | ", forms.Calls));
+    }
+
+    [TestMethod]
+    [DataRow("f.StartUpPosition = \"x\"", "13", DisplayName = "no number")]
+    [DataRow("f.StartUpPosition = Null", "94", DisplayName = "Null")]
+    [DataRow("f.StartUpPosition = 40000", "6", DisplayName = "past an Integer")]
+    public async Task StartUpPosition_WrittenWithNoInteger_RaisesItsError_AndStaysAsItWas(string statement, string error)
+    {
+        var forms = new StandInForms();
+
+        var printed = await RunAsync(forms, [],
+            "Dim f As Panel", "On Error Resume Next", "Set f = New Panel", statement, "Debug.Print Err.Number & \" \" & f.StartUpPosition");
+
+        CollectionAssert.AreEqual(new[] { $"{error} 1" }, printed, string.Join(" | ", printed));
+        Assert.IsEmpty(forms.Calls, string.Join(" | ", forms.Calls));
+    }
+
+    [TestMethod]
+    public async Task StartUpPosition_TheHostRefuses_IsNotKept()
+    {
+        var printed = await RunAsync(new StandInForms { RefusesStartUpPosition = true }, [],
+            "Dim f As Panel", "On Error Resume Next", "Set f = New Panel", "f.StartUpPosition = 0",
+            "Debug.Print (Err.Number <> 0) & \" \" & f.StartUpPosition");
+
+        CollectionAssert.AreEqual(new[] { "True 1" }, printed, string.Join(" | ", printed));
+    }
+
     // the stand-in server answers every member with error 5, which is then what reaching the control through it raises.
     [TestMethod]
     [DataRow("Tag", DisplayName = "a member that is not hosted")]
@@ -166,12 +254,24 @@ public sealed class FormObjectMembersTests
         }
     }
 
-    // forms with no window, which say when their bounds are read and written.
+    // forms with no window, which say when their bounds are read and written, and where they are told to start up.
     private sealed class StandInForms : IFormHost
     {
         private FormBounds _bounds = new(10, 20, 300, 200);
 
         public List<string> Calls { get; } = [];
+
+        public bool RefusesStartUpPosition { get; init; }
+
+        public void SetStartUpPosition(object form, FormStartUpPosition position)
+        {
+            if (RefusesStartUpPosition)
+            {
+                throw new AutomationException(unchecked((int)0x800A0005));
+            }
+
+            Calls.Add($"Start {position}");
+        }
 
         public bool IsAvailable => true;
 

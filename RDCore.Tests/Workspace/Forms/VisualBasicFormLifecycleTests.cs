@@ -163,6 +163,15 @@ public sealed class VisualBasicFormLifecycleTests
     private static Task<string[]> RunAsync(bool counting, params string[] body)
         => ModuleWorkspace.RunAsync([], Program(body), Libraries, Forms(counting), SupportedLanguages.VB6);
 
+    // a VB6 form's StartUpPosition is its form's, where a UserForm's is answered with no window.
+    [TestMethod]
+    public async Task ReadingStartUpPosition_LoadsTheForm()
+    {
+        var printed = await RunAsync("Dim v", "On Error Resume Next", "v = Form2.StartUpPosition", "Unload Form2");
+
+        CollectionAssert.AreEqual(new[] { "Initialize", "Load", "QueryUnload 1", "Unload" }, printed, string.Join(" | ", printed));
+    }
+
     [TestMethod]
     [DataRow(new[] { "Form2.pub = 3" }, new[] { "Initialize" }, DisplayName = "a Public variable makes the instance and does not load it")]
     [DataRow(new[] { "Debug.Print Form2.pub" }, new[] { "Initialize", "0" }, DisplayName = "reading a Public variable does not load it")]

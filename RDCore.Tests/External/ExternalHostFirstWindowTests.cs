@@ -45,7 +45,7 @@ public sealed class ExternalHostFirstWindowTests
         public void Dispose() => _served?.Dispose();
     }
 
-    private static ExternalHost HostOf(IFormHost forms, IUserInteraction dialogs)
+    internal static ExternalHost HostOf(IFormHost forms, IUserInteraction dialogs)
         => new(() => new InProcessExternalHost(forms, dialogs), NullLogger<ExternalHost>.Instance);
 
     private static FormDefinition Form() => new("Form1", ReadOnlyMemory<byte>.Empty);
