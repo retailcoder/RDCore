@@ -75,7 +75,7 @@ returned: when a debugger ends the program (Stop in VS Code), or at a `Ctrl+C` i
 runs. The process that makes the calls is stopped with the call, and the next call starts another. Every object that process held is lost: a variable of
 another session that holds one gets error 462 at its next use. A call another session has in progress fails at once, with error 462, or 49 for a
 `Declare`d procedure. An application the program started with `CreateObject` that runs in its own process, such
-as Excel, is left running, and may stay open with no window. A call that an event handler makes is ended the same way, also while the program's own code
+as Excel, is left running, and may stay open with no window. A call that an event handler makes is ended the same way, also once the program's own code
 is over and its forms are still open.
 
 A call that is only waiting for another session's call to be over is abandoned, and the process keeps running: it still makes the abandoned call in its turn.

@@ -31,7 +31,7 @@ public sealed class RunCalls(ExternalHost host)
     [ThreadStatic]
     private static bool t_lettingGo;
 
-    // whether this thread handles an event, and the run its handlers are in a call of. A run that is stopped meanwhile waits for them to be done.
+    // whether this thread handles an event, and the run a handler on it made a call of. A run that is stopped meanwhile waits for them to be done.
     [ThreadStatic]
     private static bool t_handling;
 
@@ -125,11 +125,11 @@ public sealed class RunCalls(ExternalHost host)
     }
 
     /// <summary>
-    /// Ends the call the run waits for, as its end does: for a program that is ended while it waits at a stop, in a handler of an event the call raised.
+    /// Ends the calls the run waits for, as its end does: for a program that is ended while it waits at a stop.
     /// </summary>
     /// <remarks>
-    /// Does nothing for a run that waits for no call, nor for one that is ended already, whose grace goes on, nor for one that is over: what the session's
-    /// events call afterwards is not the stopped run's.
+    /// A run that waits for no call has none to end, and makes no other. Does nothing for a run that is ended already, whose grace goes on, nor for one that
+    /// is over: what the session's events call afterwards is not the stopped run's.
     /// </remarks>
     public void EndTheCall()
     {
@@ -171,7 +171,7 @@ public sealed class RunCalls(ExternalHost host)
     }
 
     /// <summary>
-    /// Waits until the handlers a stopped run was in a call of are done, which they are soon after their calls return or are ended. The caller has given up
+    /// Waits until the handlers of a stopped run that were in a call are done, which they are soon after their calls return or are ended. The caller has given up
     /// the session's turn, which they need, and the run is not over yet (<see cref="EndsWith"/>): what ends the calls ends with it.
     /// </summary>
     public void WaitForHandlers()

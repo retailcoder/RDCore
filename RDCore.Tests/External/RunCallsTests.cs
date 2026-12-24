@@ -263,7 +263,7 @@ public sealed class RunCallsTests
         Assert.IsFalse(stopped.AwaitsHandlers);
     }
 
-    // a stop with no call in progress waits for nothing, a handler that made one before included; nor does the run wait for the call of its own thread.
+    // a stop waits for no handler whose call returned before it, nor for the call that the run's own thread is in.
     [TestMethod]
     public async Task AStoppedRun_WaitsForNoHandlerWhoseCallReturned_NorForItsOwnCall()
     {

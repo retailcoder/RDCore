@@ -17,7 +17,7 @@ using static RDCore.Tests.Cli.ModuleWorkspace;
 namespace RDCore.Tests.Cli;
 
 /// <summary>
-/// A program that is stopped while a handler of a server's event is in a call that does not return, and its own code is not, is over once that call is ended
+/// A program that is stopped while a handler of a server's event, and not its own code, is in a call that does not return is over once that call is ended
 /// or returns: however it is stopped, its session is free, and its next run calls the server again.
 /// </summary>
 [TestClass]

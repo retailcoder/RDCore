@@ -107,8 +107,8 @@ public sealed class RuntimeExecutionPipeline
     /// <param name="end">Ends a program that waits for its forms, as an <c>End</c> does.</param>
     /// <param name="endsCalls">
     /// Whether <paramref name="end"/> also ends the call to the external host the program is in, and with it, when that call is the one being made, the
-    /// external host and every object it holds (<see cref="RunCalls"/>). The program is then halted, whatever handler it has. So is a call that a handler of
-    /// one of its events is in, and the program is over once that handler is.
+    /// external host and every object it holds (<see cref="RunCalls"/>). The program is then halted, whatever handler it has. It also ends a call that a handler
+    /// of one of its events is in, and the program is over once that handler is.
     /// </param>
     /// <returns>
     /// What the entry point answered, <c>VBR50001</c> for a program run unattended that left a VB6 form loaded, or the error a handler of its forms failed
