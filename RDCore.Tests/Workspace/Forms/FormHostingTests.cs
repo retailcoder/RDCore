@@ -842,16 +842,31 @@ public sealed class FormHostingTests
         }, actual, string.Join(" | ", actual));
     }
 
+    // Move moves and sizes the form's window; a side it is not given stays as it is. The sides are multiples of 3 points, a whole number of pixels at the
+    // usual DPIs.
     [TestMethod]
-    public async Task AMemberOfTheFormObject_ThatIsNotHostedYet_SaysSo()
+    [TestCategory(TestCategories.Slow)]
+    public Task Move_MovesAndSizesTheFormsWindow() => Move_MovesAndSizesTheFormsWindowAsync(false);
+
+    [TestMethod]
+    [TestCategory(TestCategories.Slow)]
+    public Task Move_MovesAndSizesTheFormsWindow_ThroughAnExternalHost() => Move_MovesAndSizesTheFormsWindowAsync(true);
+
+    private async Task Move_MovesAndSizesTheFormsWindowAsync(bool external)
     {
         RequireMicrosoftForms();
         var (world, apartment) = InProcess();
         using var _ = apartment;
+        using var host = ExternalHosts.New();
+        const string Bounds = "Debug.Print ExampleView.Left & \" \" & ExampleView.Top & \" \" & ExampleView.Width & \" \" & ExampleView.Height";
 
-        var printed = await RunAsync(world, "On Error Resume Next", "ExampleView.Move 10", "Debug.Print Err.Number");
+        var printed = await RunAsync(external ? ExternalHosts.WorldOf(host) : world,
+            "ExampleView.Move 90, 60, 300, 210",
+            Bounds,
+            "ExampleView.Move 93",
+            Bounds);
 
-        CollectionAssert.AreEqual(new[] { "438" }, printed);
+        CollectionAssert.AreEqual(new[] { "90 60 300 210", "93 60 300 210" }, printed, string.Join(" | ", printed));
     }
 
     // the host's window of the form, once Windows says it is shown: the cap only keeps a form that is never shown from hanging the run.
