@@ -82,7 +82,7 @@ internal sealed class SessionTrustedLibraries
     // what of the session's Declares the settings do not trust, each once: a library, or a Declare of a trusted one whose trust they withdraw or that the
     // policy refuses, as "Name (library)"; a refused call raises error 70 where it is made. A Declare whose Lib names no file is loaded by its Lib as
     // written, which nothing here can trust: it is named by it. A module's Declares are read from its scope, which a member of it the project sees, or a
-    // procedure of it, leads to: a module with neither cannot be called.
+    // procedure of it, leads to: a module with neither cannot be called. A Declare that loads no library is none of them (GivesArrayAddress).
     public static IReadOnlyList<string> ChainOf(IRuntimeSession session, IEnumerable<SemanticId> procedures)
     {
         var policy = session.Environment.ExecutionPolicy;
@@ -107,7 +107,7 @@ internal sealed class SessionTrustedLibraries
                 VBExternalSubMemberSymbol sub => sub.Lib,
                 _ => null,
             };
-            var name = lib is null ? null
+            var name = lib is null || SessionAddressSites.GivesArrayAddress(declared) ? null
                 : ExecutionTarget.Of(declared) is not { } target ? lib
                 : MayRunInProcess(policy, target) ? null
                 : policy.Trusts(target with { Member = null }) ? $"{declared.Name} ({target.Library})"
@@ -130,7 +130,7 @@ internal sealed class SessionTrustedLibraries
         var policy = session.Environment.ExecutionPolicy;
         // a function the policy refuses never runs, in process or not: it is said by the chain of the others.
         List<TrustedDeclareFact> trusted = [.. members
-            .Select(member => ExecutionTarget.Of(member) is { } target && MayRunInProcess(policy, target)
+            .Select(member => ExecutionTarget.Of(member) is { } target && MayRunInProcess(policy, target) && !SessionAddressSites.GivesArrayAddress(member)
                 ? new TrustedDeclareFact(member.Uri, target.Library, default)
                 : null)
             .OfType<TrustedDeclareFact>()];
