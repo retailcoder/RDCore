@@ -92,6 +92,14 @@ internal sealed class SessionTurn : ISessionTurn
     /// <inheritdoc/>
     public bool RunsAnEventOfTheSession => _role.Value is Role.SessionEvent;
 
+    // what is beneath is read before what is beneath the program, which goes down first (Run): an event of before the program that is done meanwhile hides no
+    // event of the program's.
+    /// <summary>
+    /// Whether a handler of an event that came while the program runs is not done yet, whatever it waits for: a call that gave the turn up, a <c>DoEvents</c>,
+    /// a dialog, a stop. An event raised by a call that somebody waits for is not counted: that call returns once its handlers are done.
+    /// </summary>
+    internal bool HandlesEventsOfTheProgram => Volatile.Read(ref _beneath) > Volatile.Read(ref _beneathTheProgram);
+
     /// <summary>
     /// Raised on the thread of an event of the session (<see cref="RunsAnEventOfTheSession"/>) once its handlers are done, and the turn is given back: what a
     /// debugger that resumed one of them stopped answers by.
@@ -288,12 +296,12 @@ internal sealed class SessionTurn : ISessionTurn
             finally
             {
                 (_role.Value, _serve.Value) = (previousRole, previousServe);
-                _ = Interlocked.Add(ref _beneath, -begun);
                 if (_started != started)
                 {
                     _ = Interlocked.Add(ref _beneathTheProgram, -begun);
                 }
 
+                _ = Interlocked.Add(ref _beneath, -begun);
                 _mine.Value = mine;
                 if (!nested)
                 {

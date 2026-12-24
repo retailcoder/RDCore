@@ -91,8 +91,8 @@ public sealed class RuntimeExecutionPipeline
 
     /// <summary>
     /// Runs a program: invokes its entry point, and then, when it returned with a form of Visual Basic 6.0's form model loaded (a VB6 form or an RDForms
-    /// form), waits until its last such form is unloaded, handling the forms' events meanwhile (observed in VB6: the program runs past its <c>Sub Main</c>
-    /// while a form is loaded). A program run unattended (<see cref="IRuntimeSession.RunsUnattended"/>) has nobody to unload its forms: one that returns
+    /// form), waits until its last such form is unloaded and no handler is still running, handling the forms' events meanwhile (observed in VB6: the program
+    /// runs past its <c>Sub Main</c> while a form is loaded, and a handler that unloads the last one runs to its end). A program run unattended (<see cref="IRuntimeSession.RunsUnattended"/>) has nobody to unload its forms: one that returns
     /// with a VB6 form loaded fails with <c>VBR50001</c>, as a form's <c>Show</c> does.
     /// </summary>
     /// <param name="entryPoint">The procedure the program starts with.</param>

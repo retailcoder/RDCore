@@ -93,36 +93,28 @@ internal sealed class ServerEventRouter(
     {
         // the thread the event was raised on is served while the event waits - for the turn, or for a stop of the program to be over - and while a handler of it
         // waits at a stop itself.
-        if (raised.IsSynchronous)
+        try
         {
-            session.Turn.RunEvent(() => Handle(raised.Name, raised.Arguments, raised.DispatchId), raised.Serve);
-            Ended();
-            return;
-        }
-
-        using (session.Turn.Waiting())
-        {
-            while (!session.Turn.IsOpenForEvents)
+            if (raised.IsSynchronous)
             {
-                raised.Serve(TimeSpan.FromMilliseconds(10));
+                session.Turn.RunEvent(() => Handle(raised.Name, raised.Arguments, raised.DispatchId), raised.Serve);
+                return;
             }
 
-            session.Turn.RunEvent(() => Handle(raised.Name, raised.Arguments, raised.DispatchId), raised.Serve);
+            using (session.Turn.Waiting())
+            {
+                while (!session.Turn.IsOpenForEvents)
+                {
+                    raised.Serve(TimeSpan.FromMilliseconds(10));
+                }
+
+                session.Turn.RunEvent(() => Handle(raised.Name, raised.Arguments, raised.DispatchId), raised.Serve);
+            }
         }
-
-        Ended();
-    }
-
-    // a handler that ended the program - an End, or a debugger that stopped it there - ends the wait of the call the program is in, a modal form's Show: the forms
-    // are hidden, and nothing of the program runs as they go (MS-VBAL 5.4.2.20's End is a wipe, SessionWipe).
-    private void Ended()
-    {
-        if (session.Halt.Pending is RuntimeHaltKind.End)
+        finally
         {
-            Forms.SessionForms.Of(session).HideAll(session);
+            Forms.SessionForms.Of(session).EventHandled(session);
         }
-
-        Forms.SessionForms.Of(session).Wake();
     }
 
     private void Handle(string name, object?[] arguments, int? dispatchId)
