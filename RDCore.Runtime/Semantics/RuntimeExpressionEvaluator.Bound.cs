@@ -538,7 +538,7 @@ public sealed partial class RuntimeExpressionEvaluator
     {
         // the target of a member call is evaluated after its arguments; the target of the enclosing With block, which is no owner, was evaluated when
         // the block began: its member's arguments are ordered where they are bound (OrderOf), but for one in parentheses given to a call bound late
-        // (EvaluateLateArgument).
+        // (EvaluateArgument).
         if (bound is not { Arguments: { } written }
             || bound.Owner is null && !(bound.IsLateBound && written.Arguments.Any(static argument => IsWrittenInParentheses(argument))))
         {

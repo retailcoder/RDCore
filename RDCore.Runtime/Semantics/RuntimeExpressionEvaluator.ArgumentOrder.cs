@@ -6,6 +6,7 @@ using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Expressions;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.Operators;
+using RDCore.SDK.Model.Symbols.VBProject;
 using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Values.Abstract;
 using RDCore.SDK.Model.Values.Intrinsic;
@@ -80,8 +81,8 @@ public sealed partial class RuntimeExpressionEvaluator
         if (lateBound)
         {
             // a call bound late has no bound arguments (ArgumentOrder.InWrittenOrder); a call statement with more than one argument to evaluate orders
-            // them here, calls among them or not. A variable in parentheses may hold an object, which only a call bound late is given as it is
-            // (EvaluateLateArgument).
+            // them here, calls among them or not. A variable in parentheses may hold an object, which a call bound late is given as it is, whatever its
+            // parameter, which is not known before the object the member is called on (EvaluateArgument).
             order = ArgumentOrder.InWrittenOrder(values);
             anyCall |= statement && values.Count(static value => value is { } && !ArgumentOrder.IsReference(value)) > 1
                 || values.Any(static value => value is not null && IsInParentheses(value) && EnclosedBy(value) is var enclosed
@@ -111,18 +112,19 @@ public sealed partial class RuntimeExpressionEvaluator
             var evaluation = step.CallsOnly ? Evaluation.CallsOnly : order.IsCall(step.Index) ? Evaluation.Whole : Evaluation.Rest;
             if (given.IsDefault)
             {
-                error = values[step.Index] is { } value ? Evaluated(value, evaluation, byValue: false) : null;
+                error = values[step.Index] is { } value ? Evaluated(value, evaluation, byValue: false, parameter: null) : null;
             }
             else if (given[step.Index] is { Value: { } bound } argument)
             {
-                error = Evaluated(bound, evaluation, argument.Passing is ArgumentPassing.Value);
+                error = Evaluated(bound, evaluation, argument.Passing is ArgumentPassing.Value, argument.Parameter);
             }
             else
             {
                 // the arguments a ParamArray collects are evaluated in place, left to right.
                 foreach (var element in given[step.Index].Elements)
                 {
-                    if ((error = Evaluated(element, ArgumentOrder.IsCall(element) ? Evaluation.Whole : Evaluation.Rest, byValue: true)) is not null)
+                    if ((error = Evaluated(element, ArgumentOrder.IsCall(element) ? Evaluation.Whole : Evaluation.Rest, byValue: true, parameter: null))
+                        is not null)
                     {
                         break;
                     }
@@ -148,14 +150,14 @@ public sealed partial class RuntimeExpressionEvaluator
         // a call, evaluated; the calls an argument that is none makes, ahead of the rest of it; or the rest of it, after the calls: evaluated where that
         // can be seen, which a reference passed as it is cannot be, but for the calls and the objects made with New in it - and before a target that makes
         // a call, a value read by an argument passed by value.
-        RuntimeSemanticsEvaluationResult? Evaluated(BoundNode node, Evaluation evaluation, bool byValue)
+        RuntimeSemanticsEvaluationResult? Evaluated(BoundNode node, Evaluation evaluation, bool byValue, VBParameterSymbol? parameter)
         {
             if (evaluation is Evaluation.Whole
                 || evaluation is Evaluation.Rest && !ArgumentOrder.IsReference(node) && (ArgumentOrder.ContainsCall(node) || ArgumentOrder.ContainsNew(node))
                 || evaluation is Evaluation.Rest && targetCalls && node is not BoundLiteral
                     && (!ArgumentOrder.IsReference(node) || byValue && IsScalarVariable(node)))
             {
-                return calls.Know(this, session, node, context, whole: true, lateBound);
+                return calls.Know(this, session, node, context, whole: true, parameter, lateBound);
             }
 
             if (calls.KnowCallsIn(this, session, context, node) is { } callFailed)
@@ -263,19 +265,32 @@ public sealed partial class RuntimeExpressionEvaluator
         return node;
     }
 
-    // an argument of a call bound late, or the value a property reached late is assigned. In parentheses, an expression declared Variant gives the object it
-    // holds as it is, Nothing too, where MS-VBAL §5.6.6 has its default member's value; an expression declared Object or as a class gives that value (MS-VBA,
-    // observed in Excel). The static evaluation of the declared type is only made for an object in parentheses.
-    private RuntimeSemanticsEvaluationResult EvaluateLateArgument(IRuntimeSession session, BoundNode node, RuntimeEvaluationContext context)
+    // whether a call is given, as it is, the object an expression declared Variant holds in parentheses, where MS-VBAL §5.6.6 has its default member's value
+    // (MS-VBA, observed in Excel). A call bound late is, whatever its parameter. One bound early is, to a Variant parameter: to one passed by value, and to
+    // any when what is enclosed is a call, whose result is a value already, and not a variable, an element of an array or a field of a record. A library's
+    // parameter is passed by reference when its type library declares it so (Collection.Add's Item), whatever it is to the platform; one that reads the
+    // value of its argument (CStr's) is no Variant there. With neither a parameter nor a call bound late, the default member is read.
+    private static bool GivesEnclosedObject(BoundNode enclosed, VBParameterSymbol? parameter, bool lateBound)
+        => lateBound
+            || parameter is { ResolvedType: VBVariantType } && !parameter.TryGetProperty(SymbolProperties.ValueDestination, out _)
+                && (ArgumentOrder.IsCall(enclosed)
+                    || !BoundArgument.IsByRef(parameter) && !parameter.GetProperty(SymbolProperties.TypeLibraryByRef));
+
+    // an argument of a call, given to parameter when it is known, or the value a property reached late is assigned. In parentheses, an expression declared
+    // Variant gives the object it holds as it is, Nothing too, where GivesEnclosedObject says so; one declared Object or as a class gives its default member's
+    // value (MS-VBA, observed in Excel). The static evaluation of the declared type is only made for an object in parentheses.
+    private RuntimeSemanticsEvaluationResult EvaluateArgument(IRuntimeSession session, BoundNode node, RuntimeEvaluationContext context,
+        VBParameterSymbol? parameter, bool lateBound = false)
     {
-        if (!IsInParentheses(node) || IsWide(node))
+        if (!IsInParentheses(node) || IsWide(node) || IsKnown(session, node))
         {
             return EvaluateBoundNode(session, node, context);
         }
 
         var enclosed = EnclosedBy(node);
         var evaluated = EvaluateBoundNode(session, enclosed, context);
-        if (evaluated.IsSuccess && HeldObject(evaluated.Result) is not null && DeclaredTypeOf(session, enclosed.Expression, context) is VBVariantType)
+        if (evaluated.IsSuccess && HeldObject(evaluated.Result) is not null && GivesEnclosedObject(enclosed, parameter, lateBound)
+            && DeclaredTypeOf(session, enclosed.Expression, context) is VBVariantType)
         {
             // the argument is a copy of what the variable holds: an argument evaluated after it may let go of the object. What a call returned is held already.
             if (!ObjectReferences.IsLastTemporary(session, start: 0, evaluated.Result))
@@ -397,16 +412,16 @@ public sealed partial class RuntimeExpressionEvaluator
         }
 
         // evaluates the node, and knows what it evaluated to until the call is bound; what was known of it already is not evaluated again. A whole
-        // argument gives the call what it evaluated to; one of a call bound late is evaluated as its arguments are (EvaluateLateArgument).
+        // argument gives the call what it evaluated to, as the parameter it is given to, or a call bound late, takes it (EvaluateArgument).
         public RuntimeSemanticsEvaluationResult? Know(RuntimeExpressionEvaluator evaluator, IRuntimeSession session, BoundNode node,
-            RuntimeEvaluationContext context, bool whole = false, bool lateBound = false)
+            RuntimeEvaluationContext context, bool whole = false, VBParameterSymbol? parameter = null, bool lateBound = false)
         {
             if (_caller is not { } caller || caller.Known is { } known && (known.TryGet(node.Expression, out _) || known.TryGetObject(node.Expression, out _)))
             {
                 return null;
             }
 
-            var result = lateBound ? evaluator.EvaluateLateArgument(session, node, context) : evaluator.EvaluateBoundNode(session, node, context);
+            var result = evaluator.EvaluateArgument(session, node, context, parameter, lateBound);
             if (!result.IsSuccess)
             {
                 return Unvalued(result);

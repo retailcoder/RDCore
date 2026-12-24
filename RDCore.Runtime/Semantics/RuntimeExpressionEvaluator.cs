@@ -3007,10 +3007,16 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             }
 
             // an argument is evaluated once: what binding it by reference already evaluated is what is passed, and not evaluated again. A Single, Double or
-            // Date expression is converted to the parameter's type from the extended format it is computed in (MS-VBAL §5.6.9.3).
+            // Date expression is converted to the parameter's type from the extended format it is computed in (MS-VBAL §5.6.9.3). An object in parentheses
+            // is given to the parameter as MS-VBA gives it (EvaluateArgument); a Declare's is what the parentheses evaluate to.
+            var givenTo = external ? null : parameter;
             var argumentResult = evaluatedInstead
-                ?? (value is null ? EvaluateIndexArgument(session, argumentNode, context)
+                ?? (value is null
+                        ? IsWrittenInParentheses(argumentNode)
+                            ? EvaluateArgument(session, BoundTreeOf(session, WrittenValueOf(argumentNode), context), context, givenTo)
+                            : EvaluateIndexArgument(session, argumentNode, context)
                     : IsWide(value) ? EvaluateLetCoercedTo(session, value, parameter.ResolvedType, context)
+                    : IsInParentheses(value) ? EvaluateArgument(session, value, context, givenTo)
                     : EvaluateBoundArgument(session, value, context));
             if (argumentResult is { } evaluated && !evaluated.IsSuccess)
             {
