@@ -1,5 +1,6 @@
 using RDCore.Runtime.Semantics.Operators;
 using RDCore.SDK.Model.Types;
+using RDCore.SDK.Model.Types.Abstract;
 using RDCore.SDK.Model.Values.Abstract;
 using RDCore.SDK.Model.Values.Intrinsic;
 
@@ -33,6 +34,19 @@ public sealed class UnaryLetCoerceOperatorRuntimeTests : OperatorLetCoerceRuntim
         Assert.AreEqual(VBBooleanType.TypeInfo, DetermineEffectiveType(LetCoerce(), new VBBooleanValue(true)).Result);
         Assert.AreEqual(VBDateType.TypeInfo, DetermineEffectiveType(LetCoerce(), new VBDateValue(3)).Result);
     }
+
+    public static IEnumerable<object[]> ArraysAndTheirTypes()
+    {
+        yield return [new VBResizableArrayValue([(0, 1)], VBLongType.TypeInfo), new VBResizableArrayType(VBLongType.TypeInfo)];
+        yield return [new VBFixedSizeArrayValue([(0, 1)], VBLongType.TypeInfo), new VBResizableArrayType(VBLongType.TypeInfo)];
+        yield return [new VBResizableByteArrayValue([(0, 1)]), VBResizableByteArrayType.TypeInfo];
+        yield return [new VBVariantValue(new VBResizableArrayValue([(0, 1)], VBLongType.TypeInfo)), new VBResizableArrayType(VBLongType.TypeInfo)];
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(ArraysAndTheirTypes))]
+    public void EffectiveType_OfAnArray_IsAnArrayOfItsElementType(VBTypedValue array, VBType expected)
+        => Assert.AreEqual(expected, DetermineEffectiveType(LetCoerce(), array).Result);
 
     [TestMethod]
     public void ANumericOperand_YieldsTheSameValueAndType()

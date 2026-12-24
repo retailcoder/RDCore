@@ -23,6 +23,9 @@ parentheses (recorded in Excel), except for [a `Variant` given to a late-bound m
 |`TypeName((o))`, `Set x = (o)`|`TypeName(p)`, `Set x = p`|
 |`((o))`|`p`'s default member in turn - `Argument not optional` when `p` is a `Collection`, whose `Item` takes the key|
 
+An array in parentheses, whether an array variable or a `Variant` holds it, is a copy of the array, of the same element type
+(MS-VBAL §5.5.1.2.7).
+
 An object with no default member has no simple data value, which raises error 438 when the parentheses are evaluated
 (MS-VBAL §5.6.2.2, as MS-VBA has it), and `Nothing` raises error 91. `TypeOf` tests an object as it is written:
 `TypeOf (o) Is T` is a syntax error.

@@ -134,6 +134,16 @@ public sealed class ParenthesizedObjectArgumentTests
     public async Task AnArrayInParentheses_GivenToALateBoundMember_IsACopy(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
+    // an array in parentheses is an array of the same element type, whatever it is given to (MS-VBAL §5.6.6). Not recorded in Excel.
+    [TestMethod]
+    [DataRow("h", "ReDim b(1): P (b)", "Long()|0|0|HasDef", DisplayName = "a Long()")]
+    [DataRow("h", "ReDim b(1): v = b: P (v)", "Long()|0|0|Long()", DisplayName = "a Variant that holds a Long()")]
+    [DataRow("h", "Dim y(1) As Byte: P (y)", "Byte()|0|0|HasDef", DisplayName = "a fixed-size Byte()")]
+    [DataRow("h", "ReDim b(1): w = (b): t.Got = TypeName(w)", "Long()|0|0|HasDef", DisplayName = "the value of an assignment")]
+    [DataRow("h", "ReDim b(1): b(0) = 1: t.PutNine (b): t.Got = t.Got & b(0)", "11|0|0|HasDef", DisplayName = "a member that writes an element")]
+    public async Task AnArrayInParentheses_KeepsItsElementType(string held, string statement, string expected)
+        => await AssertInBothEnginesAsync(held, statement, expected);
+
     // not recorded in Excel: what the declared type of the expression, and the order the arguments of a late-bound call are evaluated in, make of each.
     [TestMethod]
     [DataRow("h", "With o: .L (v): End With", "HasDef|0|0|HasDef", DisplayName = "a member of the object of a With block")]

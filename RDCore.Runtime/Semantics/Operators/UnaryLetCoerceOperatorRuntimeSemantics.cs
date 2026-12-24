@@ -3,6 +3,7 @@ using RDCore.Runtime.Semantics.LetCoercion;
 using RDCore.SDK;
 using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.Errors;
+using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Values.Meta;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Shared;
@@ -51,13 +52,36 @@ public sealed record class UnaryLetCoerceOperatorRuntimeSemantics(
     /// <summary>
     /// MS-VBAL 5.6.6: "the declared type of a parenthesized expression is that of the enclosed
     /// expression" — always applicable, so the arithmetic table the base falls back to (which would make
-    /// a <c>String</c> operand's effective type <c>Double</c>) is never reached.
+    /// a <c>String</c> operand's effective type <c>Double</c>) is never reached. An array, in a <c>Variant</c> or not, is an array of its own element type,
+    /// which its generic <c>TypeInfo</c> does not say.
     /// </summary>
     protected override DetermineOperatorEffectiveTypeResult DetermineOperatorEffectiveType(
         IRuntimeSymbolResolver resolver,
         ExpressionNode expression,
         OperatorEvaluationFrame frame)
-        => DetermineOperatorEffectiveTypeResult.Success(frame[InputIndex.UnaryOperand].TypeInfo);
+        => DetermineOperatorEffectiveTypeResult.Success(frame[InputIndex.UnaryOperand].Unwrapped is VBArrayValue array
+            ? VBResizableArrayType.Of(array.ItemType)
+            : frame[InputIndex.UnaryOperand].TypeInfo);
+
+    // the evaluation of the operator is what copies an array (MS-VBAL 5.5.1.2.7): validated, it would be copied once more.
+    protected override LetCoercionResult ValidateOperand(
+        IRuntimeSymbolResolver resolver,
+        ExpressionNode expression,
+        OperatorEvaluationFrame frame,
+        InputIndex index)
+        => frame[index].Unwrapped is VBArrayValue array
+            ? LetCoercionResult.Success(array, [])
+            : base.ValidateOperand(resolver, expression, frame, index);
+
+    protected override LetCoercionAnalysisContext AnalyzeValidateOperand(
+        IRuntimeSymbolResolver resolver,
+        ILetCoercionSemanticContextBuilder builder,
+        ExpressionNode expression,
+        OperatorEvaluationFrame frame,
+        InputIndex operandIndex)
+        => frame[operandIndex].Unwrapped is VBArrayValue array
+            ? new LetCoercionAnalysisContext(frame.NodeId, LetCoercionResult.Success(array, []))
+            : base.AnalyzeValidateOperand(resolver, builder, expression, frame, operandIndex);
 
     protected override RuntimeSemanticsEvaluationResult EvaluateExpressionResult(
         IRuntimeSymbolResolver resolver,
