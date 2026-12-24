@@ -26,6 +26,8 @@ public sealed class ParenthesizedObjectArgumentTests
             "Private Sub ITaker_Take(ByVal x As Variant)", "    Got = TypeName(x)", "End Sub",
             "Public Property Get PG(ByVal i As Variant) As Variant", "    Got = TypeName(i)", "    PG = 1", "End Property",
             "Public Property Let PI(ByVal i As Variant, ByVal x As Variant)", "    Got = TypeName(i)", "End Property",
+            "Public Property Get Item(ByRef i As Variant) As Variant", "Attribute Item.VB_UserMemId = 0", "    Item = 1", "End Property",
+            "Public Property Let Item(ByRef i As Variant, ByVal x As Variant)", "Attribute Item.VB_UserMemId = 0", "    Got = TypeName(i)", "End Property",
             "Public Sub PM(ParamArray x() As Variant)", "    Got = TypeName(x(0))", "End Sub",
             "Public Sub L(ByRef x As Variant)", "    Got = TypeName(x)", "    x = 9", "End Sub",
             "Public Sub LV(ByVal x As Variant)", "    Got = TypeName(x)", "End Sub",
@@ -231,6 +233,10 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("n", "Set v = New NoDef: o.LV2 (v), Numbered(v)", "NoDef,Long|0|0|Integer", DisplayName = "an argument after it assigns the variable")]
     [DataRow("h", "Relay ob", "HasDef|0|0|HasDef", DisplayName = "a ByRef Variant parameter given an Object variable")]
     [DataRow("h", "o.L (MadeObject(ob))", "Long|0|1|HasDef", DisplayName = "what a function As Object returns")]
+    [DataRow("h", "o((v)) = Idx()", "HasDef|0|0|HasDef", DisplayName = "the index of the default member of an Object, the value a call")]
+    [DataRow("h", "o((v)) = 1", "HasDef|0|0|HasDef", DisplayName = "the index of the default member of an Object")]
+    [DataRow("h", "v = Array(0, 0, 0, 0, 0, 0): v((h)) = Idx(): t.Got = TypeName(v(5))", "Long|0|1|Variant()",
+        DisplayName = "a subscript of an array a Variant holds")]
     [DataRow("n", "Set o = Nothing: o.L (v)", "|91|0|NoDef", DisplayName = "the object the member is called on is Nothing")]
     public async Task AnObjectInParentheses_GivenToAMember_FollowsTheDeclaredTypeOfWhatIsEnclosed(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);

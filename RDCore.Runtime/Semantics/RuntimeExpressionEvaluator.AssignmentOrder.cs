@@ -7,12 +7,14 @@ using RDCore.SDK.Model.AST.Expressions;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.VBProject;
+using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Types.Complex;
 using RDCore.SDK.Runtime.Abstract;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Shared;
 using RDCore.SDK.Semantics;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 namespace RDCore.Runtime.Semantics;
 
@@ -32,8 +34,9 @@ public sealed partial class RuntimeExpressionEvaluator
         Func<TState, RuntimeSemanticsEvaluationResult?, TResult> assign)
     {
         var calls = EvaluateArgumentsFirst(session, context, owner is null ? null : BoundTreeOf(session, owner, context), default, arguments.Add(value),
-            statement: true, lateBound: BoundTreeOf(session, target, context) is BoundMember { IsLateBound: true }, out var error,
-            target is IndexExpressionNode indexed ? (indexed, isSet) : null);
+            statement: true, lateBound: BoundTreeOf(session, target, context) is BoundMember { IsLateBound: true }
+                || target is IndexExpressionNode late && IsLateBoundDefaultMember(session, context, late, isSet),
+            out var error, target is IndexExpressionNode indexed ? (indexed, isSet) : null);
         if (calls is null)
         {
             return assign(state, error);
@@ -52,9 +55,27 @@ public sealed partial class RuntimeExpressionEvaluator
         }
     }
 
+    // whether an assignment is to the default member of an expression declared Object, a call bound late as `o.Item(1) = value` is: what is indexed is no
+    // array, and the index is given to no accessor of the member the target names. One declared Variant can hold an array, which only its value tells.
+    // A target's declared types do not change, so it is found once for each target.
+    private bool IsLateBoundDefaultMember(IRuntimeSession session, RuntimeEvaluationContext context, IndexExpressionNode target, bool isSet)
+    {
+        if (!_lateBoundDefaultMembers.TryGetValue(target, out var isLateBound))
+        {
+            isLateBound = new StrongBox<bool>(DeclaredTypeOf(session, target.Callee, context) is VBObjectType
+                && !(target.Callee is MemberAccessExpressionNode member
+                    && !IndexParametersOf(session, context, ReachedThrough(member, context), member.Member.IdentifierName, isSet).IsEmpty));
+            _lateBoundDefaultMembers.AddOrUpdate(target, isLateBound);
+        }
+
+        return isLateBound.Value;
+    }
+
+    private readonly ConditionalWeakTable<IndexExpressionNode, StrongBox<bool>> _lateBoundDefaultMembers = [];
+
     // the parameter an index of an assigned property is given to, which the declared class of the property's object says before the object is evaluated: a
     // parameter of the member the target names, or of the default member of the class of what is indexed (MS-VBAL §5.6.13). Null for the value assigned, and
-    // where only the object says what it is indexed by: one declared Object or Variant.
+    // where only the value says what it is indexed by: one declared Variant.
     private VBParameterSymbol? IndexParameterOf(IRuntimeSession session, RuntimeEvaluationContext context, IndexExpressionNode target,
         ExpressionNode argument, bool isSet)
     {

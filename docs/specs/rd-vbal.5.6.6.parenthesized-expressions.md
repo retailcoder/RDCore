@@ -79,7 +79,8 @@ decides (recorded in Excel):
 |`o.M (ob)`, `ob` an `Object` or of a class|What the default member of `ob` returns: error 438 when it has none, error 91 for `Nothing`.|
 
 Any expression declared `Variant` is given this way: an element of an array, a public variable of an object, what a function
-returns. The member is still given a value, so what it assigns to a `ByRef` parameter does not reach `v`. `CallByName` is a
+returns. The member is still given a value, so what it assigns to a `ByRef` parameter does not reach `v`. The index of the default
+member of an `Object` that is assigned, `o((v)) = 1`, is given the same way: this is not measured in Excel. `CallByName` is a
 function of the standard library, called early: its `ParamArray` is given the arguments as [any `ParamArray`](#bound-early) is.
 
 A class module's member can take the object into a parameter declared as a type other than `Variant`, `Object` or a class, such
