@@ -35,12 +35,16 @@ internal sealed class ArrayBlock
     {
         _array = new WeakReference<VBArrayValue>(array);
         _pointerWidth = pointerWidth;
+        Elements = array.Length;
         ElementWidth = WidthOf(array, pointerWidth);
         Size = Math.Max(1, array.Length * ElementWidth);
     }
 
     /// <summary>How many bytes an element occupies.</summary>
     public int ElementWidth { get; }
+
+    /// <summary>How many elements the block holds: those the array has when it is made, whatever a count poked since says (<see cref="Retarget"/>).</summary>
+    public int Elements { get; }
 
     /// <summary>How many bytes the block is: every element's.</summary>
     public int Size { get; }
@@ -55,6 +59,46 @@ internal sealed class ArrayBlock
     public void Retarget(VBArrayValue array) => _array.SetTarget(array);
 
     /// <summary>
+    /// The array to read the element at <paramref name="index"/> of the block in: the block's own, or, for an element past a count poked smaller, one that is
+    /// every element of the block. Such an element is no longer the program's, but it is still in the memory, and it is the array's again once the count is
+    /// put back.
+    /// </summary>
+    /// <returns><see langword="false"/> when the block has no such element, or its array is gone.</returns>
+    public bool TryGetElements(int index, [NotNullWhen(true)] out VBArrayValue? array)
+    {
+        if (!TryGetArray(out array) || index >= Elements)
+        {
+            return false;
+        }
+
+        if (index >= array.Length)
+        {
+            array = array with { Dimensions = [new VBArrayValue.VBArrayDimension(0, Elements - 1)] };
+        }
+
+        return true;
+    }
+
+    // writes an element that is no record. One past the array's count is written in the cell it has, which every view of the elements reads: a cell given to
+    // the view that TryGetElements makes would be that view's alone.
+    private bool TryWriteElement(int index, IRuntimeValue value)
+    {
+        if (TryGetArray(out var array) && array.TrySetElementAt(index, new ValueBindingHandle(value)))
+        {
+            return true;
+        }
+
+        if (!TryGetElements(index, out var elements) || elements.CellAt(index) is not IKnowledgeBinding cell
+            || !cell.BindingCapabilities.HasFlag(BindingCapabilities.SetValue))
+        {
+            return false;
+        }
+
+        cell.Store(value, isKnown: true);
+        return true;
+    }
+
+    /// <summary>
     /// The block's bytes: each element's image at its offset.
     /// </summary>
     /// <param name="hostBytes">The bytes the session lays out for what is at an offset of the block, an element or a field of a record element, that is no
@@ -62,12 +106,12 @@ internal sealed class ArrayBlock
     public byte[] Image(Func<int, byte[]?> hostBytes)
     {
         var image = new byte[Size];
-        if (!TryGetArray(out var array))
+        if (!TryGetElements(Elements - 1, out var array))
         {
             return image;
         }
 
-        for (var index = 0; index < array.Length; index++)
+        for (var index = 0; index < Elements; index++)
         {
             var at = index * ElementWidth;
             if (VBUserDefinedTypeImage.IsLaidOutByTheHost(array.ItemType))
@@ -107,7 +151,7 @@ internal sealed class ArrayBlock
     public bool Write(byte[] image, int offset)
     {
         var index = offset / ElementWidth;
-        if (!TryGetArray(out var array) || index >= array.Length || !VBUserDefinedTypeImage.HasBytesOfItsOwn(array.ItemType))
+        if (!TryGetElements(index, out var array) || !VBUserDefinedTypeImage.HasBytesOfItsOwn(array.ItemType))
         {
             return false;
         }
@@ -119,7 +163,7 @@ internal sealed class ArrayBlock
             return true;
         }
 
-        return array.TrySetElementAt(index, new ValueBindingHandle(VBUserDefinedTypeImage.Decode(array.ItemType, bytes, _pointerWidth).RuntimeValue));
+        return TryWriteElement(index, VBUserDefinedTypeImage.Decode(array.ItemType, bytes, _pointerWidth).RuntimeValue);
     }
 
     /// <summary>
@@ -131,7 +175,7 @@ internal sealed class ArrayBlock
         text = null!;
         var index = offset / ElementWidth;
         var within = offset % ElementWidth;
-        if (!TryGetArray(out var array) || index >= array.Length)
+        if (!TryGetElements(index, out var array))
         {
             return false;
         }
@@ -155,7 +199,7 @@ internal sealed class ArrayBlock
     {
         type = VBUnknownType.TypeInfo;
         var index = offset / ElementWidth;
-        if (!TryGetArray(out var array) || index >= array.Length)
+        if (!TryGetElements(index, out var array))
         {
             return -1;
         }
@@ -186,7 +230,7 @@ internal sealed class ArrayBlock
         raw = null!;
         var index = offset / ElementWidth;
         var within = offset % ElementWidth;
-        if (!TryGetArray(out var array) || index >= array.Length)
+        if (!TryGetElements(index, out var array))
         {
             return false;
         }
@@ -214,7 +258,7 @@ internal sealed class ArrayBlock
     {
         var index = offset / ElementWidth;
         var within = offset % ElementWidth;
-        if (!TryGetArray(out var array) || index >= array.Length)
+        if (!TryGetElements(index, out var array))
         {
             return false;
         }
@@ -226,7 +270,7 @@ internal sealed class ArrayBlock
                 && StringHolders.TryWriteRaw(field, raw);
         }
 
-        return within == 0 && array.TrySetElementAt(index, new ValueBindingHandle(raw));
+        return within == 0 && TryWriteElement(index, raw);
     }
 
     /// <summary>
@@ -236,7 +280,7 @@ internal sealed class ArrayBlock
     {
         var index = offset / ElementWidth;
         var within = offset % ElementWidth;
-        if (!TryGetArray(out var array) || index >= array.Length)
+        if (!TryGetElements(index, out var array))
         {
             return false;
         }
@@ -249,14 +293,14 @@ internal sealed class ArrayBlock
         }
 
         return within == 0 && array.CellAt(index) is { } cell
-            && array.TrySetElementAt(index, new ValueBindingHandle(StringHolders.Replacing(cell.Value, text)));
+            && TryWriteElement(index, StringHolders.Replacing(cell.Value, text));
     }
 
     /// <summary>
     /// The cell of the element whose first byte is at <paramref name="offset"/>, if there is one.
     /// </summary>
     public IBindingHandle? CellAt(int offset)
-        => offset % ElementWidth == 0 && TryGetArray(out var array) ? array.CellAt(offset / ElementWidth) : null;
+        => offset % ElementWidth == 0 && TryGetElements(offset / ElementWidth, out var array) ? array.CellAt(offset / ElementWidth) : null;
 
     // how many bytes an element occupies: as its type says, and a record as the elements' own layout says, a fixed-size array field being as wide as the
     // record's own.
