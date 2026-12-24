@@ -1204,6 +1204,72 @@ public sealed class RDFormsFormHostTests
         Assert.IsFalse(string.IsNullOrEmpty(answered.Failure.Message));
     }
 
+    // an external host's clipboard is RDForms' to read and write, whatever hosts its forms. The headless one is in memory, and only this test uses it.
+    [TestMethod]
+    public void AnExternalHost_ReadsAndWritesTheClipboardsText_WithRDForms()
+    {
+        var (_, forms) = RDFormsHosting.Compose(
+            UnavailableAutomationServer.Instance, NSubstitute.Substitute.For<IFormHost>(), new FormsOptions { Headless = true });
+
+        forms.SetClipboardText("é", unattended: true);
+        Assert.IsTrue(forms.ClipboardHasText(unattended: true));
+        Assert.AreEqual("é", forms.GetClipboardText(unattended: false));
+
+        forms.SetClipboardText(null, unattended: true);
+        Assert.IsFalse(forms.ClipboardHasText(unattended: true));
+        Assert.IsNull(forms.GetClipboardText(unattended: true));
+    }
+
+    [TestMethod]
+    public void AnExternalHost_WithRDFormsTurnedOff_HasNoClipboard()
+    {
+        var (_, forms) = RDFormsHosting.Compose(
+            UnavailableAutomationServer.Instance, NSubstitute.Substitute.For<IFormHost>(), new FormsOptions { VB = VisualBasicFormsHost.Off });
+
+        Assert.AreEqual(unchecked((int)0x80040154), Assert.ThrowsExactly<AutomationException>(() => forms.ClipboardHasText(unattended: false)).HResult);
+        Assert.AreEqual(unchecked((int)0x80040154), Assert.ThrowsExactly<AutomationException>(() => forms.GetClipboardText(unattended: false)).HResult);
+        Assert.AreEqual(unchecked((int)0x80040154), Assert.ThrowsExactly<AutomationException>(() => forms.SetClipboardText("x", unattended: false)).HResult);
+    }
+
+    // what the user does while a statement of the program's waits for the clipboard is raised after it, in its order; what another program's call raises
+    // meanwhile is that call's, and is raised at once.
+    [TestMethod]
+    public void WhatAFormRaises_WhileACallWaitsForTheClipboard_IsRaisedAfterIt()
+    {
+        var first = Host();
+        var second = Host();
+        var mine = first.Create(VisualBasicForm());
+        var theirs = second.Create(VisualBasicForm());
+        try
+        {
+            var myText = Get(first, mine, "Text1")!;
+            var theirText = Get(second, theirs, "Text1")!;
+            var myEvents = new Recorder();
+            var theirEvents = new Recorder();
+            first.Server.Advise(myText, myEvents);
+            first.Server.Advise(mine, myEvents);
+            second.Server.Advise(theirText, theirEvents);
+
+            var (mineMeanwhile, theirsMeanwhile) = RDFormsUI.Run(first.Server.Program, () => RDFormsUI.KeepEvents(() =>
+            {
+                RDFormsAutomationServer.HandleOf(myText).Component.Set(RDCore.Forms.Model.Properties.Text, "mine");
+                RDFormsAutomationServer.HandleOf(mine).Form.Window.UnloadRequestHandler!(0);
+                RDFormsUI.Run(second.Server.Program, () => RDFormsAutomationServer.HandleOf(theirText).Component.Set(RDCore.Forms.Model.Properties.Text, "theirs"));
+                return (myEvents.Raised.Count, theirEvents.Raised.Count);
+            }));
+            first.DoEvents();
+
+            Assert.AreEqual(0, mineMeanwhile, $"heard: {myEvents}");
+            Assert.AreEqual(1, theirsMeanwhile, $"heard: {theirEvents}");
+            CollectionAssert.AreEqual(new[] { "Change", FormWindowEvents.Close }, myEvents.Raised.Select(raised => raised.Name).ToArray(), $"heard: {myEvents}");
+        }
+        finally
+        {
+            first.Destroy(mine);
+            second.Destroy(theirs);
+        }
+    }
+
     // what an external host tells its environment host, which raises 429 at the New of a Visual Basic 6.0 form's class where nothing hosts its form.
     [TestMethod]
     [DataRow(VisualBasicFormsHost.RDForms, true, DisplayName = "RDForms hosts them")]
