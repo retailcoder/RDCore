@@ -7,6 +7,7 @@ using RDCore.Runtime.Execution.External.Forms;
 using RDCore.Runtime.LanguageCore.Errors;
 using RDCore.SDK.Model.Errors;
 using RDCore.SDK.Model.Source;
+using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Values;
 using RDCore.SDK.Model.Values.Runtime;
 using RDCore.SDK.Runtime.Abstract.Execution;
@@ -46,8 +47,9 @@ public sealed class HandlerOutlivesLastFormTests
         private volatile Thread? _program;
         private volatile bool _returned;
         private volatile bool _halted;
+        private volatile bool _held;
 
-        public WaitingProgram(bool hasVisualBasic6Form = true)
+        public WaitingProgram(bool hasVisualBasic6Form = true, bool hasFormHost = true)
         {
             // what the wait reads each time it goes on: it is read on the program's thread only when a form is loaded or a handler is running.
             _halt.Pending.Returns(_ =>
@@ -73,15 +75,31 @@ public sealed class HandlerOutlivesLastFormTests
                 });
             }
 
-            // the windows' messages are held again as the wait ends, before the program takes its turn back.
-            Forms.HoldWhileRunning(Session, new HeldForms(running =>
+            if (hasFormHost)
             {
-                if (running && _returned)
-                {
-                    _over.Set();
-                }
-            }));
+                MeetFormHost();
+            }
         }
+
+        // the session's first form is made: its host is told whether to hold its windows' messages. They are held again as the wait ends, before the program
+        // takes its turn back. What `letThrough` does is done while the host lets them through.
+        public void MeetFormHost(Action? letThrough = null) => Forms.HoldWhileRunning(Session, new HeldForms(held =>
+        {
+            if (!held)
+            {
+                letThrough?.Invoke();
+            }
+
+            _held = held;
+            if (held && _returned)
+            {
+                _over.Set();
+            }
+        }));
+
+        public void SayWhetherMessagesAreHeld() => Say(_held ? "messages held" : "messages let through");
+
+        public void WaitForTheEndOfItsWait() => Assert.IsTrue(_over.WaitOne(Patience), "the wait never ends");
 
         public SessionTurn Turn { get; } = new();
 
@@ -91,6 +109,9 @@ public sealed class HandlerOutlivesLastFormTests
 
         // what the wait answered: the error the program ends with.
         public RuntimeSemanticsEvaluationResult? Answered { get; private set; }
+
+        // whether the windows' messages are held once the wait is over, as while any code of the program runs.
+        public bool HeldAsItEnds { get; private set; }
 
         public string Said => string.Join(" | ", _said);
 
@@ -136,6 +157,7 @@ public sealed class HandlerOutlivesLastFormTests
 
                 _returned = true;
                 Answered = Forms.WaitWhileLoaded(Session, end);
+                HeldAsItEnds = _held;
                 Say("the program ends");
                 _ended.Set();
                 Turn.Exit();
@@ -405,6 +427,134 @@ public sealed class HandlerOutlivesLastFormTests
         await EndsAsync(ended);
 
         Assert.AreEqual("the program waits | the call ends | the program ends", program.Said);
+    }
+
+    // an End in such a call ends the program, a form loaded or not.
+    [TestMethod]
+    public async Task AnEndInACallAServerMakes_EndsTheProgram_WithItsFormLoaded()
+    {
+        var program = new WaitingProgram();
+        _ = program.Load();
+        var called = new VBRuntimeObjectId();
+        var objects = SessionObjectHost.Of(program.Session);
+        var reference = objects.Export(called, Substitute.For<IAutomationServer>());
+        program.Session.Symbols.TryGetInstance(called, out Arg.Any<IObjectInstance?>()).Returns(_ =>
+        {
+            program.Session.Halt.Request(RuntimeHaltKind.End);
+            return false;
+        });
+        var ended = program.Start();
+
+        await Assert.ThrowsExactlyAsync<AutomationException>(() => Started(() => objects.Invoke(
+            new SessionObjectCall(reference.SessionObject, "Run", 0, AutomationInvocation.Method, [], IsSynchronous: false, _ => Thread.Yield()))).WaitAsync(Patience));
+        await EndsAsync(ended);
+
+        Assert.IsTrue(program.IsHalted, "the program is ended as an End ends it");
+        Assert.IsNull(program.Answered);
+    }
+
+    // the program waits for a handler alone, and the handler makes the program's first form: its windows take what the user does, or nobody could unload it.
+    [TestMethod]
+    public async Task AFirstForm_MadeWhileTheProgramWaits_TakesItsMessages_UntilTheWaitIsOver()
+    {
+        var program = new WaitingProgram(hasFormHost: false);
+        using var running = new ManualResetEventSlim();
+        VBRuntimeObjectId form = default;
+        var ended = program.Start(returns: running);
+
+        await program.Raise(() =>
+        {
+            using (program.Turn.Yield())
+            {
+                running.Set();
+                program.SayWhatTheProgramDoes();
+            }
+
+            program.MeetFormHost();
+            form = program.Load();
+            return Done;
+        }).WaitAsync(Patience * 2);
+        program.SayWhetherMessagesAreHeld();
+        program.Unload(form);
+        await EndsAsync(ended);
+
+        Assert.AreEqual("the program waits | messages let through | the program ends", program.Said);
+        Assert.IsTrue(program.HeldAsItEnds, "the messages are held once the wait is over");
+    }
+
+    // the same, and the wait ends just as the host lets the messages through: they are held all the same.
+    [TestMethod]
+    public async Task AFirstForm_MadeAsTheWaitEnds_HasItsMessagesHeld()
+    {
+        var program = new WaitingProgram(hasFormHost: false);
+        using var running = new ManualResetEventSlim();
+        using var stop = new CancellationTokenSource();
+        var ended = program.Start(stop.Token, running);
+
+        await program.Raise(() =>
+        {
+            using (program.Turn.Yield())
+            {
+                running.Set();
+                program.SayWhatTheProgramDoes();
+            }
+
+            program.MeetFormHost(letThrough: () =>
+            {
+                if (!stop.IsCancellationRequested)
+                {
+                    stop.Cancel();
+                    program.WaitForTheEndOfItsWait();
+                }
+            });
+            return Done;
+        }).WaitAsync(Patience * 2);
+        await EndsAsync(ended);
+
+        Assert.AreEqual("the program waits | the program ends", program.Said);
+        Assert.IsTrue(program.HeldAsItEnds, "the messages are held once the wait is over");
+    }
+
+    // run unattended, nobody unloads a form a handler loads once the entry point returned: the run fails if it is loaded still when the handler is done.
+    [TestMethod]
+    [DataRow(false, DisplayName = "left loaded")]
+    [DataRow(true, DisplayName = "unloaded by the handler")]
+    public async Task AFormAHandlerLoads_Unattended_FailsTheRun_UnlessTheHandlerUnloadsIt(bool unloaded)
+    {
+        var program = new WaitingProgram();
+        var live = Substitute.For<IObjectInstance>();
+        var workspace = new Uri("file:///c:/ws");
+        live.ClassModule.Returns(new VBClassModuleSymbol(workspace, workspace, "Form1"));
+        program.Session.Symbols.TryGetInstance(Arg.Any<VBRuntimeObjectId>(), out Arg.Any<IObjectInstance?>()).Returns(call =>
+        {
+            call[1] = live;
+            return true;
+        });
+        program.Session.RunsUnattended.Returns(true);
+        using var running = new ManualResetEventSlim();
+        var ended = program.Start(returns: running);
+
+        await program.Raise(() =>
+        {
+            using (program.Turn.Yield())
+            {
+                running.Set();
+                program.SayWhatTheProgramDoes();
+            }
+
+            var form = program.Load();
+            if (unloaded)
+            {
+                program.Unload(form);
+            }
+
+            return Done;
+        }).WaitAsync(Patience * 2);
+        await EndsAsync(ended);
+
+        Assert.AreEqual("the program waits | the program ends", program.Said);
+        var nobody = VBRuntimeErrorInfo.For(VBRuntimeErrorId.NobodyToAnswer, TestLocations.TestLocation, string.Empty);
+        Assert.AreEqual(unloaded ? (int?)null : nobody.ErrorId, program.Answered?.ErrorInfo?.AsErrorInfo.ErrorId);
     }
 
     public enum Handler
