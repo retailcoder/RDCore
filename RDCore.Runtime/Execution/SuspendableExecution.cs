@@ -31,6 +31,10 @@ public sealed record class ExecutionStop(RuntimeSemanticsEvaluationResult? Resul
 /// program waits except to look at it: the variables, the call stack and the files are as the program left them.
 /// </para>
 /// <para>
+/// A program whose own code returns while a handler of one of its events waits at a stop is not over: the handler is resumed, stepped or abandoned first, and the
+/// request that lets it go on answers the program's end, or the next stop.
+/// </para>
+/// <para>
 /// With no program running, the session's own gate is one of these, made by <see cref="ForSessionEvents"/>: it has no thread of its own, and holds the thread of an
 /// event of the session (<see cref="ISessionTurn.RunsAnEventOfTheSession"/>) where its handler stops, when somebody takes the stop. The handler is then resumed,
 /// stepped and ended as a program is, and is over when its handlers are done.
@@ -41,6 +45,9 @@ public sealed class SuspendableExecution(IRuntimeSession session) : IExecutionGa
 {
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _decided = new(0);
+
+    // the request that waits for an answer, which whoever answers it takes with the lock held: a stop or the program's end, never both. There is none while
+    // the program waits at a stop, once it is abandoned, and once it is over.
     private TaskCompletionSource<ExecutionStop>? _next;
     private Thread? _thread;
     private SuspensionDecision _decision;
@@ -50,6 +57,9 @@ public sealed class SuspendableExecution(IRuntimeSession session) : IExecutionGa
     // the thread that waits at the stop - the program's, or an event's - and the stop as the session's turn knows it, over once it is decided.
     private Thread? _waiter;
     private IDisposable? _stopped;
+
+    // whether no thread of the program is at a stop: one that waited there is, until it was let go on and has the session's turn back. The program is over only then.
+    private readonly ManualResetEventSlim _wentOn = new(initialState: true);
 
     // the session's gate (ForSessionEvents): who is told of a stop no request is running, the thread of the event it holds from its first stop until its handlers
     // are done, and whether they are.
@@ -214,7 +224,6 @@ public sealed class SuspendableExecution(IRuntimeSession session) : IExecutionGa
                 return;
             }
 
-            _next = NewStop();
             _suspended = false;
             _decision = SuspensionDecision.Abandon;
             _abandoned = true;
@@ -254,6 +263,7 @@ public sealed class SuspendableExecution(IRuntimeSession session) : IExecutionGa
 
         _decided.Dispose();
         _eventDone.Dispose();
+        _wentOn.Dispose();
     }
 
     /// <inheritdoc/>
@@ -278,15 +288,17 @@ public sealed class SuspendableExecution(IRuntimeSession session) : IExecutionGa
         lock (_gate)
         {
             // a program that was ended is unwinding, and nothing waits for it to stop again: whatever would hold it on the way out (the error it waited at, met
-            // again by the activation that called the one that raised it) lets it go, or Abandon would wait for a thread that waits for it.
-            if (_abandoned)
+            // again by the activation that called the one that raised it) lets it go, or Abandon would wait for a thread that waits for it. Nothing waits for a
+            // program that is over either.
+            if (_next is not { } asked)
             {
                 return SuspensionDecision.Abandon;
             }
 
-            waiting = _next!;
+            (waiting, _next) = (asked, null);
             _suspended = true;
             _waiter = thread;
+            _wentOn.Reset();
             _stopped = session.Turn.Stopped();
         }
 
@@ -312,6 +324,11 @@ public sealed class SuspendableExecution(IRuntimeSession session) : IExecutionGa
         lock (_gate)
         {
             _waiter = null;
+            if (!_suspended)
+            {
+                _wentOn.Set();
+            }
+
             return _decision;
         }
     }
@@ -419,28 +436,49 @@ public sealed class SuspendableExecution(IRuntimeSession session) : IExecutionGa
 
     private void Run(Func<RuntimeSemanticsEvaluationResult> program)
     {
+        RuntimeSemanticsEvaluationResult result = default;
+        Exception? failure = null;
         try
         {
-            var result = program();
-            TaskCompletionSource<ExecutionStop> last;
-            lock (_gate)
-            {
-                last = _next!;
-            }
-
-            session.Halt.Gate = null;
-            last.SetResult(new ExecutionStop(result));
+            result = program();
         }
         catch (Exception exception)
         {
-            TaskCompletionSource<ExecutionStop> last;
+            failure = exception;
+        }
+
+        var last = End();
+        if (failure is null)
+        {
+            last?.SetResult(new ExecutionStop(result));
+        }
+        else
+        {
+            last?.SetException(failure);
+        }
+    }
+
+    // the program is over once no handler of its events is at a stop, and answers the request that waits then: none, when the program was abandoned.
+    private TaskCompletionSource<ExecutionStop>? End()
+    {
+        while (true)
+        {
             lock (_gate)
             {
-                last = _next!;
+                if (_wentOn.IsSet)
+                {
+                    var last = _next;
+                    _next = null;
+                    session.Halt.Gate = null;
+                    return last;
+                }
             }
 
-            session.Halt.Gate = null;
-            last.SetException(exception);
+            // the handler that waits needs the turn to go on, and has it back before the program does: it runs on until it gives the turn up, or stops again.
+            using (session.Turn.Yield())
+            {
+                _wentOn.Wait();
+            }
         }
     }
 
