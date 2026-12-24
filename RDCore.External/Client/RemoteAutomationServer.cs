@@ -287,8 +287,18 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
             running = _running;
         }
 
-        // an incarnation the telling failed for is not told: the next form tells it again.
-        _ = Send<FormHoldParams, ExternalDoneResult>(incarnation, ExternalProtocol.FormHold, new FormHoldParams { Running = running, HandlingEvent = _handlingEvent });
+        // an incarnation the telling failed for is not told: the next form tells it again. One that ended meanwhile has no window left to hold the messages
+        // of, and what is asked of it next says that it ended.
+        try
+        {
+            _ = Send<FormHoldParams, ExternalDoneResult>(
+                incarnation, ExternalProtocol.FormHold, new FormHoldParams { Running = running, HandlingEvent = _handlingEvent });
+        }
+        catch (AutomationException) when (incarnation.IsLost)
+        {
+            return;
+        }
+
         lock (_holdGate)
         {
             _told = incarnation;
