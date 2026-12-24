@@ -419,8 +419,8 @@ public sealed partial class RuntimeExpressionEvaluator
                     Gives(value);
                 }
 
-                // an array in parentheses is a copy already, which nothing else holds (MS-VBAL §5.6.6, §5.5.1.2.7).
-                caller.Hoist(node.Expression, value is VBArrayValue && IsInParentheses(node) ? value : DataValues.Copy(value));
+                // an array in parentheses, in a Variant or not, is a copy already, which nothing else holds (MS-VBAL §5.6.6, §5.5.1.2.7).
+                caller.Hoist(node.Expression, value.Unwrapped is VBArrayValue && IsInParentheses(node) ? value : DataValues.Copy(value));
                 _hoisted.Add(node.Expression);
             }
 
