@@ -40,17 +40,23 @@ public sealed class OperatorFactAnalyzerTests
         Assert.IsEmpty(await FindAsync(new AmbiguousConcatenationAnalyzer(), parameters, "Dim r As Variant", "r = a + b"));
     }
 
-    // Empty + "abc" is "abc", and only one of the operands is a String; the addition of two Strings after it is reported.
+    // Empty + "abc" is "abc" in MS-VBA.
     [TestMethod]
     [DataRow("r = Empty + \"abc\"", DisplayName = "Empty first")]
     [DataRow("r = \"abc\" + Empty", DisplayName = "Empty second")]
     [DataRow("r = v + \"abc\"", DisplayName = "a Variant that was assigned nothing")]
-    public async Task AStringPlusEmpty_IsNotReported_AndTwoStringsAre(string withEmpty)
+    public async Task AStringPlusEmpty_IsAConcatenation(string withEmpty)
     {
-        var finding = (await FindAsync(new AmbiguousConcatenationAnalyzer(), "ByVal s As String, ByVal t As String",
-            "Dim r As Variant, v As Variant", withEmpty, "r = s + t")).Single();
+        var finding = (await FindAsync(new AmbiguousConcatenationAnalyzer(), "", "Dim r As Variant, v As Variant", withEmpty)).Single();
 
-        Assert.AreEqual(5, finding.Range.Start.Line);
+        Assert.AreEqual(RDCoreDiagnosticId.AmbiguousConcatenation, finding.Id);
+        Assert.AreEqual(4, finding.Range.Start.Line);
+    }
+
+    [TestMethod]
+    public async Task AStringLessEmpty_IsNotAConcatenation()
+    {
+        Assert.IsEmpty(await FindAsync(new AmbiguousConcatenationAnalyzer(), "", "Dim r As Variant", "r = \"5\" - Empty"));
     }
 
     [TestMethod]
