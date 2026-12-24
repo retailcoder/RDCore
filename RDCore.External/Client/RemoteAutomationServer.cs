@@ -177,34 +177,31 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
         return ObjectOf(incarnation, created.Handle);
     }
 
-    // the host's windows can be started for it, which takes the program's name then, so it is told as before a window.
     /// <inheritdoc/>
     public Forms.ScreenSize GetScreenSize(bool unattended)
     {
-        var incarnation = Connect();
-        TellBeforeAWindow(incarnation);
-        var answered = Send<FormScreenParams, FormScreenResult>(
-            incarnation, ExternalProtocol.FormScreen, new FormScreenParams { Unattended = unattended, HandlingEvent = _handlingEvent });
+        var answered = SendToWindows<FormUnattendedParams, FormScreenResult>(
+            ExternalProtocol.FormScreen, new FormUnattendedParams { Unattended = unattended, HandlingEvent = _handlingEvent });
         return new(answered.Width, answered.Height);
     }
 
     /// <inheritdoc/>
     public bool ClipboardHasText(bool unattended)
-        => SendToClipboard<FormClipboardParams, FormClipboardHasTextResult>(
-            ExternalProtocol.FormClipboardHasText, new FormClipboardParams { Unattended = unattended, HandlingEvent = _handlingEvent }).HasText;
+        => SendToWindows<FormUnattendedParams, FormClipboardHasTextResult>(
+            ExternalProtocol.FormClipboardHasText, new FormUnattendedParams { Unattended = unattended, HandlingEvent = _handlingEvent }).HasText;
 
     /// <inheritdoc/>
     public string? GetClipboardText(bool unattended)
-        => SendToClipboard<FormClipboardParams, FormClipboardTextResult>(
-            ExternalProtocol.FormClipboardText, new FormClipboardParams { Unattended = unattended, HandlingEvent = _handlingEvent }).Text;
+        => SendToWindows<FormUnattendedParams, FormClipboardTextResult>(
+            ExternalProtocol.FormClipboardText, new FormUnattendedParams { Unattended = unattended, HandlingEvent = _handlingEvent }).Text;
 
     /// <inheritdoc/>
     public void SetClipboardText(string? text, bool unattended)
-        => _ = SendToClipboard<FormSetClipboardTextParams, ExternalDoneResult>(
+        => _ = SendToWindows<FormSetClipboardTextParams, ExternalDoneResult>(
             ExternalProtocol.FormSetClipboardText, new FormSetClipboardTextParams { Text = text, Unattended = unattended, HandlingEvent = _handlingEvent });
 
-    // the clipboard starts the host's windows, as the screen does.
-    private TResult SendToClipboard<TParams, TResult>(string method, TParams request)
+    // the host's windows can be started for the request, which takes the program's name then, so the host is told as before a window.
+    private TResult SendToWindows<TParams, TResult>(string method, TParams request)
         where TParams : AutomationRequest
         where TResult : ExternalResult
     {

@@ -136,9 +136,10 @@ public sealed record class FormApplicationNameParams : AutomationRequest
 }
 
 /// <summary>
-/// Request for <see cref="ExternalProtocol.FormScreen"/>.
+/// Request for <see cref="ExternalProtocol.FormScreen"/>, <see cref="ExternalProtocol.FormClipboardHasText"/> and
+/// <see cref="ExternalProtocol.FormClipboardText"/>.
 /// </summary>
-public sealed record class FormScreenParams : AutomationRequest
+public sealed record class FormUnattendedParams : AutomationRequest
 {
     /// <summary>
     /// Whether the program that asks runs unattended.
@@ -160,17 +161,6 @@ public sealed record class FormScreenResult : ExternalResult
     /// The screen's height, in pixels of 1/96 inch.
     /// </summary>
     public double Height { get; init; }
-}
-
-/// <summary>
-/// Request for <see cref="ExternalProtocol.FormClipboardHasText"/> and <see cref="ExternalProtocol.FormClipboardText"/>.
-/// </summary>
-public sealed record class FormClipboardParams : AutomationRequest
-{
-    /// <summary>
-    /// Whether the program that asks runs unattended.
-    /// </summary>
-    public bool Unattended { get; init; }
 }
 
 /// <summary>

@@ -1198,7 +1198,7 @@ public sealed class RDFormsFormHostTests
     public void AnExternalHost_AskedForTheScreensSize_AnswersItsFailure()
     {
         var answered = new ExternalAutomationService(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance)
-            .ScreenSize(new FormScreenParams());
+            .ScreenSize(new FormUnattendedParams());
 
         Assert.AreEqual(unchecked((int)0x80040154), answered.Failure!.HResult);
         Assert.IsFalse(string.IsNullOrEmpty(answered.Failure.Message));

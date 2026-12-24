@@ -78,9 +78,9 @@ public sealed class ExternalAutomationService(IAutomationServer platform, Forms.
         channel.Handle<FormCloseDialogParams, ExternalDoneResult>(ExternalProtocol.FormCloseDialog, CloseDialog);
         channel.Handle<FormKeepSystemThemeParams, ExternalDoneResult>(ExternalProtocol.FormKeepSystemTheme, KeepSystemTheme);
         channel.Handle<FormApplicationNameParams, ExternalDoneResult>(ExternalProtocol.FormApplicationName, ApplicationName);
-        channel.Handle<FormScreenParams, FormScreenResult>(ExternalProtocol.FormScreen, ScreenSize);
-        channel.Handle<FormClipboardParams, FormClipboardHasTextResult>(ExternalProtocol.FormClipboardHasText, ClipboardHasText);
-        channel.Handle<FormClipboardParams, FormClipboardTextResult>(ExternalProtocol.FormClipboardText, ClipboardText);
+        channel.Handle<FormUnattendedParams, FormScreenResult>(ExternalProtocol.FormScreen, ScreenSize);
+        channel.Handle<FormUnattendedParams, FormClipboardHasTextResult>(ExternalProtocol.FormClipboardHasText, ClipboardHasText);
+        channel.Handle<FormUnattendedParams, FormClipboardTextResult>(ExternalProtocol.FormClipboardText, ClipboardText);
         channel.Handle<FormSetClipboardTextParams, ExternalDoneResult>(ExternalProtocol.FormSetClipboardText, SetClipboardText);
         RaiseOnClient = raised => channel.CallAsync<AutomationEventParams, AutomationEventResult>(ExternalProtocol.AutomationEvent, raised);
         InvokeOnClient = call => channel.CallAsync<SessionInvokeParams, SessionInvokeResult>(ExternalProtocol.SessionInvoke, call);
@@ -316,7 +316,7 @@ public sealed class ExternalAutomationService(IAutomationServer platform, Forms.
     /// Answers <see cref="ExternalProtocol.FormScreen"/>.
     /// </summary>
     /// <param name="request">The request, which says whether the program runs unattended.</param>
-    public FormScreenResult ScreenSize(FormScreenParams request) => Answer(request.HandlingEvent, () =>
+    public FormScreenResult ScreenSize(FormUnattendedParams request) => Answer(request.HandlingEvent, () =>
     {
         var size = _forms.GetScreenSize(request.Unattended);
         return new FormScreenResult { Width = size.Width, Height = size.Height };
@@ -326,14 +326,14 @@ public sealed class ExternalAutomationService(IAutomationServer platform, Forms.
     /// Answers <see cref="ExternalProtocol.FormClipboardHasText"/>.
     /// </summary>
     /// <param name="request">The request, which says whether the program runs unattended.</param>
-    public FormClipboardHasTextResult ClipboardHasText(FormClipboardParams request) => Answer(request.HandlingEvent,
+    public FormClipboardHasTextResult ClipboardHasText(FormUnattendedParams request) => Answer(request.HandlingEvent,
         () => new FormClipboardHasTextResult { HasText = _forms.ClipboardHasText(request.Unattended) }, Failed<FormClipboardHasTextResult>);
 
     /// <summary>
     /// Answers <see cref="ExternalProtocol.FormClipboardText"/>.
     /// </summary>
     /// <param name="request">The request, which says whether the program runs unattended.</param>
-    public FormClipboardTextResult ClipboardText(FormClipboardParams request) => Answer(request.HandlingEvent,
+    public FormClipboardTextResult ClipboardText(FormUnattendedParams request) => Answer(request.HandlingEvent,
         () => new FormClipboardTextResult { Text = _forms.GetClipboardText(request.Unattended) }, Failed<FormClipboardTextResult>);
 
     /// <summary>
