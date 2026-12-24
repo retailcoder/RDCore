@@ -87,7 +87,7 @@ public sealed class ClipboardCallProvider(IRuntimeSession session) : IExternalCa
         };
     }
 
-    // a number that is no kind of data is one the clipboard does not hold; a kind that is not implemented is not said to be missing.
+    // the clipboard never holds a number that names nothing; a kind that is not implemented is not said to be missing.
     private RuntimeSemanticsEvaluationResult GetFormat(ExternalCallRequest request, VBTypedValue?[] arguments, bool ofRDForms)
     {
         if (ReadFormat(request, arguments, 1, ofRDForms, VBRuntimeErrorId.InvalidUseOfNull, out var format) is { } refused)
