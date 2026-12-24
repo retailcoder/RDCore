@@ -289,13 +289,14 @@ internal sealed class SessionForms
     /// VB6, a form shown or only loaded) and no handler is still running: one that unloads the last form runs to its end, whatever it calls next (measured in
     /// VB6, with <c>DoEvents</c> and with a call to another process). Meanwhile the turn is given up, so that the forms' events are handled as the program's,
     /// as in a modal form's <c>Show</c>, and the messages of the forms' windows are let through, as they are once a program ends
-    /// (<see cref="HoldWhileRunning"/>). Returns at once for a program that has no VB6 form.
+    /// (<see cref="HoldWhileRunning"/>). Returns at once for a program that has no VB6 form, or has nothing of the above to wait for.
     /// </summary>
     /// <remarks>
     /// The wait is over when no VB6 form is loaded and no handler is running, when a handler ends or stops the program (<see cref="ISessionHalt.Pending"/>), when
     /// a handler fails with an error nothing catches (<see cref="TryFail"/>), or when <paramref name="end"/> is cancelled. When <paramref name="end"/> is
     /// cancelled, the program is ended as an <c>End</c> ends it, and its forms are hidden with none of its code run. A handler's error ends the program with
-    /// that error, its forms hidden the same way. A program run unattended (<see cref="IRuntimeSession.RunsUnattended"/>) waits for its handlers alone: nobody unloads a form.
+    /// that error, its forms hidden the same way. A program run unattended (<see cref="IRuntimeSession.RunsUnattended"/>) waits for its handlers alone: nobody
+    /// unloads a form.
     /// </remarks>
     /// <param name="session">The session the program runs in.</param>
     /// <param name="end">Ends the program, as the debugger's End or a cancelled run does.</param>
@@ -361,7 +362,7 @@ internal sealed class SessionForms
             HideAll(session);
         }
 
-        // nobody is there to unload what a handler left loaded, as what the entry point did.
+        // nobody is there to unload a form a handler left loaded, no more than one the entry point left.
         return session.RunsUnattended && session.Halt.Pending is null && LoadedVisualBasic6(session) is { } loaded
             ? RuntimeSemanticsEvaluationResult.Error(Unattended.NobodyToUnload(session, loaded))
             : null;
