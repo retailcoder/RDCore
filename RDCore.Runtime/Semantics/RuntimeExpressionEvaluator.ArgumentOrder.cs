@@ -63,10 +63,10 @@ public sealed partial class RuntimeExpressionEvaluator
     // are given as they are bound with the call, or as they are written. Null when the arguments call nothing and the target nothing either, or reads
     // nothing the target could change: the target is evaluated first. Otherwise what End lets go of. A call bound late is evaluated in the order
     // ArgumentOrder's remarks give (ArgumentOrder.InWrittenOrder); one in an expression whose arguments call nothing is ordered where it is bound
-    // (OrderOf). The arguments of an assignment are given with what it assigns, whose accessor says what an index in parentheses is given to.
+    // (OrderOf). The arguments of an assignment are given with the call of the accessor it is, which says what an index in parentheses is given to.
     private ArgumentCalls? EvaluateArgumentsFirst(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode? target,
         ImmutableArray<BoundArgument> given, ImmutableArray<ExpressionNode> written, bool statement, bool lateBound,
-        out RuntimeSemanticsEvaluationResult? error, (IndexExpressionNode Target, bool IsSet)? assigned = null)
+        out RuntimeSemanticsEvaluationResult? error, AccessorCall? accessor = null)
     {
         error = null;
         if (session.CallStack.Current is not CallStackFrame || given.IsDefault && written.IsDefaultOrEmpty || IsAnEvaluatedIndexList(written))
@@ -82,9 +82,10 @@ public sealed partial class RuntimeExpressionEvaluator
         {
             // a call bound late has no bound arguments (ArgumentOrder.InWrittenOrder); a call statement with more than one argument to evaluate orders
             // them here, calls among them or not. A variable in parentheses may hold an object, which a call bound late is given as it is, whatever its
-            // parameter, which is not known before the object the member is called on (EvaluateArgument).
+            // parameter, which is not known before the object the member is called on (EvaluateArgument). Literals alone have no order.
             order = ArgumentOrder.InWrittenOrder(values);
             anyCall |= statement && values.Count(static value => value is { } && !ArgumentOrder.IsReference(value)) > 1
+                    && values.Any(static value => value is { } and not BoundLiteral && !ArgumentOrder.IsReference(value))
                 || values.Any(static value => value is not null && IsInParentheses(value) && EnclosedBy(value) is var enclosed
                     && ArgumentOrder.IsReference(enclosed) && !IsScalarVariable(enclosed));
         }
@@ -113,8 +114,8 @@ public sealed partial class RuntimeExpressionEvaluator
             if (given.IsDefault)
             {
                 error = values[step.Index] is { } value
-                    ? Evaluated(value, evaluation, byValue: false, !lateBound && assigned is { } property && IsInParentheses(value)
-                        ? IndexParameterOf(session, context, property.Target, written[step.Index], property.IsSet) : null)
+                    ? Evaluated(value, evaluation, byValue: false,
+                        !lateBound && accessor is not null && IsInParentheses(value) ? IndexParameterOf(accessor, written[step.Index]) : null)
                     : null;
             }
             else if (given[step.Index] is { Value: { } bound } argument)

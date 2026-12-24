@@ -51,6 +51,9 @@ public sealed class ParenthesizedObjectArgumentTests
             "Private Sub P(ByRef x As Variant)", "    t.Got = TypeName(x)", "    x = 9", "End Sub",
             "Private Sub PV(ByVal x As Variant)", "    t.Got = TypeName(x)", "End Sub",
             "Private Sub PA(ParamArray x() As Variant)", "    t.Got = TypeName(x(0))", "End Sub",
+            "Private Property Get PI(ByVal i As Variant) As Variant", "    PI = 1", "End Property",
+            "Private Property Let PI(ByVal i As Variant, ByVal x As Variant)", "    t.Got = TypeName(i)", "End Property",
+            "Private Property Get Map() As Object", "    Set Map = o", "End Property",
             "Private Function Own(ByVal x As Variant) As Variant", "    Set Own = x", "    P (Own)", "End Function",
             "Private Sub Relay(ByRef x As Variant)", "    o.L (x)", "End Sub",
             "Private Function Made(ByVal x As Variant) As Variant", "    Set Made = x", "End Function",
@@ -204,6 +207,7 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("h", "it.Take (v)", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter of an interface's member")]
     [DataRow("h", "Set k.T = t: k.T.PI((v)) = 1", "HasDef|0|0|HasDef", DisplayName = "the ByVal index of a property let of a public variable's object")]
     [DataRow("h", "Set a(0) = v: t.PI((a(Idx()))) = 1", "HasDef|0|0|HasDef", DisplayName = "the ByVal index of a property let, an element whose index calls")]
+    [DataRow("h", "PI((v)) = 1", "HasDef|0|0|HasDef", DisplayName = "the ByVal index of a property let of a module, by its bare name")]
     public async Task AnObjectInParentheses_GivenToAVariantParameterBoundEarly_IsGivenOrReadWhateverItIs(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
@@ -235,6 +239,7 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("h", "o.L (MadeObject(ob))", "Long|0|1|HasDef", DisplayName = "what a function As Object returns")]
     [DataRow("h", "o((v)) = Idx()", "HasDef|0|0|HasDef", DisplayName = "the index of the default member of an Object, the value a call")]
     [DataRow("h", "o((v)) = 1", "HasDef|0|0|HasDef", DisplayName = "the index of the default member of an Object")]
+    [DataRow("h", "Map((v)) = Idx()", "HasDef|0|0|HasDef", DisplayName = "the index of the default member of what a property with no parameter returns")]
     [DataRow("h", "v = Array(0, 0, 0, 0, 0, 0): v((h)) = Idx(): t.Got = TypeName(v(5))", "Long|0|1|Variant()",
         DisplayName = "a subscript of an array a Variant holds")]
     [DataRow("n", "Set o = Nothing: o.L (v)", "|91|0|NoDef", DisplayName = "the object the member is called on is Nothing")]

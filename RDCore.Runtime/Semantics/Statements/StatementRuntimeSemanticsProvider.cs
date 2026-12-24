@@ -384,12 +384,12 @@ public sealed class StatementRuntimeSemanticsProvider : IStatementRuntimeSemanti
     private RuntimeExecutionOutcome ExecuteAssignment(
         IRuntimeSession session, RuntimeEvaluationContext context, AssignmentStatementNode assignment, bool isSet)
     {
-        if (!_assignments.IsAnAccessorCall(session, context, assignment.Target, out var owner, out var arguments))
+        if (_assignments.AccessorCallOf(session, context, assignment.Target, isSet) is not { } accessor)
         {
             return isSet ? ExecuteSetAssignment(session, context, assignment) : ExecuteLetAssignment(session, context, assignment);
         }
 
-        return _expressionEvaluator.WithAccessorArgumentsFirst(session, context, assignment.Target, owner, arguments, assignment.Value, isSet,
+        return _expressionEvaluator.WithAccessorArgumentsFirst(session, context, accessor, assignment.Value,
             (Provider: this, session, context, assignment, isSet),
             static (state, failed) => failed is { } error
                 ? error.IsInternalError ? RuntimeExecutionOutcome.InternalError : RuntimeExecutionOutcome.Error(error.ErrorInfo!)
