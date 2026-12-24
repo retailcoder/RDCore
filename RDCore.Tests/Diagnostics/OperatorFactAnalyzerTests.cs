@@ -13,13 +13,16 @@ namespace RDCore.Tests.Diagnostics;
 [TestClass]
 public sealed class OperatorFactAnalyzerTests
 {
-    private static async Task<AnalyzerFinding[]> FindAsync(IModuleAnalyzer analyzer, string parameters, params string[] body)
-    {
-        var uri = TestUri.TestModuleUri();
-        var source = $"Attribute VB_Name = \"Program\"\r\nOption Explicit\r\nPublic Sub Main({parameters})\r\n{string.Join("\r\n", body)}\r\nEnd Sub\r\n";
-        var payload = await ModuleWorkspace.SemanticsAsync([], source);
+    private static Task<AnalyzerFinding[]> FindAsync(IModuleAnalyzer analyzer, string parameters, params string[] body)
+        => FindInAsync(analyzer, $"Attribute VB_Name = \"Program\"\r\nOption Explicit\r\nPublic Sub Main({parameters})\r\n{string.Join("\r\n", body)}\r\nEnd Sub\r\n");
 
-        return [.. analyzer.Analyze(new ModuleAnalysisContext(uri, new ModuleParser().Parse(uri, source), payload.Modules.Single()))];
+    private static async Task<AnalyzerFinding[]> FindInAsync(IModuleAnalyzer analyzer, string source)
+    {
+        var uri = new Uri(Path.Combine(ModuleWorkspace.Root, "Program.bas"));
+        var module = (await ModuleWorkspace.SemanticsAsync([], source)).Modules.Single();
+        Assert.IsTrue(module.Procedures.All(procedure => procedure.Runtime is not null), "the code compiles, and was evaluated");
+
+        return [.. analyzer.Analyze(new ModuleAnalysisContext(uri, new ModuleParser().Parse(uri, source), module))];
     }
 
     [TestMethod]
@@ -58,6 +61,75 @@ public sealed class OperatorFactAnalyzerTests
     {
         Assert.IsEmpty(await FindAsync(new AmbiguousConcatenationAnalyzer(), "", "Dim r As Variant", "r = \"5\" - Empty"));
     }
+
+    [TestMethod]
+    [DataRow("r = Empty + Empty", DisplayName = "Empty twice")]
+    [DataRow("r = 1 + Empty", DisplayName = "a number and Empty")]
+    public async Task EmptyPlusWhatIsNotAString_IsNotAConcatenation(string addition)
+    {
+        Assert.IsEmpty(await FindAsync(new AmbiguousConcatenationAnalyzer(), "", "Dim r As Variant", addition));
+    }
+
+    // a Variant that may hold a number adds: "12" and "5" give 17, where & gives "125". The analysis has no text to convert, so an assignment of CDbl(text)
+    // fails in it, and leaves the variable as it was.
+    [TestMethod]
+    [DataRow("v = CDbl(text) ;; r = v + text", DisplayName = "CDbl of a text")]
+    [DataRow("v = CLng(text) ;; r = v + text", DisplayName = "CLng of a text")]
+    [DataRow("v = \"0\" ;; v = CDbl(text) ;; r = v + text", DisplayName = "CDbl of a text, after a text")]
+    [DataRow("v = CDbl(text) ;; v = v + CDbl(text) ;; r = v + text", DisplayName = "a sum of two numbers")]
+    [DataRow("v = CDbl(text) ;; copied = v ;; r = copied + text", DisplayName = "a copy of a number")]
+    [DataRow("On Error Resume Next ;; v = CDbl(text) ;; r = v + text", DisplayName = "CDbl of a text, under On Error Resume Next")]
+    [DataRow("ReadTotal v ;; r = v + text", DisplayName = "a ByRef call")]
+    [DataRow("r = v + CStr(ReadTotal(v)) ;; r = v + text", DisplayName = "a ByRef call in an expression")]
+    [DataRow("r = held + text", DisplayName = "a module variable")]
+    [DataRow("held = \"0\" ;; held = CDbl(text) ;; r = held + text", DisplayName = "a module variable, after a text")]
+    [DataRow("held = \"a\" ;; r = held + text", DisplayName = "a module variable that was assigned a text")]
+    [DataRow("held = \"0\" ;; ReadHeld ;; r = held + text", DisplayName = "a module variable a call assigns")]
+    [DataRow("Static kept As Variant ;; kept = \"0\" ;; kept = CDbl(text) ;; r = kept + text", DisplayName = "a Static local, after a text")]
+    [DataRow("r = given + text", DisplayName = "a parameter")]
+    [DataRow("given = \"0\" ;; given = CDbl(text) ;; r = given + text", DisplayName = "a parameter, after a text")]
+    [DataRow("lent = \"0\" ;; lent = CDbl(text) ;; r = lent + text", DisplayName = "a ByRef parameter, after a text")]
+    [DataRow("undeclared = \"0\" ;; undeclared = CDbl(text) ;; r = undeclared + text", DisplayName = "an undeclared variable, after a text")]
+    [DataRow("undeclared = CDbl(text) ;; r = undeclared + text", DisplayName = "an undeclared variable")]
+    [DataRow("For Each v In numbers ;; r = v + text ;; Next", DisplayName = "a For Each element")]
+    [DataRow("For Each v In numbers ;; Next ;; r = v + text", DisplayName = "a For Each element, after the loop")]
+    [DataRow("Input #1, v ;; r = v + text", DisplayName = "Input #")]
+    [DataRow("Get #1, , v ;; r = v + text", DisplayName = "Get #")]
+    [DataRow("For i = 1 To 3 ;; r = v + text ;; v = i ;; Next", DisplayName = "a loop that assigns it later")]
+    [DataRow("Do ;; r = v + text ;; ReadTotal v ;; Loop While i < 3", DisplayName = "a loop that passes it later")]
+    [DataRow("For v = 1 To 3 ;; r = v + text ;; Next", DisplayName = "a loop counter")]
+    [DataRow("On Error GoTo Failed ;; ReadTotal v ;; r = v + text ;; Exit Sub ;; Failed: ;; Resume Next", DisplayName = "a handler that resumes at the next statement")]
+    [DataRow("On Error GoTo Failed ;; ReadTotal v ;; r = v + text ;; Exit Sub ;; Failed: ;; Resume", DisplayName = "a handler that resumes at the statement")]
+    [DataRow("On Error GoTo Failed ;; v = CDbl(text) ;; i = 1 / i ;; Exit Sub ;; Failed: ;; r = v + text", DisplayName = "a handler")]
+    [DataRow("GoSub Reading ;; r = v + text ;; Exit Sub ;; Reading: ;; ReadTotal v ;; Return", DisplayName = "a GoSub")]
+    [DataRow("totals(1) = CDbl(text) ;; r = totals(1) + text", DisplayName = "an array element")]
+    [DataRow("pair.Value = CDbl(text) ;; r = pair.Value + text", DisplayName = "a member of a Type")]
+    public async Task AVariantThatMayHoldANumber_PlusAString_IsNotReported(string statements)
+        => Assert.IsEmpty(await FindAsync(statements));
+
+    [TestMethod]
+    [Ignore("card rdc11006-part-of-a-value: the evaluation keeps the text that was there before the assignment that fails in it")]
+    [DataRow("totals(1) = \"0\" ;; totals(1) = CDbl(text) ;; r = totals(1) + text", DisplayName = "an array element, after a text")]
+    [DataRow("pair.Value = \"0\" ;; pair.Value = CDbl(text) ;; r = pair.Value + text", DisplayName = "a member of a Type, after a text")]
+    public async Task APartThatMayHoldANumber_PlusAString_IsNotReported(string statements)
+        => Assert.IsEmpty(await FindAsync(statements));
+
+    [TestMethod]
+    [DataRow("r = v + text", DisplayName = "nothing assigns it")]
+    [DataRow("v = Empty ;; r = v + text", DisplayName = "Empty was assigned")]
+    [DataRow("v = \"a\" ;; r = v + text", DisplayName = "a text was assigned")]
+    [DataRow("totals(1) = \"a\" ;; r = totals(1) + text", DisplayName = "a text was assigned to an array element")]
+    [DataRow("pair.Value = \"a\" ;; r = pair.Value + text", DisplayName = "a text was assigned to a member of a Type")]
+    public async Task AVariantThatCanOnlyHoldAStringOrEmpty_PlusAString_IsAConcatenation(string statements)
+        => Assert.AreEqual(RDCoreDiagnosticId.AmbiguousConcatenation, Assert.ContainsSingle(await FindAsync(statements)).Id);
+
+    private static Task<AnalyzerFinding[]> FindAsync(string statements)
+        => FindInAsync(new AmbiguousConcatenationAnalyzer(), string.Join("\r\n",
+            "Attribute VB_Name = \"Program\"", "Private Type Pair", "Value As Variant", "End Type", "Private held As Variant",
+            "Public Sub Main(ByVal text As String, ByVal given As Variant, ByRef lent As Variant, ByVal numbers As Collection)",
+            "Dim r As Variant, v As Variant, copied As Variant, i As Long, totals(3) As Variant, pair As Pair", statements.Replace(" ;; ", "\r\n"), "End Sub",
+            "Private Function ReadTotal(ByRef total As Variant) As Long", "total = 12", "End Function",
+            "Private Sub ReadHeld()", "held = 12", "End Sub", ""));
 
     [TestMethod]
     public async Task TheConcatenationOperator_IsNotReported()
