@@ -15,7 +15,7 @@ using RDCore.SDK.Semantics;
 
 namespace RDCore.Runtime.Execution.External.Application;
 
-// what a session holds of one of the objects VB.Global hands out (App, Screen), which the platform runs itself.
+// what a session holds of one of the objects VB.Global hands out (App, Screen, Clipboard), which the platform runs itself.
 internal interface ISessionGlobalObject
 {
     // the one object of the session, while something holds it.

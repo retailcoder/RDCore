@@ -338,6 +338,7 @@ public sealed class RuntimeExecutionPipeline
         var fonts = new FontCallProvider(session);
         var app = new AppCallProvider(session) { Forms = world.Forms };
         var screen = new ScreenCallProvider(session) { Forms = world.Forms };
+        var clipboard = new ClipboardCallProvider(session) { Forms = world.Forms };
         var script = new ScriptHostCallProvider(session, cancellation);
         var scripting = new External.Scripting.ScriptingCallProvider(session);
         var json = new Hosting.Json.JsonCallProvider(session);
@@ -361,6 +362,8 @@ public sealed class RuntimeExecutionPipeline
                     app,
                     // and its Screen, whose size the form host reads.
                     screen,
+                    // and the clipboard, Visual Basic 6.0's object and RDForms', which the form host reads and writes.
+                    clipboard,
                     // and Windows Script Host's WScript, which says what the session knows of its script.
                     script,
                     // the Scripting library's Dictionary and FileSystemObject are the platform's own too, ahead of the server that would answer them
@@ -378,8 +381,8 @@ public sealed class RuntimeExecutionPipeline
                     new DeclaredProcedureProvider(session, world, bodies),
                 ],
                 // a library the platform implements does not count as automation: an environment that allows none still has stdole's pictures
-                // and fonts, App, Screen, WScript, Scripting's Dictionary and FileSystemObject, RDJson, and the extensions' libraries.
-                implementations: [pictures, fonts, app, screen, script, scripting, json, .. extensions]) with { Run = executor };
+                // and fonts, App, Screen, Clipboard, WScript, Scripting's Dictionary and FileSystemObject, RDJson, and the extensions' libraries.
+                implementations: [pictures, fonts, app, screen, clipboard, script, scripting, json, .. extensions]) with { Run = executor };
         var bindings = new RuntimeCallableBindingFactory(invoker, external);
         // Unload runs a form's QueryClose and Terminate, which are code the bindings call: the last edge of that cycle too.
         forms.Bindings = bindings;

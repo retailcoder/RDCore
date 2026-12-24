@@ -162,6 +162,55 @@ public sealed record class FormScreenResult : ExternalResult
     public double Height { get; init; }
 }
 
+/// <summary>
+/// Request for <see cref="ExternalProtocol.FormClipboardHasText"/> and <see cref="ExternalProtocol.FormClipboardText"/>.
+/// </summary>
+public sealed record class FormClipboardParams : AutomationRequest
+{
+    /// <summary>
+    /// Whether the program that asks runs unattended.
+    /// </summary>
+    public bool Unattended { get; init; }
+}
+
+/// <summary>
+/// Response for <see cref="ExternalProtocol.FormClipboardHasText"/>.
+/// </summary>
+public sealed record class FormClipboardHasTextResult : ExternalResult
+{
+    /// <summary>
+    /// Whether the clipboard holds a text.
+    /// </summary>
+    public bool HasText { get; init; }
+}
+
+/// <summary>
+/// Response for <see cref="ExternalProtocol.FormClipboardText"/>.
+/// </summary>
+public sealed record class FormClipboardTextResult : ExternalResult
+{
+    /// <summary>
+    /// The clipboard's text, or <see langword="null"/> when it holds none.
+    /// </summary>
+    public string? Text { get; init; }
+}
+
+/// <summary>
+/// Request for <see cref="ExternalProtocol.FormSetClipboardText"/>.
+/// </summary>
+public sealed record class FormSetClipboardTextParams : AutomationRequest
+{
+    /// <summary>
+    /// The text to put on the clipboard, or <see langword="null"/> to empty it.
+    /// </summary>
+    public string? Text { get; init; }
+
+    /// <summary>
+    /// Whether the program that asks runs unattended.
+    /// </summary>
+    public bool Unattended { get; init; }
+}
+
 /// <summary>Request for <see cref="ExternalProtocol.FormHide"/> and <see cref="ExternalProtocol.FormIsShown"/>.</summary>
 public sealed record class FormParams : AutomationRequest
 {

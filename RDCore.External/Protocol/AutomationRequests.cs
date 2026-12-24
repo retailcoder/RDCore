@@ -117,6 +117,21 @@ public static class ExternalProtocol
     public const string FormScreen = "rdcore/external/forms/screen";
 
     /// <summary>
+    /// <c>rdcore/external/forms/clipboardHasText</c>: whether the clipboard holds a text (<see cref="Forms.IFormHost.ClipboardHasText"/>).
+    /// </summary>
+    public const string FormClipboardHasText = "rdcore/external/forms/clipboardHasText";
+
+    /// <summary>
+    /// <c>rdcore/external/forms/clipboardText</c>: the clipboard's text (<see cref="Forms.IFormHost.GetClipboardText"/>).
+    /// </summary>
+    public const string FormClipboardText = "rdcore/external/forms/clipboardText";
+
+    /// <summary>
+    /// <c>rdcore/external/forms/setClipboardText</c>: puts a text on the clipboard, or empties it (<see cref="Forms.IFormHost.SetClipboardText"/>).
+    /// </summary>
+    public const string FormSetClipboardText = "rdcore/external/forms/setClipboardText";
+
+    /// <summary>
     /// <c>rdcore/external/forms/messageBox</c>: shows a <c>MsgBox</c> beside the forms (<see cref="Interaction.IUserInteraction.ShowMessage"/>), answered once
     /// it is closed.
     /// </summary>

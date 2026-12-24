@@ -188,6 +188,17 @@ internal sealed class RDFormsForm : IComponentEventSink
     // control reads back.
     public void Raise(ComponentInstance source, EventDefinition definition, FormValue[] arguments)
     {
+        if (RDFormsUI.Keep(() =>
+        {
+            if (!IsDestroyed)
+            {
+                Raise(source, definition, arguments);
+            }
+        }))
+        {
+            return;
+        }
+
         // a VB6 form that is not ported is shown by the same controls, and hears the events VB6 raises, under VB6's names: Text1_Change, Check1_Click, and no Change
         // where VB6 has none or for a choice, and no event VB6 does not declare, such as Validated. An RDForms form hears the events its control's class declares, and
         // nothing else.
@@ -227,7 +238,7 @@ internal sealed class RDFormsForm : IComponentEventSink
     // does, so the window stays open and raises nothing, and the program is asked. A form no program listens to has nothing to ask, and closes.
     private void AskToUnload(int mode)
     {
-        if (IsDestroyed)
+        if (IsDestroyed || RDFormsUI.Keep(() => AskToUnload(mode)))
         {
             return;
         }

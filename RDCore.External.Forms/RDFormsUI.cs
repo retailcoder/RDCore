@@ -62,6 +62,12 @@ internal static class RDFormsUI
     private static bool _inHold;
     private static bool _holdAfterCall;
 
+    // the events the forms raised while a call waited for the clipboard, and how many calls deep the thread was when the wait began, 0 when there is none: a wait
+    // that dispatches the windows' messages would otherwise have the user's clicks and keys handled in the middle of a statement of the program's. An event raised
+    // deeper, by a call made meanwhile, is that call's and is not kept. Touched on the UI thread only.
+    private static readonly List<Action> Kept = [];
+    private static int _keptAt;
+
     // whether the UI thread is making a call of `program`, which is what makes an event of that program's forms synchronous.
     public static bool IsInCallOf(RDFormsProgram program) => Callers.Contains(program);
 
@@ -210,6 +216,42 @@ internal static class RDFormsUI
                 Dispatcher.Post(HoldMessages, DispatcherPriority.Send);
             }
         }
+    }
+
+    // makes a call that waits for the clipboard, on the UI thread, and has the events raised meanwhile raised after it, in their order.
+    public static T KeepEvents<T>(Func<T> wait)
+    {
+        var outer = _keptAt;
+        _keptAt = Callers.Count;
+        try
+        {
+            return wait();
+        }
+        finally
+        {
+            _keptAt = outer;
+            if (outer == 0)
+            {
+                foreach (var raise in Kept)
+                {
+                    Dispatcher.Post(raise, DispatcherPriority.Normal);
+                }
+
+                Kept.Clear();
+            }
+        }
+    }
+
+    // keeps an event for after the wait for the clipboard. False when there is none, or when a call made meanwhile raises the event: it is raised now.
+    public static bool Keep(Action raise)
+    {
+        if (_keptAt == 0 || Callers.Count != _keptAt)
+        {
+            return false;
+        }
+
+        Kept.Add(raise);
+        return true;
     }
 
     // does the work that waits on the UI thread, held or not: what a DoEvents dispatches.

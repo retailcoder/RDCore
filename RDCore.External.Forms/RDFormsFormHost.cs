@@ -105,6 +105,45 @@ public sealed class RDFormsFormHost(RDFormsAutomationServer server) : IFormHost
         return new(size.Width, size.Height);
     }
 
+    /// <inheritdoc/>
+    public bool ClipboardHasText(bool unattended) => OnClipboard(unattended, RDFormsClipboard.HasText);
+
+    /// <inheritdoc/>
+    public string? GetClipboardText(bool unattended) => OnClipboard(unattended, RDFormsClipboard.GetText);
+
+    /// <inheritdoc/>
+    public void SetClipboardText(string? text, bool unattended) => _ = OnClipboard(unattended, () =>
+    {
+        if (text is null)
+        {
+            RDFormsClipboard.Clear();
+        }
+        else
+        {
+            RDFormsClipboard.SetText(text);
+        }
+
+        return true;
+    });
+
+    // the headless platform's clipboard is one in memory. An unattended program is refused where the process's windows are the desktop's already, rather than
+    // given what the person copied.
+    private T OnClipboard<T>(bool unattended, Func<T> use)
+    {
+        RDFormsUI.Start(unattended ? RDFormsPlatform.Headless : Server.Platform, _applicationName);
+        return RDFormsUI.Run(Server.Program, () => RDFormsUI.KeepEvents(() =>
+        {
+            try
+            {
+                return use();
+            }
+            catch (TimeoutException busy)
+            {
+                throw new AutomationException(IFormHost.ClipboardBusy, busy.Message);
+            }
+        }));
+    }
+
     // an unattended program's windows are where no screen is needed, and never the desktop's: the process's windows would be the desktop's for good.
     private void StartWindows(bool unattended)
     {

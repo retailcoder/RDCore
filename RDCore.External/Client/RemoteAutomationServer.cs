@@ -188,6 +188,31 @@ public sealed class RemoteAutomationServer : IAutomationServer, Forms.IFormHost
         return new(answered.Width, answered.Height);
     }
 
+    /// <inheritdoc/>
+    public bool ClipboardHasText(bool unattended)
+        => SendToClipboard<FormClipboardParams, FormClipboardHasTextResult>(
+            ExternalProtocol.FormClipboardHasText, new FormClipboardParams { Unattended = unattended, HandlingEvent = _handlingEvent }).HasText;
+
+    /// <inheritdoc/>
+    public string? GetClipboardText(bool unattended)
+        => SendToClipboard<FormClipboardParams, FormClipboardTextResult>(
+            ExternalProtocol.FormClipboardText, new FormClipboardParams { Unattended = unattended, HandlingEvent = _handlingEvent }).Text;
+
+    /// <inheritdoc/>
+    public void SetClipboardText(string? text, bool unattended)
+        => _ = SendToClipboard<FormSetClipboardTextParams, ExternalDoneResult>(
+            ExternalProtocol.FormSetClipboardText, new FormSetClipboardTextParams { Text = text, Unattended = unattended, HandlingEvent = _handlingEvent });
+
+    // the clipboard starts the host's windows, as the screen does.
+    private TResult SendToClipboard<TParams, TResult>(string method, TParams request)
+        where TParams : AutomationRequest
+        where TResult : ExternalResult
+    {
+        var incarnation = Connect();
+        TellBeforeAWindow(incarnation);
+        return Send<TParams, TResult>(incarnation, method, request);
+    }
+
     // an incarnation not told yet (one the window starts, the session having got it ready in the background too late, or one that is up and was never
     // told) is told, before it makes a window (a form, or a dialog, which can be its first), whether a program runs, false as well as true, so that what
     // the window posts as it is made waits as it would in a host told; the theme its windows are in, so that the window is made in it; and the program's

@@ -212,6 +212,41 @@ public interface IFormHost
         => throw new Automation.AutomationException(unchecked((int)0x80040154), ExternalMessages.ScreenUnavailable);
 
     /// <summary>
+    /// The failure of a member of the clipboard's when another program holds the clipboard, or does not answer in time: error 521 of Visual Basic 6.0, in the
+    /// facility its errors are in.
+    /// </summary>
+    const int ClipboardBusy = unchecked((int)0x800A0209);
+
+    /// <summary>
+    /// Whether the system's clipboard holds a text, an empty one included. It needs no form, and starts the windows of the host when none are started.
+    /// </summary>
+    /// <param name="unattended">Whether the program runs unattended: its clipboard is one in memory, and never the system's.</param>
+    /// <exception cref="Automation.AutomationException">
+    /// The clipboard is another program's (<see cref="ClipboardBusy"/>), the host has no RDForms to read it with, as in the default implementation, or its
+    /// windows cannot be started.
+    /// </exception>
+    bool ClipboardHasText(bool unattended)
+        => throw new Automation.AutomationException(unchecked((int)0x80040154), ExternalMessages.ClipboardUnavailable);
+
+    /// <summary>
+    /// The text of the system's clipboard.
+    /// </summary>
+    /// <param name="unattended"><inheritdoc cref="ClipboardHasText" path="/param[@name='unattended']"/></param>
+    /// <returns>The text, or <see langword="null"/> when the clipboard holds none.</returns>
+    /// <exception cref="Automation.AutomationException"><inheritdoc cref="ClipboardHasText" path="/exception"/></exception>
+    string? GetClipboardText(bool unattended)
+        => throw new Automation.AutomationException(unchecked((int)0x80040154), ExternalMessages.ClipboardUnavailable);
+
+    /// <summary>
+    /// Puts a text on the system's clipboard, in place of all it holds, or empties it.
+    /// </summary>
+    /// <param name="text">The text, or <see langword="null"/> to empty the clipboard.</param>
+    /// <param name="unattended"><inheritdoc cref="ClipboardHasText" path="/param[@name='unattended']"/></param>
+    /// <exception cref="Automation.AutomationException"><inheritdoc cref="ClipboardHasText" path="/exception"/></exception>
+    void SetClipboardText(string? text, bool unattended)
+        => throw new Automation.AutomationException(unchecked((int)0x80040154), ExternalMessages.ClipboardUnavailable);
+
+    /// <summary>
     /// Hides a form, which ends the wait of the <see cref="Show"/> that showed it modal. A form that is not shown is left as it is.
     /// </summary>
     /// <param name="form">The handle of the form.</param>
