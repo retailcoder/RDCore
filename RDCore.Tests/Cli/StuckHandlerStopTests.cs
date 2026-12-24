@@ -87,13 +87,14 @@ public sealed class StuckHandlerStopTests
             libraries: new WorkspaceLibraries(["VB", "VBRUN", "Outside"], EventfulServer.Libraries, Outside: ExternalHosts.WorldOf(host)),
             language: SupportedLanguages.VB6, forms: [("Form1", form, FormDesigner.Read(form)!)]);
 
-        var (reached, freed, waits) = (false, false, false);
+        var (reached, freed, over, waits) = (false, false, false, false);
         try
         {
             await lab.Called.Task.WaitAsync(Bound);
             reached = true;
             freed = await Task.WhenAny(running, Task.Delay(Bound)) == running;
-            waits = lab.ReleaseWaits;
+            // read before the call is let go: the first run is over a moment after it, whatever hung.
+            (over, waits) = (stopped is not null, lab.ReleaseWaits);
         }
         finally
         {
@@ -103,7 +104,7 @@ public sealed class StuckHandlerStopTests
         }
 
         Assert.IsTrue(reached, "the handler's call was not made");
-        Assert.IsTrue(freed, stopped is null
+        Assert.IsTrue(freed, !over
             ? $"the run was not over {Bound.TotalSeconds} s after its stop; the release of an object of it waits behind the handler's call: {waits}"
             : "the run after the stop was not over");
         await running;

@@ -1483,8 +1483,9 @@ public sealed class ProgramExecution(IEnvironmentSessionProvider provider, ILogg
     /// <param name="mode">Which. The session's, and it is still so when the program is started again.</param>
     public void SetErrorBreak(ErrorBreakMode mode) => provider.Session.Halt.BreakOnErrors = mode;
 
-    // ends the program that waits. Called with the lock held, so nothing here waits for a call to the external host: another session's may never return, and
-    // the objects this session lets go of (a wipe, an edit applied) are let go of there after it.
+    // ends the program that waits. Called with the lock held, so nothing here waits for another session's call to the external host, which may never return:
+    // the objects this session lets go of (a wipe, an edit applied) are let go of there after it. A call of this program's own is waited for, until the
+    // grace ends it.
     private void EndSuspended(IRuntimeSession session, bool wipe)
     {
         using var lettingGo = RunCalls.LettingGo();
