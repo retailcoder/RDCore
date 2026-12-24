@@ -421,7 +421,7 @@ public sealed class LetAssignmentEvaluator(
     // what the index of a target is given to, asked in the order the assignment asks it (AssignTarget): the property the target names by its bare name, when
     // it takes the arguments; the member it names, reached late or of the class its owner is declared as; and, when neither takes any, the default member of
     // the class what is indexed is declared as (MS-VBAL §5.6.13), or of whatever object an Object holds, which is called late. What a Variant holds can be an
-    // array, which nothing tells before the Variant is evaluated. A property that has no such accessor is given the arguments its Property Get declares, but
+    // array, which nothing tells before the Variant is evaluated. For a property that has no such accessor, the index is taken to be its Property Get's, but
     // in its own body, where its name is its result.
     private (ImmutableArray<VBParameterSymbol> Parameters, bool IsLateBound) IndexOf(
         IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode target, bool isSet)
