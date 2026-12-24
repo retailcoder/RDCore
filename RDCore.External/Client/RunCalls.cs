@@ -14,6 +14,10 @@ namespace RDCore.External.Client;
 /// run's to be over stops waiting, and the external host stays.
 /// </para>
 /// <para>
+/// The run's own thread waits for one call at a time, but the handlers of its events make calls too, on threads of their own. A stopped run is not over
+/// until those that were in a call are done (<see cref="WaitForHandlers"/>), or nothing would end their calls.
+/// </para>
+/// <para>
 /// A run that was given nothing that ends it (<see cref="EndsWith"/>) ends no call. Its calls count all the same: another run's call may wait behind them.
 /// </para>
 /// </remarks>
@@ -27,12 +31,24 @@ public sealed class RunCalls(ExternalHost host)
     [ThreadStatic]
     private static bool t_lettingGo;
 
+    // whether this thread handles an event, and the run its handlers are in a call of. A run that is stopped meanwhile waits for them to be done.
+    [ThreadStatic]
+    private static bool t_handling;
+
+    [ThreadStatic]
+    private static RunCalls? t_awaitedBy;
+
+    private readonly object _gate = new();
     private readonly CancellationTokenSource _left = new();
     private CancellationToken _end;
     private volatile bool _ending;
     private volatile bool _isCut;
     private volatile bool _wasCut;
     private ITimer? _grace;
+
+    // whether the run is in progress with what ends it, and how many threads handle an event of it whose handlers it waits for once it is stopped.
+    private bool _runs;
+    private int _handlers;
 
     /// <summary>
     /// The run whose code the current thread runs, if one does.
@@ -42,7 +58,7 @@ public sealed class RunCalls(ExternalHost host)
     /// <summary>
     /// Whether what the current thread lets go of is let go of without waiting for the external host to answer: the run it is of was stopped.
     /// </summary>
-    internal static bool LetsGoWithoutWaiting => t_lettingGo || t_current is { IsStopped: true };
+    internal static bool LetsGoWithoutWaiting => t_lettingGo || t_current is { IsStopped: true } || t_awaitedBy is { IsStopped: true };
 
     /// <summary>
     /// Whether the run is given what ends its calls, and so can stop waiting for one.
@@ -100,18 +116,112 @@ public sealed class RunCalls(ExternalHost host)
     /// <returns>What says the run is over.</returns>
     public IDisposable EndsWith(CancellationToken end)
     {
-        _end = end;
+        lock (_gate)
+        {
+            (_end, _runs) = (end, true);
+        }
+
         return new Ends(this, end.UnsafeRegister(static run => ((RunCalls)run!).EndTheCall(), this));
     }
 
     /// <summary>
     /// Ends the call the run waits for, as its end does: for a program that is ended while it waits at a stop, in a handler of an event the call raised.
     /// </summary>
-    /// <remarks>Does nothing for a run that waits for no call.</remarks>
+    /// <remarks>
+    /// Does nothing for a run that waits for no call, nor for one that is over: what the session's events call afterwards is not the stopped run's.
+    /// </remarks>
     public void EndTheCall()
     {
-        _ending = true;
-        host.EndCallsOf(this);
+        lock (_gate)
+        {
+            if (!_runs)
+            {
+                return;
+            }
+
+            _ending = true;
+            host.EndCallsOf(this);
+        }
+    }
+
+    /// <summary>
+    /// Says the current thread handles an event, until what is returned is disposed of.
+    /// </summary>
+    /// <returns>What says the event is handled.</returns>
+    public static HandlerScope Handling()
+    {
+        var outer = new HandlerScope(t_handling, t_awaitedBy);
+        (t_handling, t_awaitedBy) = (true, null);
+        return outer;
+    }
+
+    /// <summary>
+    /// Whether the run was stopped while handlers of its events were in a call to the external host, and they are not done yet.
+    /// </summary>
+    public bool AwaitsHandlers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return IsStopped && _handlers > 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits until the handlers a stopped run was in a call of are done, which they are soon after their calls return or are ended. The caller has given up
+    /// the session's turn, which they need, and the run is not over yet (<see cref="EndsWith"/>): what ends the calls ends with it.
+    /// </summary>
+    public void WaitForHandlers()
+    {
+        lock (_gate)
+        {
+            while (_handlers > 0)
+            {
+                _ = Monitor.Wait(_gate);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Says the current thread is about to make a call of the run that the run's stop ends. Only a handler's thread counts: the run's own makes the call the
+    /// run is in.
+    /// </summary>
+    internal void Calling()
+    {
+        if (!t_handling || t_awaitedBy is not null)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _handlers++;
+        }
+
+        t_awaitedBy = this;
+    }
+
+    /// <summary>
+    /// Says the call returned, or was ended. The handlers of a run that was stopped meanwhile are waited for until they are done.
+    /// </summary>
+    internal void Called()
+    {
+        if (t_awaitedBy == this && !IsStopped)
+        {
+            t_awaitedBy = null;
+            HandlerDone();
+        }
+    }
+
+    private void HandlerDone()
+    {
+        lock (_gate)
+        {
+            _handlers--;
+            Monitor.PulseAll(_gate);
+        }
     }
 
     /// <summary>
@@ -143,10 +253,14 @@ public sealed class RunCalls(ExternalHost host)
     // stopped run's.
     private void Over()
     {
-        Interlocked.Exchange(ref _grace, null)?.Dispose();
-        _end = default;
-        _ending = false;
-        _isCut = false;
+        lock (_gate)
+        {
+            Interlocked.Exchange(ref _grace, null)?.Dispose();
+            _runs = false;
+            _end = default;
+            _ending = false;
+            _isCut = false;
+        }
     }
 
     private sealed class Ends(RunCalls run, CancellationTokenRegistration registration) : IDisposable
@@ -170,5 +284,24 @@ public sealed class RunCalls(ExternalHost host)
 
         /// <inheritdoc/>
         public void Dispose() => (t_current, t_lettingGo) = (_current, _lettingGo);
+    }
+
+    /// <summary>
+    /// What a thread handled before <see cref="Handling"/>, which it handles again once this is disposed of on that thread.
+    /// </summary>
+    public readonly struct HandlerScope : IDisposable
+    {
+        private readonly bool _handling;
+        private readonly RunCalls? _awaitedBy;
+
+        internal HandlerScope(bool handling, RunCalls? awaitedBy) => (_handling, _awaitedBy) = (handling, awaitedBy);
+
+        /// <inheritdoc/>
+        public void Dispose()
+        {
+            var awaitedBy = t_awaitedBy;
+            (t_handling, t_awaitedBy) = (_handling, _awaitedBy);
+            awaitedBy?.HandlerDone();
+        }
     }
 }

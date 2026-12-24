@@ -447,6 +447,11 @@ internal sealed class Incarnation(int number, IExternalHostProcess process)
             {
                 InProgress.Remove(number);
             }
+
+            if (number != 0)
+            {
+                run?.Called();
+            }
         }
     }
 

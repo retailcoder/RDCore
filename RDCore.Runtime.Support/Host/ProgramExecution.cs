@@ -1287,13 +1287,21 @@ public sealed class ProgramExecution(IEnvironmentSessionProvider provider, ILogg
             var arguments = started is null
                 ? RuntimeProcedureInvoker.ProgramArguments(entryPoint)
                 : RuntimeProcedureInvoker.ProgramArguments(entryPoint, started.Arguments);
-            return ReportEnd(pipeline.RunProgram(entryPoint, session.Symbols.Resolver, arguments, token, endsCalls: true), session, output, token);
+            var ended = pipeline.RunProgram(entryPoint, session.Symbols.Resolver, arguments, token, endsCalls: true);
+
+            // as a program the debugger's End was asked of: another session's call may be in progress in the external host.
+            using var lettingGo = LettingGoOnce(token);
+            return ReportEnd(ended, session, output, token);
         }
         finally
         {
+            using var lettingGo = LettingGoOnce(token);
             Finished(session);
         }
     }
+
+    private static RunCalls.ThreadScope LettingGoOnce(CancellationToken stopped)
+        => stopped.IsCancellationRequested ? RunCalls.LettingGo() : RunCalls.OnThisThread(null);
 
     private ExecuteResult InvokeToTheEnd(
         IRuntimeSession session, RuntimeExecutionPipeline pipeline, Func<IRuntimeSession, InvocationCalls, IVBRaisableError?> invocation,

@@ -74,6 +74,8 @@ internal sealed class CallsInProgress
             return 0;
         }
 
+        // said before the run is asked whether it was stopped: one that is stopped from here on waits for the handler.
+        run?.Calling();
         lock (_calls)
         {
             // read with the lock held: a run that is stopped from here on finds the call.

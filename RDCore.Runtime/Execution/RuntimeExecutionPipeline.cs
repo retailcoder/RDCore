@@ -107,7 +107,8 @@ public sealed class RuntimeExecutionPipeline
     /// <param name="end">Ends a program that waits for its forms, as an <c>End</c> does.</param>
     /// <param name="endsCalls">
     /// Whether <paramref name="end"/> also ends the call to the external host the program is in, and with it, when that call is the one being made, the
-    /// external host and every object it holds (<see cref="RunCalls"/>). The program is then halted, whatever handler it has.
+    /// external host and every object it holds (<see cref="RunCalls"/>). The program is then halted, whatever handler it has. So is a call that a handler of
+    /// one of its events is in, and the program is over once that handler is.
     /// </param>
     /// <returns>
     /// What the entry point answered, <c>VBR50001</c> for a program run unattended that left a VB6 form loaded, or the error a handler of its forms failed
@@ -118,7 +119,42 @@ public sealed class RuntimeExecutionPipeline
     {
         using var making = RunCalls.OnThisThread(Calls);
         using var ending = endsCalls ? Calls?.EndsWith(end) : null;
+        try
+        {
+            return RunToItsEnd(entryPoint, resolver, arguments, end);
+        }
+        finally
+        {
+            WaitForStoppedHandlers(end);
+        }
+    }
 
+    // a run that is stopped while a handler of its events is in a call to the external host, on a thread of its own, is not over until that handler is done:
+    // the call is ended once its grace is over only for as long as the run is in progress, and whatever the external host is asked next would wait for it.
+    private void WaitForStoppedHandlers(CancellationToken end)
+    {
+        if (Calls is not { AwaitsHandlers: true } calls)
+        {
+            return;
+        }
+
+        // nothing more of the program runs while the turn is given up, neither what is left of the handler nor another event's. A run that is ended at a stop
+        // is not cancelled, and a break alone lets an event's handler begin: it is ended as an End ends it.
+        if (!end.IsCancellationRequested || _session.Halt.Pending is null)
+        {
+            _session.Halt.Clear();
+            _session.Halt.Request(RuntimeHaltKind.End);
+        }
+
+        using (_session.Turn.Yield())
+        {
+            calls.WaitForHandlers();
+        }
+    }
+
+    private RuntimeSemanticsEvaluationResult RunToItsEnd(
+        VBTypeMemberSymbol entryPoint, IRuntimeSymbolResolver resolver, IRuntimeValue[] arguments, CancellationToken end)
+    {
         // a program whose addresses native code uses (address mode) has the blocks it makes pinned while it runs, and only then.
         // Its procedures run in the interpreter, whose variables of a scalar type are in their slots (Frames.SlotCell): compiled code keeps them as payloads.
         var addressMode = _session.Storage is Memory.SessionStorage { GivesProcessAddresses: true };
