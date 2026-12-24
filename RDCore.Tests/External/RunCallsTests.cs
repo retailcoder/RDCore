@@ -249,18 +249,46 @@ public sealed class RunCallsTests
             _ = goOn.Wait(AnswerGuard);
         });
         await external.Called.Task.WaitAsync(AnswerGuard);
-        Assert.IsFalse(stopped.AwaitsHandlers, "the run is not stopped");
+        Assert.IsFalse(stopped.StoppedAHandler, "the run is not stopped");
 
         await stop.CancelAsync();
-        Assert.IsTrue(stopped.AwaitsHandlers, "the handler is in its call");
+        Assert.IsTrue(stopped.StoppedAHandler, "the handler is in its call");
         external.Clock.PassTheGrace();
         await after.Task.WaitAsync(AnswerGuard);
-        Assert.IsTrue(stopped.AwaitsHandlers, "the call is over, and the handler is not");
+        Assert.IsTrue(stopped.StoppedAHandler, "the call is over, and the handler is not");
         goOn.Set();
         await Task.Run(stopped.WaitForHandlers).WaitAsync(AnswerGuard);
 
         await handled.WaitAsync(AnswerGuard);
-        Assert.IsFalse(stopped.AwaitsHandlers);
+        Assert.IsTrue(stopped.StoppedAHandler, "the run ends the same whether its handler was done before it or not");
+        ends.Dispose();
+        Assert.IsFalse(stopped.StoppedAHandler, "the run is over");
+    }
+
+    // the host the stop ended is gone: what the run's code asks next, which needs one, is refused and starts none.
+    [TestMethod]
+    public async Task AStoppedRun_WhoseHostIsEnded_StartsNoOther()
+    {
+        using var external = new HeldExternalHost();
+        var target = ServersOf(external).CreateObject("Lab.Thing");
+        external.Holds = true;
+        using var stop = new CancellationTokenSource();
+        var stopped = new RunCalls(external.Host);
+        using var ends = stopped.EndsWith(stop.Token);
+        var held = CallAsync(stopped, external, target, "Wait");
+        await external.Called.Task.WaitAsync(AnswerGuard);
+        await stop.CancelAsync();
+        external.Clock.PassTheGrace();
+        _ = await held.WaitAsync(AnswerGuard);
+
+        using (RunCalls.OnThisThread(stopped))
+        {
+            _ = ServersOf(external).IsAvailable;
+        }
+
+        Assert.IsNull(external.Host.Running);
+        _ = ServersOf(external).CreateObject("Lab.Thing");
+        Assert.AreEqual(2, external.Host.Running?.Number, "the next call that is not the stopped run's starts the second");
     }
 
     // a stop waits for no handler whose call returned before it, nor for the call that the run's own thread is in.
@@ -286,7 +314,7 @@ public sealed class RunCallsTests
 
         await stop.CancelAsync();
 
-        Assert.IsFalse(stopped.AwaitsHandlers);
+        Assert.IsFalse(stopped.StoppedAHandler);
         goOn.Set();
         external.Clock.PassTheGrace();
         await Task.WhenAll(handled, own).WaitAsync(AnswerGuard);
