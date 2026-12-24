@@ -261,7 +261,7 @@ This section corresponds to [**MS-VBAL §5.2.3.5** External Procedure Declaratio
 An `Alias` that starts with `#` names the function by its ordinal, from 0 to 32767 (**MS-VBAL §5.2.3.5**).
 
 > [!NOTE]
-> **Not implemented.** An array is not passed to a native procedure: a `Declare` with an array parameter (for example `Ptr() As Any`) is refused with error 48 before any argument is evaluated, since RDCore holds no `SAFEARRAY` to hand over. An array element passed `ByRef` to an `As Any` parameter is passed.
+> **Not implemented.** An array is not passed to a native procedure: a `Declare` with an array parameter (for example `Ptr() As Any`) is refused with error 48 before any argument is evaluated, since RDCore holds no `SAFEARRAY` to hand over. The one exception is [`ArrPtr`](rd-vbal.6.1.2.13.hidden-module.md#arrptr), which RD-VBA answers itself. An array element passed `ByRef` to an `As Any` parameter is passed.
 
 A `Declare`d function runs in the external host, or in the process that runs the program when the execution policy trusts its library and the program's code and its `Declare`s allow it
 ([**RD-VBAL §2.3.4** Trusted libraries](rd-vbal.2.3.4.external-host.md#trusted-libraries)).
