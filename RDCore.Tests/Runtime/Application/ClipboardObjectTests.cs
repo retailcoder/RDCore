@@ -251,6 +251,8 @@ public sealed class ClipboardObjectTests
         forms.When(host => host.SetClipboardText(Arg.Any<string?>(), Arg.Any<bool>())).Do(_ => throw busy);
 
         Printed([$"521 {VBRuntimeErrorInfo.GetErrorString(VBRuntimeErrorId.CantOpenClipboard)}", "521", "521", "521"], await RunAsync(forms, EachMember));
+        Assert.AreNotEqual(VBRuntimeErrorInfo.GetErrorString(VBRuntimeErrorId.ApplicationDefinedOrObjectDefinedError),
+            VBRuntimeErrorInfo.GetErrorString(VBRuntimeErrorId.CantOpenClipboard), "the error has a description of its own");
     }
 
     // a host with no RDForms.
