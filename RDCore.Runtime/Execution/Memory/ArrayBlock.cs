@@ -43,14 +43,14 @@ internal sealed class ArrayBlock
     /// <summary>How many bytes an element occupies.</summary>
     public int ElementWidth { get; }
 
-    /// <summary>How many elements the block holds: those the array has when it is made, whatever a count poked since says (<see cref="Retarget"/>).</summary>
-    public int Elements { get; }
-
     /// <summary>How many bytes the block is: every element's.</summary>
     public int Size { get; }
 
     /// <summary>The array whose elements the block holds, while it is not gone.</summary>
     public bool TryGetArray([NotNullWhen(true)] out VBArrayValue? array) => _array.TryGetTarget(out array);
+
+    /// <summary>How many elements the block holds: those the array has when it is made, whatever a count poked since says (<see cref="Retarget"/>).</summary>
+    public int Elements { get; }
 
     /// <summary>
     /// Makes the block the block of <paramref name="array"/>, another array that is the same elements under other bounds (a <c>SAFEARRAY</c>'s bounds
