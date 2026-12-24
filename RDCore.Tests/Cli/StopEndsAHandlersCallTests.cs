@@ -233,7 +233,7 @@ public sealed class StopEndsAHandlersCallTests
             var ending = EndAsync(provider, wipe: true);
             await clock.Armed.Task.WaitAsync(Bound);
             lab.Let.Set();
-            _ = await ending.WaitAsync(Bound);
+            await ending.WaitAsync(Bound);
         }, debug: true, libraries: LibrariesOf(host));
 
         await EndsAsync(inspecting, lab);
