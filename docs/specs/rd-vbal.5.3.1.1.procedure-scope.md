@@ -37,10 +37,6 @@ late-bound in its own project, where MS-VBA raises error 438 (recorded in Excel)
 
 Any other `Private` member is error 438.
 
-> [!NOTE]
-> **Not implemented.** In a `With .Member` block inside another `With` block, the object of the inner block is not treated as late-bound: an accessor
-> the code does not see does not run there.
-
 ## Implementation
 
 |Type or member|Role|
