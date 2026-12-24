@@ -128,13 +128,14 @@ public sealed class RunCalls(ExternalHost host)
     /// Ends the call the run waits for, as its end does: for a program that is ended while it waits at a stop, in a handler of an event the call raised.
     /// </summary>
     /// <remarks>
-    /// Does nothing for a run that waits for no call, nor for one that is over: what the session's events call afterwards is not the stopped run's.
+    /// Does nothing for a run that waits for no call, nor for one that is ended already, whose grace goes on, nor for one that is over: what the session's
+    /// events call afterwards is not the stopped run's.
     /// </remarks>
     public void EndTheCall()
     {
         lock (_gate)
         {
-            if (!_runs)
+            if (!_runs || _ending)
             {
                 return;
             }

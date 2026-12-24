@@ -119,8 +119,9 @@ public sealed class StuckHandlerStopTests
 /// external host that has it. Each process has an apartment of its own, so that one whose call is held keeps nothing of the next.
 /// </summary>
 /// <remarks>
-/// <c>Raise</c> returns, and then <c>Told</c> is raised. <c>Wait</c> returns once the test lets it (<see cref="Let"/>), while <see cref="Holds"/> is set.
-/// <c>AskThenWait</c> raises <c>Asked</c>, and does as <c>Wait</c> does once it is handled. <c>Meet</c>, which needs no apartment, returns once a call is held.
+/// <c>Raise</c> returns, and then <c>Told</c> is raised; <c>CallBack</c> returns, and then the member <c>Telling</c> of the object it was given is called. <c>Wait</c> returns once the test lets it (<see cref="Let"/>), while <see cref="Holds"/> is set.
+/// <c>AskThenWait</c> raises <c>Asked</c>, and does as <c>Wait</c> does once it is handled. <c>Meet</c>, which needs no apartment, returns once a call of
+/// <c>Wait</c> is held. <c>Linger</c> returns once the test lets it (<see cref="LetOthers"/>): it is another session's.
 /// </remarks>
 internal sealed class EventfulServer : IDisposable
 {
@@ -141,7 +142,11 @@ internal sealed class EventfulServer : IDisposable
                 Name = "Server",
                 ProgId = "Outside.Server",
                 IsCreatable = true,
-                Members = [Method("Raise"), Method("Wait"), Method("AskThenWait"), Method("Meet")],
+                Members =
+                [
+                    Method("Raise"), Method("Wait"), Method("AskThenWait"), Method("Meet"),
+                    Method("CallBack") with { Parameters = [new ParameterDescription { Name = "Target", Type = "Object", IsByVal = true }] },
+                ],
                 Events = [new EventDescription { Name = "Told" }, new EventDescription { Name = "Asked" }],
             },
         ],
@@ -176,6 +181,16 @@ internal sealed class EventfulServer : IDisposable
     public ManualResetEventSlim Let { get; } = new();
 
     /// <summary>
+    /// Completes once a call of another session has come, which is made in its turn.
+    /// </summary>
+    public TaskCompletionSource OtherArrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Lets the other session's call return.
+    /// </summary>
+    public ManualResetEventSlim LetOthers { get; } = new();
+
+    /// <summary>
     /// Whether an object is being let go of, which waits for the apartment.
     /// </summary>
     public bool ReleaseWaits => _releaseWaits;
@@ -186,7 +201,11 @@ internal sealed class EventfulServer : IDisposable
     public IExternalHostProcess NewProcess() => new Served(this);
 
     // the calls that were held go on, whatever became of the test.
-    public void Dispose() => Let.Set();
+    public void Dispose()
+    {
+        Let.Set();
+        LetOthers.Set();
+    }
 
     private void Hold()
     {
@@ -245,8 +264,17 @@ internal sealed class EventfulServer : IDisposable
         {
             if (member == "Meet")
             {
-                _ = owner._held.Wait(Cap);
+                if (owner.Holds)
+                {
+                    _ = owner._held.Wait(Cap);
+                }
+
                 return 1;
+            }
+
+            if (member == "Linger")
+            {
+                owner.OtherArrived.TrySetResult();
             }
 
             lock (_apartment)
@@ -255,10 +283,18 @@ internal sealed class EventfulServer : IDisposable
                 {
                     case "Raise":
                         // the thread of the event has the apartment once this call has returned.
-                        _ = Task.Factory.StartNew(() => RaiseTold(target), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                        OnTheApartment(() => _sinks[target].OnEvent(new AutomationEvent("Told", [], isSynchronous: false, Thread.Sleep)));
+                        break;
+                    case "CallBack":
+                        var given = (SessionObjectReference)arguments[0]!;
+                        OnTheApartment(() => given.Host.Invoke(new SessionObjectCall(
+                            given.SessionObject, "Telling", 0, AutomationInvocation.Method, [], IsSynchronous: false, Thread.Sleep)));
                         break;
                     case "Wait":
                         owner.Hold();
+                        break;
+                    case "Linger":
+                        _ = owner.LetOthers.Wait(Cap);
                         break;
                     case "AskThenWait":
                         _sinks[target].OnEvent(new AutomationEvent("Asked", [], isSynchronous: true, Thread.Sleep));
@@ -270,13 +306,13 @@ internal sealed class EventfulServer : IDisposable
             }
         }
 
-        private void RaiseTold(object source)
+        private void OnTheApartment(Action raise) => _ = Task.Factory.StartNew(() =>
         {
             lock (_apartment)
             {
-                _sinks[source].OnEvent(new AutomationEvent("Told", [], isSynchronous: false, Thread.Sleep));
+                raise();
             }
-        }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         public string? ClassNameOf(object target) => "Outside.Server";
 

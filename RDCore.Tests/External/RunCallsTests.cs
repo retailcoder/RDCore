@@ -198,6 +198,125 @@ public sealed class RunCallsTests
         Assert.AreEqual(2, external.Host.Running?.Number, "the host that is gone is not ended again");
     }
 
+    // an event's handler of the run, on a thread of its own, that makes a call of the run and then does something: completes once the event is handled.
+    private static Task HandleAsync(RunCalls run, HeldExternalHost external, object target, string member, Action then)
+        => Task.Factory.StartNew(() =>
+        {
+            using var handling = RunCalls.Handling();
+            try
+            {
+                using var making = RunCalls.OnThisThread(run);
+                _ = Invoke(external, target, member);
+            }
+            catch (AutomationException)
+            {
+                // the call was ended.
+            }
+
+            then();
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    // a stop that comes once the run is over, and then a call that the session's events make with the same run: it is made.
+    [TestMethod]
+    public async Task ARunEndedOnceItIsOver_StillMakesTheCallsOfTheSessionsEvents()
+    {
+        using var external = new HeldExternalHost();
+        var target = ServersOf(external).CreateObject("Lab.Thing");
+        using var stop = new CancellationTokenSource();
+        var over = new RunCalls(external.Host);
+        over.EndsWith(stop.Token).Dispose();
+
+        over.EndTheCall();
+
+        Assert.IsNull(await CallAsync(over, external, target, "Ping").WaitAsync(AnswerGuard));
+        Assert.IsFalse(over.IsCut);
+    }
+
+    // a stopped run waits for a handler that was in a call as it was stopped until the event is handled, and not only until the call is over.
+    [TestMethod]
+    public async Task AStoppedRun_WaitsForAHandlerThatWasInACall_UntilItIsDone()
+    {
+        using var external = new HeldExternalHost { Holds = true };
+        var target = ServersOf(external).CreateObject("Lab.Thing");
+        using var stop = new CancellationTokenSource();
+        using var goOn = new ManualResetEventSlim();
+        var after = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new RunCalls(external.Host);
+        using var ends = stopped.EndsWith(stop.Token);
+        var handled = HandleAsync(stopped, external, target, "Wait", () =>
+        {
+            after.SetResult();
+            _ = goOn.Wait(AnswerGuard);
+        });
+        await external.Called.Task.WaitAsync(AnswerGuard);
+        Assert.IsFalse(stopped.AwaitsHandlers, "the run is not stopped");
+
+        await stop.CancelAsync();
+        Assert.IsTrue(stopped.AwaitsHandlers, "the handler is in its call");
+        external.Clock.PassTheGrace();
+        await after.Task.WaitAsync(AnswerGuard);
+        Assert.IsTrue(stopped.AwaitsHandlers, "the call is over, and the handler is not");
+        goOn.Set();
+        await Task.Run(stopped.WaitForHandlers).WaitAsync(AnswerGuard);
+
+        await handled.WaitAsync(AnswerGuard);
+        Assert.IsFalse(stopped.AwaitsHandlers);
+    }
+
+    // a stop with no call in progress waits for nothing, a handler that made one before included; nor does the run wait for the call of its own thread.
+    [TestMethod]
+    public async Task AStoppedRun_WaitsForNoHandlerWhoseCallReturned_NorForItsOwnCall()
+    {
+        using var external = new HeldExternalHost();
+        var target = ServersOf(external).CreateObject("Lab.Thing");
+        using var stop = new CancellationTokenSource();
+        using var goOn = new ManualResetEventSlim();
+        var after = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new RunCalls(external.Host);
+        using var ends = stopped.EndsWith(stop.Token);
+        var handled = HandleAsync(stopped, external, target, "Ping", () =>
+        {
+            after.SetResult();
+            _ = goOn.Wait(AnswerGuard);
+        });
+        await after.Task.WaitAsync(AnswerGuard);
+        external.Holds = true;
+        var own = CallAsync(stopped, external, target, "Wait");
+        await external.Called.Task.WaitAsync(AnswerGuard);
+
+        await stop.CancelAsync();
+
+        Assert.IsFalse(stopped.AwaitsHandlers);
+        goOn.Set();
+        external.Clock.PassTheGrace();
+        await Task.WhenAll(handled, own).WaitAsync(AnswerGuard);
+    }
+
+    // what a handler of a stopped run held is let go of as it unwinds, behind the other run's call, which it does not wait for.
+    [TestMethod]
+    public async Task WhatAHandlerOfAStoppedRunHeld_IsLetGoOf_WithoutWaitingForAnothersCall()
+    {
+        using var external = new HeldExternalHost();
+        var target = ServersOf(external).CreateObject("Lab.Thing");
+        var own = ServersOf(external).CreateObject("Lab.Thing");
+        external.Holds = true;
+        var other = CallAsync(new RunCalls(external.Host), external, target, "Wait");
+        await external.Called.Task.WaitAsync(AnswerGuard);
+        using var stop = new CancellationTokenSource();
+        var stopped = new RunCalls(external.Host);
+        using var ends = stopped.EndsWith(stop.Token);
+        var handled = HandleAsync(stopped, external, own, "Ping", () => ServersOf(external).Release(own));
+        await external.PingArrived.Task.WaitAsync(AnswerGuard);
+
+        await stop.CancelAsync();
+        external.Clock.PassTheGrace();
+
+        await handled.WaitAsync(AnswerGuard);
+        Assert.IsFalse(other.IsCompleted, "the other run's call goes on");
+        external.Let.Set();
+        Assert.IsNull(await other.WaitAsync(AnswerGuard));
+    }
+
     // what a stopped run held is let go of behind the other run's call, which the stop does not wait for.
     [TestMethod]
     public async Task WhatAStoppedRunHeld_IsLetGoOf_WithoutWaitingForAnothersCall()
