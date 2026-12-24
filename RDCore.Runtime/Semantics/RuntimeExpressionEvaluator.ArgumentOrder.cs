@@ -274,7 +274,7 @@ public sealed partial class RuntimeExpressionEvaluator
     // any when what is enclosed is a call, whose result is a value already, and not a variable - a function's own name in its body among them - an element
     // of an array or a field of a record. What a ParamArray collects is given as to a Variant passed by reference (MS-VBAL §5.3.1.5). A library's parameter
     // is passed by reference when its type library declares it so (Collection.Add's Item), whatever it is to the platform; one that reads the value of its
-    // argument (CStr's) is no Variant there. With neither a parameter nor a call bound late, the default member is read.
+    // argument (CStr's) is not a Variant there. With neither a parameter nor a call bound late, the default member is read.
     private static bool GivesEnclosedObject(BoundNode enclosed, RuntimeEvaluationContext context, VBParameterSymbol? parameter, bool lateBound)
     {
         if (lateBound)
