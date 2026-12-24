@@ -112,7 +112,15 @@ public sealed partial class RuntimeExpressionEvaluator
             var evaluation = step.CallsOnly ? Evaluation.CallsOnly : order.IsCall(step.Index) ? Evaluation.Whole : Evaluation.Rest;
             if (given.IsDefault)
             {
-                error = values[step.Index] is { } value ? Evaluated(value, evaluation, byValue: false, parameter: null) : null;
+                // the parameter an index of an assigned property is given to is not known here: a call in parentheses is made, and what it returned is
+                // read, or given as it is, where the argument is bound to the parameter (EvaluateArgument). The last argument is the value assigned.
+                var value = values[step.Index];
+                if (!lateBound && step.Index < values.Length - 1 && value is not null && IsInParentheses(value) && ArgumentOrder.IsCall(EnclosedBy(value)))
+                {
+                    value = EnclosedBy(value);
+                }
+
+                error = value is not null ? Evaluated(value, evaluation, byValue: false, parameter: null) : null;
             }
             else if (given[step.Index] is { Value: { } bound } argument)
             {
@@ -123,8 +131,8 @@ public sealed partial class RuntimeExpressionEvaluator
                 // the arguments a ParamArray collects are evaluated in place, left to right.
                 foreach (var element in given[step.Index].Elements)
                 {
-                    if ((error = Evaluated(element, ArgumentOrder.IsCall(element) ? Evaluation.Whole : Evaluation.Rest, byValue: true, parameter: null))
-                        is not null)
+                    if ((error = Evaluated(element, ArgumentOrder.IsCall(element) ? Evaluation.Whole : Evaluation.Rest, byValue: true,
+                            given[step.Index].Parameter)) is not null)
                     {
                         break;
                     }
@@ -267,14 +275,28 @@ public sealed partial class RuntimeExpressionEvaluator
 
     // whether a call is given, as it is, the object an expression declared Variant holds in parentheses, where MS-VBAL §5.6.6 has its default member's value
     // (MS-VBA, observed in Excel). A call bound late is, whatever its parameter. One bound early is, to a Variant parameter: to one passed by value, and to
-    // any when what is enclosed is a call, whose result is a value already, and not a variable, an element of an array or a field of a record. A library's
-    // parameter is passed by reference when its type library declares it so (Collection.Add's Item), whatever it is to the platform; one that reads the
-    // value of its argument (CStr's) is no Variant there. With neither a parameter nor a call bound late, the default member is read.
-    private static bool GivesEnclosedObject(BoundNode enclosed, VBParameterSymbol? parameter, bool lateBound)
-        => lateBound
-            || parameter is { ResolvedType: VBVariantType } && !parameter.TryGetProperty(SymbolProperties.ValueDestination, out _)
-                && (ArgumentOrder.IsCall(enclosed)
-                    || !BoundArgument.IsByRef(parameter) && !parameter.GetProperty(SymbolProperties.TypeLibraryByRef));
+    // any when what is enclosed is a call, whose result is a value already, and not a variable - a function's own name in its body among them - an element
+    // of an array or a field of a record. What a ParamArray collects is given as to a Variant passed by reference (MS-VBAL §5.3.1.5). A library's parameter
+    // is passed by reference when its type library declares it so (Collection.Add's Item), whatever it is to the platform; one that reads the value of its
+    // argument (CStr's) is no Variant there. With neither a parameter nor a call bound late, the default member is read.
+    private static bool GivesEnclosedObject(BoundNode enclosed, RuntimeEvaluationContext context, VBParameterSymbol? parameter, bool lateBound)
+    {
+        if (lateBound)
+        {
+            return true;
+        }
+
+        var isReturned = ArgumentOrder.IsCall(enclosed)
+            && !(enclosed is BoundName { Symbol: var function } && IsResultVariable(function, context));
+        if (parameter is ParamArrayParameterSymbol)
+        {
+            return isReturned;
+        }
+
+        return parameter is { ResolvedType: VBVariantType } && !parameter.TryGetProperty(SymbolProperties.ValueDestination, out _)
+            && (isReturned
+                || !BoundArgument.IsByRef(parameter) && !parameter.GetProperty(SymbolProperties.TypeLibraryByRef));
+    }
 
     // an argument of a call, given to parameter when it is known, or the value a property reached late is assigned. In parentheses, an expression declared
     // Variant gives the object it holds as it is, Nothing too, where GivesEnclosedObject says so; one declared Object or as a class gives its default member's
@@ -289,7 +311,7 @@ public sealed partial class RuntimeExpressionEvaluator
 
         var enclosed = EnclosedBy(node);
         var evaluated = EvaluateBoundNode(session, enclosed, context);
-        if (evaluated.IsSuccess && HeldObject(evaluated.Result) is not null && GivesEnclosedObject(enclosed, parameter, lateBound)
+        if (evaluated.IsSuccess && HeldObject(evaluated.Result) is not null && GivesEnclosedObject(enclosed, context, parameter, lateBound)
             && DeclaredTypeOf(session, enclosed.Expression, context) is VBVariantType)
         {
             // the argument is a copy of what the variable holds: an argument evaluated after it may let go of the object. What a call returned is held already.

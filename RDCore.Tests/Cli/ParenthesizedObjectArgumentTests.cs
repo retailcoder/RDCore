@@ -25,6 +25,8 @@ public sealed class ParenthesizedObjectArgumentTests
         ("Taker", ClassModule("Taker", "Option Explicit", "Implements ITaker", "Public Got As String",
             "Private Sub ITaker_Take(ByVal x As Variant)", "    Got = TypeName(x)", "End Sub",
             "Public Property Get PG(ByVal i As Variant) As Variant", "    Got = TypeName(i)", "    PG = 1", "End Property",
+            "Public Property Let PI(ByVal i As Variant, ByVal x As Variant)", "    Got = TypeName(i)", "End Property",
+            "Public Sub PM(ParamArray x() As Variant)", "    Got = TypeName(x(0))", "End Sub",
             "Public Sub L(ByRef x As Variant)", "    Got = TypeName(x)", "    x = 9", "End Sub",
             "Public Sub LV(ByVal x As Variant)", "    Got = TypeName(x)", "End Sub",
             "Public Sub LV2(ByVal x As Variant, ByVal y As Variant)", "    Got = TypeName(x) & \",\" & TypeName(y)", "End Sub",
@@ -42,9 +44,12 @@ public sealed class ParenthesizedObjectArgumentTests
     private static async Task AssertInBothEnginesAsync(string held, string statement, string expected)
     {
         var program = StandardModule("Program", "Option Explicit",
+            "Private Type TRecord", "    V As Variant", "End Type",
             "Private t As Taker, o As Object",
             "Private Sub P(ByRef x As Variant)", "    t.Got = TypeName(x)", "    x = 9", "End Sub",
             "Private Sub PV(ByVal x As Variant)", "    t.Got = TypeName(x)", "End Sub",
+            "Private Sub PA(ParamArray x() As Variant)", "    t.Got = TypeName(x(0))", "End Sub",
+            "Private Function Own(ByVal x As Variant) As Variant", "    Set Own = x", "    P (Own)", "End Function",
             "Private Sub Relay(ByRef x As Variant)", "    o.L (x)", "End Sub",
             "Private Function Made(ByVal x As Variant) As Variant", "    Set Made = x", "End Function",
             "Private Function MadeObject(ByVal x As Object) As Object", "    Set MadeObject = x", "End Function",
@@ -52,7 +57,7 @@ public sealed class ParenthesizedObjectArgumentTests
             "Private Function Filled(ByRef x As Variant) As Long", "    x(0) = 7", "End Function",
             "Public Sub Main()",
             "    Dim v As Variant, w As Variant, ob As Object, h As HasDef, n As NoDef, k As Keeper, a(0) As Variant, b() As Long",
-            "    Dim c As Collection, d As Object, ws As Object, it As ITaker",
+            "    Dim c As Collection, d As Object, ws As Object, it As ITaker, r As TRecord",
             "    Set c = New Collection",
             "    Set d = New Collection",
             "    Set ws = New Sheet",
@@ -167,17 +172,31 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("n", "t.L (ob)", "|438|0|NoDef", DisplayName = "a class's ByRef parameter, an Object variable, no default member")]
     [DataRow("h", "t.L (h)", "Long|0|1|HasDef", DisplayName = "a class's ByRef parameter, a variable of a class")]
     [DataRow("n", "t.L (n)", "|438|0|NoDef", DisplayName = "a class's ByRef parameter, a variable of a class, no default member")]
+    [DataRow("n", "c.Add (v): If c.Count > 0 Then t.Got = TypeName(c(1))", "|438|0|NoDef", DisplayName = "Collection.Add, no default member")]
+    [DataRow("Nothing", "c.Add (v): If c.Count > 0 Then t.Got = TypeName(c(1))", "|91|0|Nothing", DisplayName = "Collection.Add, Nothing")]
+    [DataRow("n", "PV (v)", "NoDef|0|0|NoDef", DisplayName = "a ByVal parameter, no default member")]
+    [DataRow("Nothing", "PV (v)", "Nothing|0|0|Nothing", DisplayName = "a ByVal parameter, Nothing")]
+    [DataRow("n", "t.LV (v)", "NoDef|0|0|NoDef", DisplayName = "a class's ByVal parameter, no default member")]
+    [DataRow("Nothing", "t.LV (v)", "Nothing|0|0|Nothing", DisplayName = "a class's ByVal parameter, Nothing")]
+    [DataRow("h", "PV (ob)", "Long|0|1|HasDef", DisplayName = "a ByVal parameter, an Object variable")]
+    [DataRow("h", "PV (h)", "Long|0|1|HasDef", DisplayName = "a ByVal parameter, a variable of a class")]
+    [DataRow("h", "PV (MadeObject(ob))", "Long|0|1|HasDef", DisplayName = "a ByVal parameter, what a function As Object returns")]
+    [DataRow("h", "Set a(0) = v: P (a(0))", "Long|0|1|HasDef", DisplayName = "a ByRef parameter, an element of an array")]
+    [DataRow("h", "Set r.V = v: P (r.V)", "Long|0|1|HasDef", DisplayName = "a ByRef parameter, a field of a record")]
+    [DataRow("h", "v = Array(h): P (v(0))", "Long|0|1|Variant()", DisplayName = "a ByRef parameter, an element of an array a Variant holds")]
+    [DataRow("h", "Set k.V = v: P (k.V)", "HasDef|0|0|HasDef", DisplayName = "a ByRef parameter, a public variable of an object")]
+    [DataRow("h", "t.PI((v)) = 1", "HasDef|0|0|HasDef", DisplayName = "the ByVal index of a property let, a Variant variable")]
+    [DataRow("h", "t.PI((Made(v))) = 1", "HasDef|0|0|HasDef", DisplayName = "the ByVal index of a property let, what a function As Variant returns")]
+    [DataRow("h", "PA (Made(v))", "HasDef|0|0|HasDef", DisplayName = "a ParamArray, what a function As Variant returns")]
+    [DataRow("h", "Call Own(v)", "Long|0|1|HasDef", DisplayName = "a ByRef parameter, a function's own name in its body")]
     public async Task AnObjectInParentheses_GivenToAVariantParameterBoundEarly_FollowsTheParameterAndWhatIsEnclosed(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
-    // not recorded in Excel. A call is compiled before what the Variant holds is known: a parameter given the object is given one with no default member, and
-    // Nothing, too, and one given its value has their errors.
+    // not recorded in Excel: other forms of the calls above.
     [TestMethod]
-    [DataRow("n", "c.Add (v): If c.Count > 0 Then t.Got = TypeName(c(1))", "|438|0|NoDef", DisplayName = "Collection.Add, no default member")]
-    [DataRow("Nothing", "c.Add (v): If c.Count > 0 Then t.Got = TypeName(c(1))", "|91|0|Nothing", DisplayName = "Collection.Add, Nothing")]
     [DataRow("Nothing", "t.L (v)", "|91|0|Nothing", DisplayName = "a class's ByRef parameter, Nothing")]
-    [DataRow("n", "PV (v)", "NoDef|0|0|NoDef", DisplayName = "a ByVal parameter, no default member")]
-    [DataRow("Nothing", "PV (v)", "Nothing|0|0|Nothing", DisplayName = "a ByVal parameter, Nothing")]
+    [DataRow("n", "PA (v)", "|438|0|NoDef", DisplayName = "a ParamArray, a Variant variable, no default member")]
+    [DataRow("h", "t.PM (Made(v))", "HasDef|0|0|HasDef", DisplayName = "a class's ParamArray, what a function As Variant returns")]
     [DataRow("n", "c.Add (d(\"a\")): t.Got = TypeName(c(1))", "NoDef|0|0|NoDef", DisplayName = "Collection.Add, an item with no default member")]
     [DataRow("h", "it.Take (v)", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter of an interface's member")]
     public async Task AnObjectInParentheses_GivenToAVariantParameterBoundEarly_IsGivenOrReadWhateverItIs(string held, string statement, string expected)
@@ -213,7 +232,8 @@ public sealed class ParenthesizedObjectArgumentTests
     public async Task AnObjectInParentheses_GivenToAMember_FollowsTheDeclaredTypeOfWhatIsEnclosed(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
-    // not recorded in Excel of a Variant that holds an object: what §5.6.6 says of an operand, and what §5.6.9.5 says of a Variant compared with a String.
+    // what §5.6.6 says of an operand, and what §5.6.9.5 says of a Variant compared with a String. The comparison is not recorded in Excel; the one operand
+    // that is, (v) + 1, gave a Double, 0, with one read, which nothing explains yet.
     [TestMethod]
     [DataRow("h", "w = (v) + 1: t.Got = TypeName(w)", "Long|0|1|HasDef", DisplayName = "an operand")]
     [DataRow("h", "t.Got = ((v) = \"5.0\")", "False|0|1|HasDef", DisplayName = "compared with a String, as text")]

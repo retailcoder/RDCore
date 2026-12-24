@@ -2898,11 +2898,14 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             var parameter = parameters[i];
             var boundArgument = given.IsDefault ? null : given[i];
 
+            // an object in parentheses is given to the parameter as MS-VBA gives it (EvaluateArgument); a Declare's is what the parentheses evaluate to.
+            var givenTo = external ? null : parameter;
+
             if (parameter is ParamArrayParameterSymbol)
             {
                 var collected = boundArgument is null
-                    ? CollectParamArrayArguments(session, context, parameter, borrowed, mapResult!.ParamArrayArguments)
-                    : CollectParamArrayArguments(session, context, parameter, borrowed, default, boundArgument.Elements);
+                    ? CollectParamArrayArguments(session, context, parameter, givenTo, borrowed, mapResult!.ParamArrayArguments)
+                    : CollectParamArrayArguments(session, context, parameter, givenTo, borrowed, default, boundArgument.Elements);
                 if (collected.Error is { } collectError)
                 {
                     return collectError;
@@ -3007,9 +3010,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             }
 
             // an argument is evaluated once: what binding it by reference already evaluated is what is passed, and not evaluated again. A Single, Double or
-            // Date expression is converted to the parameter's type from the extended format it is computed in (MS-VBAL §5.6.9.3). An object in parentheses
-            // is given to the parameter as MS-VBA gives it (EvaluateArgument); a Declare's is what the parentheses evaluate to.
-            var givenTo = external ? null : parameter;
+            // Date expression is converted to the parameter's type from the extended format it is computed in (MS-VBAL §5.6.9.3).
             var argumentResult = evaluatedInstead
                 ?? (value is null
                         ? IsWrittenInParentheses(argumentNode)
@@ -3254,9 +3255,10 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // Variant": an argument that is a variable is passed by reference, and its element is the variable - its own cell for a Variant, and a Variant that
     // refers to it for a variable of another type (VariantReferenceBindingHandle), which what is assigned to the element is coerced to (MS-VBA, observed
     // in Excel). Any other argument - a value, an expression, a variable in parentheses - is a copy, Let-coerced to Variant.
-    // elementNodes: the arguments collected, bound with the call, in place of argumentNodes.
+    // elementNodes: the arguments collected, bound with the call, in place of argumentNodes. givenTo: what an object in parentheses is given to
+    // (EvaluateArgument), the parameter or none.
     private ParamArrayCollectResult CollectParamArrayArguments(
-        IRuntimeSession session, RuntimeEvaluationContext context, VBParameterSymbol parameter, List<MemoryAddress> borrowed,
+        IRuntimeSession session, RuntimeEvaluationContext context, VBParameterSymbol parameter, VBParameterSymbol? givenTo, List<MemoryAddress> borrowed,
         ImmutableArray<ExpressionNode> argumentNodes, ImmutableArray<BoundNode> elementNodes = default)
     {
         var count = elementNodes.IsDefault ? argumentNodes.Length : elementNodes.Length;
@@ -3284,9 +3286,13 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             }
 
             // an element whose subscripts were evaluated in trying it as a variable is what they selected: they are not evaluated again.
-            var argumentResult = evaluatedInstead ?? (elementNodes.IsDefault
-                ? EvaluateIndexArgument(session, argumentNode, context)
-                : EvaluateBoundArgument(session, elementNodes[i], context));
+            var argumentResult = evaluatedInstead
+                ?? (elementNodes.IsDefault
+                        ? IsWrittenInParentheses(argumentNode)
+                            ? EvaluateArgument(session, BoundTreeOf(session, WrittenValueOf(argumentNode), context), context, givenTo)
+                            : EvaluateIndexArgument(session, argumentNode, context)
+                    : IsInParentheses(elementNodes[i]) ? EvaluateArgument(session, elementNodes[i], context, givenTo)
+                    : EvaluateBoundArgument(session, elementNodes[i], context));
             if (argumentResult is { } evaluated && !evaluated.IsSuccess)
             {
                 return new ParamArrayCollectResult(null, evaluated);
