@@ -1,5 +1,4 @@
-﻿using RDCore.External.Automation;
-using RDCore.External.Forms;
+﻿using RDCore.External.Forms;
 using RDCore.Runtime.Execution.External.Automation;
 using RDCore.Runtime.LanguageCore.Errors;
 using RDCore.Runtime.Semantics.Conversion;
@@ -8,7 +7,6 @@ using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Values;
 using RDCore.SDK.Model.Values.Abstract;
 using RDCore.SDK.Model.Values.Intrinsic;
-using RDCore.SDK.Model.Values.Runtime;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Libraries;
 using RDCore.SDK.Runtime.Shared;
@@ -54,7 +52,7 @@ public sealed class ClipboardCallProvider(IRuntimeSession session) : IExternalCa
         => !request.IsCreation
             && request.Member.GetProperty(SymbolProperties.ExternalTarget) is { } key
             && (key is VisualBasicKey or RDFormsKey
-                || (key.StartsWith(VisualBasicPrefix, StringComparison.Ordinal) || key.StartsWith(RDFormsPrefix, StringComparison.Ordinal)) && IsClipboard(request));
+                || (key.StartsWith(VisualBasicPrefix, StringComparison.Ordinal) || key.StartsWith(RDFormsPrefix, StringComparison.Ordinal)) && IsOf<SessionClipboard>(session, request));
 
     /// <inheritdoc/>
     public RuntimeSemanticsEvaluationResult Dispatch(ExternalCallRequest request, IRuntimeSymbolResolver resolver)
@@ -95,13 +93,13 @@ public sealed class ClipboardCallProvider(IRuntimeSession session) : IExternalCa
             return refused;
         }
 
-        return format == Text ? Asked(request, unattended => new VBBooleanValue(Forms.ClipboardHasText(unattended)))
+        return format == Text ? AskHost(session, request, unattended => new VBBooleanValue(Forms.ClipboardHasText(unattended)))
             : OtherKinds.Contains(format) ? NotImplemented(request, $"the format {format}")
             : Success(new VBBooleanValue(false));
     }
 
     private RuntimeSemanticsEvaluationResult GetText(ExternalCallRequest request)
-        => Asked(request, unattended => new VBStringValue(Forms.GetClipboardText(unattended) ?? string.Empty));
+        => AskHost(session, request, unattended => new VBStringValue(Forms.GetClipboardText(unattended) ?? string.Empty));
 
     // the text ends at its first Chr$(0), as in Visual Basic 6.0: what follows it is not on the clipboard.
     private RuntimeSemanticsEvaluationResult SetText(ExternalCallRequest request, VBTypedValue?[] arguments)
@@ -110,7 +108,7 @@ public sealed class ClipboardCallProvider(IRuntimeSession session) : IExternalCa
         return Written(request, text.IndexOf('\0') is var end and >= 0 ? text[..end] : text);
     }
 
-    private RuntimeSemanticsEvaluationResult Written(ExternalCallRequest request, string? text) => Asked(request, unattended =>
+    private RuntimeSemanticsEvaluationResult Written(ExternalCallRequest request, string? text) => AskHost(session, request, unattended =>
     {
         Forms.SetClipboardText(text, unattended);
         return VBVoidValue.Void;
@@ -152,27 +150,6 @@ public sealed class ClipboardCallProvider(IRuntimeSession session) : IExternalCa
         return null;
     }
 
-    // the host is asked with the turn given up, as for a call of a form: it can be handling an event of this session.
-    private RuntimeSemanticsEvaluationResult Asked(ExternalCallRequest request, Func<bool, VBTypedValue> ask)
-    {
-        var unattended = session.RunsUnattended;
-        try
-        {
-            using (session.Turn.Yield())
-            {
-                return Success(ask(unattended));
-            }
-        }
-        catch (AutomationException failure) when (failure.HResult == IFormHost.ClipboardBusy)
-        {
-            return Error(VBRuntimeErrorId.CantOpenClipboard, request, failure.Message);
-        }
-        catch (AutomationException failure)
-        {
-            return RuntimeSemanticsEvaluationResult.Error(AutomationErrors.ToError(failure, request.CallSite, request.Describe(), creating: true));
-        }
-    }
-
     private static RuntimeSemanticsEvaluationResult NotImplemented(ExternalCallRequest request, string what)
         => Error(VBRuntimeErrorId.ObjectDoesntSupportThisPropertyOrMethod, request, $"{what} is not implemented for the clipboard");
 
@@ -184,8 +161,4 @@ public sealed class ClipboardCallProvider(IRuntimeSession session) : IExternalCa
     }
 
     private static VBTypedValue? Held(VBTypedValue? value) => value is VBVariantValue { TypedValue: var held } ? Held(held) : value;
-
-    private bool IsClipboard(ExternalCallRequest request)
-        => request.Arguments is [VBRuntimeValue<VBRuntimeObjectId> { StoredValue: var receiver }, ..]
-            && session.ExternalObjects.TryGet(receiver, out var owner, out var handle) && owner is ClipboardCallProvider && handle is SessionClipboard;
 }

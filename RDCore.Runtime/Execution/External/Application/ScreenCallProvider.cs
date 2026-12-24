@@ -1,11 +1,9 @@
-﻿using RDCore.External.Automation;
-using RDCore.External.Forms;
+﻿using RDCore.External.Forms;
 using RDCore.Runtime.Execution.External.Automation;
 using RDCore.Runtime.LanguageCore.Errors;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Values.Intrinsic;
-using RDCore.SDK.Model.Values.Runtime;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Libraries;
 using RDCore.SDK.Runtime.Shared;
@@ -45,7 +43,7 @@ public sealed class ScreenCallProvider(IRuntimeSession session) : IExternalCallP
     public bool CanDispatch(ExternalCallRequest request)
         => !request.IsCreation
             && request.Member.GetProperty(SymbolProperties.ExternalTarget) is { } key
-            && (key == GlobalKey || key.StartsWith(MemberPrefix, StringComparison.Ordinal) && IsScreen(request));
+            && (key == GlobalKey || key.StartsWith(MemberPrefix, StringComparison.Ordinal) && IsOf<SessionScreen>(session, request));
 
     /// <inheritdoc/>
     public RuntimeSemanticsEvaluationResult Dispatch(ExternalCallRequest request, IRuntimeSymbolResolver resolver)
@@ -79,25 +77,9 @@ public sealed class ScreenCallProvider(IRuntimeSession session) : IExternalCallP
         };
     }
 
-    // a side of the screen, in twips. The host is asked with the turn given up, as for a call of a form: it can be handling an event of this session.
+    // a side of the screen, in twips.
     private RuntimeSemanticsEvaluationResult Side(ExternalCallRequest request, Func<ScreenSize, double> side)
-    {
-        var unattended = session.RunsUnattended;
-        try
-        {
-            ScreenSize size;
-            using (session.Turn.Yield())
-            {
-                size = Forms.GetScreenSize(unattended);
-            }
-
-            return Success(new VBSingleValue((float)(side(size) * TwipsPerPixel)));
-        }
-        catch (AutomationException failure)
-        {
-            return RuntimeSemanticsEvaluationResult.Error(AutomationErrors.ToError(failure, request.CallSite, request.Describe(), creating: true));
-        }
-    }
+        => AskHost(session, request, unattended => new VBSingleValue((float)(side(Forms.GetScreenSize(unattended)) * TwipsPerPixel)));
 
     // VB6 keeps vbDefault (0) to vbSizeAll (15), and vbCustom (99): any other value is 380, and changes nothing.
     private static RuntimeSemanticsEvaluationResult PointerAssigned(ExternalCallRequest request, IRuntimeSymbolResolver resolver, SessionScreen screen)
@@ -116,8 +98,4 @@ public sealed class ScreenCallProvider(IRuntimeSession session) : IExternalCallP
         });
         return refused ? Error(VBRuntimeErrorId.InvalidPropertyValue, request, "the mouse pointer is 0 to 15, or 99") : assigned;
     }
-
-    private bool IsScreen(ExternalCallRequest request)
-        => request.Arguments is [VBRuntimeValue<VBRuntimeObjectId> { StoredValue: var receiver }, ..]
-            && session.ExternalObjects.TryGet(receiver, out var owner, out var handle) && owner is ScreenCallProvider && handle is SessionScreen;
 }
