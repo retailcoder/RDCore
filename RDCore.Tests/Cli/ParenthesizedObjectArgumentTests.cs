@@ -5,8 +5,9 @@ namespace RDCore.Tests.Cli;
 
 /// <summary>
 /// An object in parentheses (<strong>MS-VBAL §5.6.6</strong>) is what its default member returns, read once, whether an object variable or a <c>Variant</c>
-/// holds it. A member reached through an <c>Object</c> is given the object a <c>Variant</c> expression in parentheses holds instead. Each row is what
-/// MS-VBA does (observed in Excel, 64-bit), but for the ones whose comment says they are not recorded.
+/// holds it. The object a <c>Variant</c> expression in parentheses holds is given instead to a member reached through an <c>Object</c>, to a <c>Variant</c>
+/// parameter passed by value, and to any <c>Variant</c> parameter when a call returned it. Each row is what MS-VBA does (observed in Excel, 64-bit), but for
+/// the ones whose comment says they are not recorded.
 /// </summary>
 [TestClass]
 [TestCategory("RD-VBAL §5.6.6 Parenthesized Expressions")]
@@ -18,7 +19,12 @@ public sealed class ParenthesizedObjectArgumentTests
         ("HasDef", ClassModule("HasDef", "Option Explicit", "Public Reads As Long",
             "Public Property Get V() As Long", "Attribute V.VB_UserMemId = 0", "    Reads = Reads + 1", "    V = 5", "End Property")),
         ("NoDef", ClassModule("NoDef", "Option Explicit", "Public N As Long")),
-        ("Taker", ClassModule("Taker", "Option Explicit", "Public Got As String",
+        ("ITaker", ClassModule("ITaker", "Option Explicit", "Public Sub Take(ByVal x As Variant)", "End Sub")),
+        ("Sheet", ClassModule("Sheet", "Option Explicit", "Public Cell As Object",
+            "Public Property Get Range(ByVal address As String) As Object", "    Set Range = Cell", "End Property")),
+        ("Taker", ClassModule("Taker", "Option Explicit", "Implements ITaker", "Public Got As String",
+            "Private Sub ITaker_Take(ByVal x As Variant)", "    Got = TypeName(x)", "End Sub",
+            "Public Property Get PG(ByVal i As Variant) As Variant", "    Got = TypeName(i)", "    PG = 1", "End Property",
             "Public Sub L(ByRef x As Variant)", "    Got = TypeName(x)", "    x = 9", "End Sub",
             "Public Sub LV(ByVal x As Variant)", "    Got = TypeName(x)", "End Sub",
             "Public Sub LV2(ByVal x As Variant, ByVal y As Variant)", "    Got = TypeName(x) & \",\" & TypeName(y)", "End Sub",
@@ -38,6 +44,7 @@ public sealed class ParenthesizedObjectArgumentTests
         var program = StandardModule("Program", "Option Explicit",
             "Private t As Taker, o As Object",
             "Private Sub P(ByRef x As Variant)", "    t.Got = TypeName(x)", "    x = 9", "End Sub",
+            "Private Sub PV(ByVal x As Variant)", "    t.Got = TypeName(x)", "End Sub",
             "Private Sub Relay(ByRef x As Variant)", "    o.L (x)", "End Sub",
             "Private Function Made(ByVal x As Variant) As Variant", "    Set Made = x", "End Function",
             "Private Function MadeObject(ByVal x As Object) As Object", "    Set MadeObject = x", "End Function",
@@ -45,14 +52,21 @@ public sealed class ParenthesizedObjectArgumentTests
             "Private Function Filled(ByRef x As Variant) As Long", "    x(0) = 7", "End Function",
             "Public Sub Main()",
             "    Dim v As Variant, w As Variant, ob As Object, h As HasDef, n As NoDef, k As Keeper, a(0) As Variant, b() As Long",
+            "    Dim c As Collection, d As Object, ws As Object, it As ITaker",
+            "    Set c = New Collection",
+            "    Set d = New Collection",
+            "    Set ws = New Sheet",
             "    Set k = New Keeper",
             "    Set t = New Taker",
             "    Set o = t",
+            "    Set it = t",
             "    Set h = New HasDef",
             "    Set n = New NoDef",
             "    w = \"unassigned\"",
             $"    Set v = {held}",
             $"    Set ob = {held}",
+            "    d.Add ob, \"a\"",
+            "    Set ws.Cell = ob",
             "    On Error Resume Next",
             $"    {statement}",
             "    Debug.Print t.Got & \"|\" & Err.Number & \"|\" & h.Reads & \"|\" & TypeName(v)",
@@ -93,6 +107,12 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("n", "o.LG (v)", "|13|0|NoDef", DisplayName = "a Long parameter, no default member")]
     [DataRow("h", "w = o.F((v))", "HasDef|0|0|HasDef", DisplayName = "a function called in an expression")]
     [DataRow("n", "w = o.F((v))", "NoDef|0|0|NoDef", DisplayName = "a function called in an expression, no default member")]
+    [DataRow("h", "w = o.PG((v))", "HasDef|0|0|HasDef", DisplayName = "the index of a property read")]
+    [DataRow("n", "w = o.PG((v))", "NoDef|0|0|NoDef", DisplayName = "the index of a property read, no default member")]
+    [DataRow("h", "v = 5: o.L (v)", "Integer|0|0|Integer", DisplayName = "a number")]
+    [DataRow("h", "v = \"x\": o.L (v)", "String|0|0|String", DisplayName = "a String")]
+    [DataRow("h", "v = Null: o.L (v)", "Null|0|0|Null", DisplayName = "Null")]
+    [DataRow("h", "ReDim b(1): v = b: o.L (v)", "Long()|0|0|Long()", DisplayName = "an array of Long")]
     [DataRow("h", "o.L ((v))", "HasDef|0|0|HasDef", DisplayName = "two pairs of parentheses")]
     [DataRow("n", "o.L ((v))", "NoDef|0|0|NoDef", DisplayName = "two pairs of parentheses, no default member")]
     [DataRow("h", "o.L x:=(v)", "HasDef|0|0|HasDef", DisplayName = "a named argument")]
@@ -125,6 +145,44 @@ public sealed class ParenthesizedObjectArgumentTests
     public async Task AnObjectVariableInParentheses_GivenToALateBoundMember_IsItsDefaultMembersValue(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
+    // ws.Range("A1") is an object a late-bound call returned: a class stands in for the worksheet of the Excel program.
+    [TestMethod]
+    [DataRow("h", "c.Add (v): t.Got = TypeName(c(1))", "Long|0|1|HasDef", DisplayName = "Collection.Add, a Variant variable")]
+    [DataRow("h", "c.Add (ob): t.Got = TypeName(c(1))", "Long|0|1|HasDef", DisplayName = "Collection.Add, an Object variable")]
+    [DataRow("h", "c.Add (h): t.Got = TypeName(c(1))", "Long|0|1|HasDef", DisplayName = "Collection.Add, a variable of a class")]
+    [DataRow("h", "c.Add (d(\"a\")): t.Got = TypeName(c(1))", "HasDef|0|0|HasDef", DisplayName = "Collection.Add, an item of a late-bound object")]
+    [DataRow("h", "c.Add (Made(v)): t.Got = TypeName(c(1))", "HasDef|0|0|HasDef", DisplayName = "Collection.Add, what a function As Variant returns")]
+    [DataRow("h", "c.Add (MadeObject(ob)): t.Got = TypeName(c(1))", "Long|0|1|HasDef", DisplayName = "Collection.Add, what a function As Object returns")]
+    [DataRow("h", "c.Add (ws.Range(\"A1\")): t.Got = TypeName(c(1))", "HasDef|0|0|HasDef", DisplayName = "Collection.Add, what a late-bound member returns")]
+    [DataRow("h", "PV (v)", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter, a Variant variable")]
+    [DataRow("h", "PV (d(\"a\"))", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter, an item of a late-bound object")]
+    [DataRow("h", "PV (Made(v))", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter, what a function As Variant returns")]
+    [DataRow("h", "PV (ws.Range(\"A1\"))", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter, what a late-bound member returns")]
+    [DataRow("h", "P (d(\"a\"))", "HasDef|0|0|HasDef", DisplayName = "a ByRef parameter, an item of a late-bound object")]
+    [DataRow("h", "t.LV (v)", "HasDef|0|0|HasDef", DisplayName = "a class's ByVal parameter, a Variant variable")]
+    [DataRow("h", "t.LV (d(\"a\"))", "HasDef|0|0|HasDef", DisplayName = "a class's ByVal parameter, an item of a late-bound object")]
+    [DataRow("h", "t.L (v)", "Long|0|1|HasDef", DisplayName = "a class's ByRef parameter, a Variant variable")]
+    [DataRow("n", "t.L (v)", "|438|0|NoDef", DisplayName = "a class's ByRef parameter, a Variant variable, no default member")]
+    [DataRow("h", "t.L (ob)", "Long|0|1|HasDef", DisplayName = "a class's ByRef parameter, an Object variable")]
+    [DataRow("n", "t.L (ob)", "|438|0|NoDef", DisplayName = "a class's ByRef parameter, an Object variable, no default member")]
+    [DataRow("h", "t.L (h)", "Long|0|1|HasDef", DisplayName = "a class's ByRef parameter, a variable of a class")]
+    [DataRow("n", "t.L (n)", "|438|0|NoDef", DisplayName = "a class's ByRef parameter, a variable of a class, no default member")]
+    public async Task AnObjectInParentheses_GivenToAVariantParameterBoundEarly_FollowsTheParameterAndWhatIsEnclosed(string held, string statement, string expected)
+        => await AssertInBothEnginesAsync(held, statement, expected);
+
+    // not recorded in Excel. A call is compiled before what the Variant holds is known: a parameter given the object is given one with no default member, and
+    // Nothing, too, and one given its value has their errors.
+    [TestMethod]
+    [DataRow("n", "c.Add (v): If c.Count > 0 Then t.Got = TypeName(c(1))", "|438|0|NoDef", DisplayName = "Collection.Add, no default member")]
+    [DataRow("Nothing", "c.Add (v): If c.Count > 0 Then t.Got = TypeName(c(1))", "|91|0|Nothing", DisplayName = "Collection.Add, Nothing")]
+    [DataRow("Nothing", "t.L (v)", "|91|0|Nothing", DisplayName = "a class's ByRef parameter, Nothing")]
+    [DataRow("n", "PV (v)", "NoDef|0|0|NoDef", DisplayName = "a ByVal parameter, no default member")]
+    [DataRow("Nothing", "PV (v)", "Nothing|0|0|Nothing", DisplayName = "a ByVal parameter, Nothing")]
+    [DataRow("n", "c.Add (d(\"a\")): t.Got = TypeName(c(1))", "NoDef|0|0|NoDef", DisplayName = "Collection.Add, an item with no default member")]
+    [DataRow("h", "it.Take (v)", "HasDef|0|0|HasDef", DisplayName = "a ByVal parameter of an interface's member")]
+    public async Task AnObjectInParentheses_GivenToAVariantParameterBoundEarly_IsGivenOrReadWhateverItIs(string held, string statement, string expected)
+        => await AssertInBothEnginesAsync(held, statement, expected);
+
     // the element the member reads, then the caller's after the call: the member is given a copy of the array (MS-VBAL §5.6.6), made when the argument is
     // evaluated. Not recorded in Excel.
     [TestMethod]
@@ -152,7 +210,6 @@ public sealed class ParenthesizedObjectArgumentTests
     [DataRow("h", "Relay ob", "HasDef|0|0|HasDef", DisplayName = "a ByRef Variant parameter given an Object variable")]
     [DataRow("h", "o.L (MadeObject(ob))", "Long|0|1|HasDef", DisplayName = "what a function As Object returns")]
     [DataRow("n", "Set o = Nothing: o.L (v)", "|91|0|NoDef", DisplayName = "the object the member is called on is Nothing")]
-    [DataRow("h", "t.L (v)", "Long|0|1|HasDef", DisplayName = "a member called through a variable of its class")]
     public async Task AnObjectInParentheses_GivenToAMember_FollowsTheDeclaredTypeOfWhatIsEnclosed(string held, string statement, string expected)
         => await AssertInBothEnginesAsync(held, statement, expected);
 
