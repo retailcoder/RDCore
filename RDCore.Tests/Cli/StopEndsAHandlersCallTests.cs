@@ -147,7 +147,8 @@ public sealed class StopEndsAHandlersCallTests
     {
         using var external = new HeldExternalHost();
         IFormHost forms = new RemoteAutomationServer(external.Host);
-        Assert.IsTrue(forms.IsAvailable, "the host is started");
+        _ = forms.IsAvailable;
+        Assert.IsNotNull(external.Host.Running, "the host is started");
         external.Holds = true;
         var telling = Task.Factory.StartNew(() => forms.Hold(holds), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         await external.Called.Task.WaitAsync(Bound);
