@@ -139,8 +139,8 @@ public sealed class FixedStringByRefArgumentTests
             "    Debug.Print \"[\" & F & \"] [\" & T.F & \"] [\" & E(2) & \"]\"\r\n" +
             "End Sub\r\n", engine);
 
-    // compiled code appends to the parameter and changes its characters in a builder of its own: what is in it when the call is over is what the variable
-    // is let, the last statement's append included.
+    // compiled code writes what it appends to the parameter, and the characters it changes, into the parameter's cell at once: the last statement's append is
+    // there when the call is over, and in what the variable is let.
     [TestMethod]
     [DataRow(VBExecutionEngine.Interpreter, DisplayName = "Interpreter")]
     [DataRow(VBExecutionEngine.Compiled, DisplayName = "Compiled")]

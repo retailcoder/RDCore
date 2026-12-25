@@ -26,7 +26,7 @@ internal sealed record class FixedStringArgument : ValueBindingHandle, IWrittenB
     private readonly int _length;
 
     /// <summary>
-    /// The parameter's variable, holding <paramref name="text"/>.
+    /// A <c>String</c> of its own, holding <paramref name="text"/>.
     /// </summary>
     /// <param name="variable">The cell of the fixed-length <c>String</c> variable; <see langword="null"/> when <paramref name="argument"/> is
     /// evaluated again to find it.</param>
