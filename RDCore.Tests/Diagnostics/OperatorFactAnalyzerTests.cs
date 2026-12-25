@@ -3,7 +3,9 @@ using RDCore.Diagnostics.Analyzers;
 using RDCore.Parsing;
 using RDCore.Tests.Cli;
 using RDCore.SDK.Extensibility.Diagnostics;
+using RDCore.SDK.Model.AST.Declarations;
 using RDCore.SDK.Model.Symbols;
+using RDCore.SDK.Platform.Protocol;
 using RDCore.Diagnostics;
 
 namespace RDCore.Tests.Diagnostics;
@@ -18,9 +20,12 @@ public sealed class OperatorFactAnalyzerTests
         => FindInAsync(analyzer, $"Attribute VB_Name = \"Program\"\r\nOption Explicit\r\nPublic Sub Main({parameters})\r\n{string.Join("\r\n", body)}\r\nEnd Sub\r\n");
 
     private static async Task<AnalyzerFinding[]> FindInAsync(IModuleAnalyzer analyzer, string source, params (string Name, string Source)[] classes)
+        => FindIn(analyzer, await ModuleWorkspace.SemanticsAsync(classes, source), "Program.bas", source);
+
+    private static AnalyzerFinding[] FindIn(IModuleAnalyzer analyzer, SemanticsPayload payload, string file, string source)
     {
-        var uri = new Uri(Path.Combine(ModuleWorkspace.Root, "Program.bas"));
-        var module = (await ModuleWorkspace.SemanticsAsync(classes, source)).Modules.Single(module => SymbolUri.ModuleNameOf(module.Module) == "Program");
+        var uri = new Uri(Path.Combine(ModuleWorkspace.Root, file));
+        var module = payload.Modules.Single(module => SymbolUri.ModuleNameOf(module.Module) == Path.GetFileNameWithoutExtension(file));
         Assert.IsTrue(module.Procedures.All(procedure => procedure.Runtime is not null), "the code compiles, and was evaluated");
 
         return [.. analyzer.Analyze(new ModuleAnalysisContext(uri, new ModuleParser().Parse(uri, source), module))];
@@ -111,6 +116,12 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("labels(1) = \"a\" ;; MsgBox text ;; r = labels(1) + text", DisplayName = "an element of a Private array the module gives texts")]
     [DataRow("shown = \"a\" ;; i = Err ;; r = shown + text", DisplayName = "a Public variable, after the default member of an object of the library")]
     [DataRow("r = Format(given, \"0.00\") + text", DisplayName = "Format of a value that may be Null")]
+    [DataRow("r = blank + text ;; MsgBox text ;; r = blank + text", DisplayName = "a Private variable nothing writes")]
+    [DataRow("label.Value = \"a\" ;; MsgBox text ;; r = label.Value + text", DisplayName = "a member of a Private Type variable a With block gives a text")]
+    [DataRow("Static kept As Variant ;; kept = \"a\" ;; MsgBox text ;; r = kept + text", DisplayName = "a Static the procedure gives a text, after a MsgBox")]
+    [DataRow("Static kept As Variant ;; kept = \"a\" ;; Set person = Nothing ;; r = kept + text", DisplayName = "a Static the procedure gives a text, after a Set")]
+    [DataRow("Static kept As Variant ;; kept = \"a\" ;; r = CStr(ReadTotal(i)) & (kept + text)", DisplayName = "a Static the procedure gives a text, after a call")]
+    [DataRow("Static kept As Variant ;; r = kept + text ;; kept = \"a\"", DisplayName = "a Static that holds what the call before gave it")]
     public async Task AVariantThatCanOnlyHoldAStringOrEmpty_PlusAString_IsAConcatenation(string statements)
     {
         var findings = await FindAsync(statements);
@@ -165,6 +176,10 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("shown = \"a\" ;; person.Caption = \"x\" ;; r = shown + text", DisplayName = "a Public variable, after a Property Let that assigns it")]
     [DataRow("shown = \"a\" ;; i = person ;; r = shown + text", DisplayName = "a Public variable, after a default Property Get")]
     [DataRow("r = Format(i, given) + text", DisplayName = "Format, by a format that may be Null")]
+    [DataRow("amount.Value = \"a\" ;; MsgBox text ;; r = amount.Value + text", DisplayName = "a member of a Private Type variable a With block gives a number")]
+    [DataRow("Static kept As Variant ;; kept = \"a\" ;; MsgBox text ;; r = kept + text ;; kept = i", DisplayName = "a Static the procedure also gives a number, after a MsgBox")]
+    [DataRow("Static kept As Variant ;; kept = \"a\" ;; ReadTotal kept ;; r = kept + text", DisplayName = "a Static, after a ByRef call")]
+    [DataRow("lent = \"a\" ;; MsgBox text ;; r = lent + text", DisplayName = "a ByRef parameter, after a MsgBox")]
     public async Task AVariantThatMayHoldANumberOrNull_PlusAString_IsNotReported(string statements)
         => Assert.IsEmpty(await FindAsync(statements));
 
@@ -177,15 +192,52 @@ public sealed class OperatorFactAnalyzerTests
     private static Task<AnalyzerFinding[]> FindAsync(string statements, IModuleAnalyzer? analyzer = null)
         => FindInAsync(analyzer ?? new AmbiguousConcatenationAnalyzer(), string.Join("\r\n",
             "Attribute VB_Name = \"Program\"", "Private Type Pair", "Value As Variant", "End Type", "Private held As Variant",
-            "Private told As Variant, passed As Variant, labels(3) As Variant", "Public shown As Variant",
+            "Private told As Variant, passed As Variant, labels(3) As Variant, blank As Variant, label As Pair, amount As Pair", "Public shown As Variant",
             "Public Function Main(ByVal text As String, ByVal given As Variant, ByRef lent As Variant, ByVal numbers As Collection) As Variant",
             "Dim r As Variant, v As Variant, copied As Variant, i As Long, totals(3) As Variant, pair As Pair, other As Pair, person As Person",
             statements.Replace(" ;; ", "\r\n"), "End Function",
             "Private Function ReadTotal(ByRef total As Variant) As Long", "total = 12", "End Function",
-            "Private Sub ReadHeld()", "held = 12", "labels(2) = 12", "ReadTotal passed", "End Sub",
-            "Private Sub Tell()", "told = told & \"b\"", "labels(1) = told", "End Sub", ""),
+            "Private Sub ReadHeld()", "held = 12", "labels(2) = 12", "ReadTotal passed", "With amount", ".Value = 12", "End With", "End Sub",
+            "Private Sub Tell()", "told = told & \"b\"", "labels(1) = told", "With label", ".Value = \"b\"", "End With", "End Sub", ""),
             ("Person", ModuleWorkspace.ClassModule("Person", "Public Property Get Caption() As String", "Attribute Caption.VB_UserMemId = 0",
                 "Program.shown = 12", "End Property", "Public Property Let Caption(ByVal value As String)", "Program.shown = 12", "End Property")));
+
+    // the handler of an event is a procedure of the class as any other, which runs whenever the source raises it.
+    [TestMethod]
+    [DataRow("\"b\"", 1, DisplayName = "a text")]
+    [DataRow("12", 0, DisplayName = "a number")]
+    public async Task APrivateVariableAnEventHandlerWrites_HoldsWhatTheHandlerGivesItAfterAMsgBox(string given, int expected)
+    {
+        var listener = ModuleWorkspace.ClassModule("Listener", "Private WithEvents source As Person", "Private heard As Variant",
+            "Public Function Listen(ByVal text As String) As Variant", "heard = \"a\"", "MsgBox text", "Listen = heard + text", "End Function",
+            "Private Sub source_Told()", $"heard = {given}", "End Sub");
+        var payload = await ModuleWorkspace.SemanticsAsync(
+            [("Person", ModuleWorkspace.ClassModule("Person", "Public Event Told()")), ("Listener", listener)], "Attribute VB_Name = \"Program\"\r\n");
+
+        Assert.HasCount(expected, FindIn(new AmbiguousConcatenationAnalyzer(), payload, "Listener.cls", listener));
+    }
+
+    // an edit of one procedure is what another's hint is about: the hint goes when a number is given, and comes back with the text.
+    [TestMethod]
+    public async Task AnEditOfOneProcedure_RefreshesTheHintsOfAnother()
+    {
+        static string Edited(string given) => ModuleWorkspace.StandardModule("Program", "Private told As Variant",
+            "Public Function Main(ByVal text As String) As Variant", "Main = told + text", "End Function", "Private Sub Tell()", $"told = {given}", "End Sub");
+
+        await ModuleWorkspace.WithHostAsync([], Edited("\"b\""), async provider =>
+        {
+            Assert.HasCount(1, await Hints("\"b\""));
+
+            foreach (var (given, expected) in new[] { ("12", 0), ("\"c\"", 1) })
+            {
+                Assert.IsEmpty(await ModuleWorkspace.ReloadOnlyAsync(provider, ["Program"], ("Program", ModuleType.StdModule, Edited(given))));
+                Assert.HasCount(expected, await Hints(given));
+            }
+
+            async Task<AnalyzerFinding[]> Hints(string given) => FindIn(new AmbiguousConcatenationAnalyzer(),
+                await ModuleWorkspace.SemanticsAsync(provider), "Program.bas", Edited(given));
+        });
+    }
 
     [TestMethod]
     public async Task TheConcatenationOperator_IsNotReported()

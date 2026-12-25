@@ -91,7 +91,8 @@ public static class VariantSubtypeAnalysis
 
     /// <summary>
     /// Finds the subtypes of the <c>Variant</c> automatic locals of each procedure of a module, and its concatenations. Only the module's code writes its
-    /// <c>Private</c> variables: where other code may have run, one holds what any procedure of the module gives it, or its initial <c>Empty</c>.
+    /// <c>Private</c> variables, and only its own procedure a <c>Static</c>: where other code may have run, one holds what any procedure of the module gives
+    /// it, or its initial <c>Empty</c>.
     /// </summary>
     /// <param name="procedures">Every procedure of the module.</param>
     /// <param name="scopes">The scopes of the workspace, which tell what kind of variable each binding is.</param>
@@ -224,8 +225,8 @@ public static class VariantSubtypeAnalysis
         public int Round { get; set; }
     }
 
-    // what the procedures of a module share: the rounds their values are found in, and what the module's code may leave in its Private variables. isWhole when
-    // every write of the module is known.
+    // what the procedures of a module share: the rounds their values are found in, and what the module's code may leave in its Private and Static
+    // variables. isWhole when every write of the module is known.
     private sealed class ModuleValues(ScopeTree scopes, bool isWhole)
     {
         // null for a variable that other code may write.
@@ -244,9 +245,8 @@ public static class VariantSubtypeAnalysis
         {
             if (!_left.TryGetValue((part.Variable, KeyOf(part)), out var read))
             {
-                var isPrivate = isWhole && FlowSymbols.SymbolOf(scopes, part.Variable) is not VBLocalVariableSymbol and var symbol
-                    && AssignedClasses.IsAssignedInModuleOnly(symbol);
-                _left.Add((part.Variable, KeyOf(part)), read = isPrivate ? new Read([], areAll: true) : null);
+                var isKnown = isWhole && AssignedClasses.IsAssignedInModuleOnly(FlowSymbols.SymbolOf(scopes, part.Variable));
+                _left.Add((part.Variable, KeyOf(part)), read = isKnown ? new Read([], areAll: true) : null);
             }
 
             if (read is null)
