@@ -212,14 +212,15 @@ internal sealed partial class RenameProver : IDisposable
     /// <summary>Renames a target, and compares.</summary>
     /// <param name="target">The name.</param>
     /// <param name="whole">Whether the program is compiled again as a whole, and not only what the rename can touch.</param>
-    /// <param name="chosen">The new name, when it is one the program may have; a fresh one otherwise. The server may refuse it.</param>
-    public async Task<ProofResult> ProveAsync(ProofTarget target, bool whole, string? chosen = null)
+    /// <param name="chosen">The new name, when it is one the program may have; a fresh one otherwise.</param>
+    /// <param name="refusedFor">The card that says the server is to refuse the rename, when one does.</param>
+    public async Task<ProofResult> ProveAsync(ProofTarget target, bool whole, string? chosen = null, string? refusedFor = null)
     {
         var watch = Stopwatch.StartNew();
         var result = new ProofResult(target);
         try
         {
-            await ProveAsync(target, whole, chosen, result);
+            await ProveAsync(target, whole, chosen, refusedFor, result);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -231,7 +232,7 @@ internal sealed partial class RenameProver : IDisposable
         return result;
     }
 
-    private async Task ProveAsync(ProofTarget target, bool whole, string? chosen, ProofResult result)
+    private async Task ProveAsync(ProofTarget target, bool whole, string? chosen, string? refusedFor, ProofResult result)
     {
         var newName = chosen ?? Fresh;
         var watch = Stopwatch.StartNew();
@@ -249,14 +250,19 @@ internal sealed partial class RenameProver : IDisposable
         if (edit is null)
         {
             result.Refusal = KindOfRefusal(notRenamed ?? "no answer");
-            if (chosen is not null)
+            if (refusedFor is not null)
             {
-                result.Count("refused: the chosen name is not free");
+                result.Count($"refused rightly: {refusedFor}");
                 return;
             }
 
             result.Differences.Add(new(ProofCheck.Refusal, result.Refusal, PlaceOf(file, offset), target.Name, notRenamed ?? string.Empty));
             return;
+        }
+
+        if (refusedFor is not null)
+        {
+            result.Differences.Add(new(ProofCheck.Refusal, $"accepted, and is to be refused: {refusedFor}", PlaceOf(file, offset), target.Name, newName));
         }
 
         var certain = _server.Apply(edit, confirmed: false, newName);
@@ -453,11 +459,13 @@ internal sealed partial class RenameProver : IDisposable
     {
         // it gives the uses of one accessor of a property where it is asked: together they are the uses of its name.
         var (listed, incomplete) = Listed(target.Places);
-        var use = IsModuleOrProject(target)
+        // one use of each way to write it: what is listed is the same whichever is asked.
+        var uses = IsModuleOrProject(target)
             ? edited.Where(each => each.Value == EditConfirmation.None && !target.Places.Contains((each.Key.File, each.Key.Start))
-                && _before.Texts[each.Key.File].At(each.Key.Start) is { Region: TextRegion.Code }).Select(each => each.Key).Order().Cast<(int File, int Start)?>().FirstOrDefault()
-            : null;
-        if (use is { } place)
+                && _before.Texts[each.Key.File].At(each.Key.Start) is { Region: TextRegion.Code }).Select(each => each.Key).Order()
+                .DistinctBy(place => ContextOf(_before.Texts[place.File].At(place.Start)!)).ToList()
+            : [];
+        if (uses.Count > 0)
         {
             if (listed.Count == 0)
             {
@@ -469,8 +477,12 @@ internal sealed partial class RenameProver : IDisposable
                 CompareListed(edited, listed, incomplete, string.Empty, result);
             }
 
-            var (listedThere, incompleteThere) = Listed([place]);
-            CompareListed(edited, listedThere, incompleteThere, ", asked at a use", result);
+            foreach (var place in uses)
+            {
+                var (listedThere, incompleteThere) = Listed([place]);
+                CompareListed(edited, listedThere, incompleteThere, $", asked at a use ({ContextOf(_before.Texts[place.File].At(place.Start)!)})", result);
+            }
+
             return;
         }
 

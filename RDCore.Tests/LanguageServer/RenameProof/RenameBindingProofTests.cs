@@ -169,12 +169,13 @@ public sealed class RenameBindingProofTests
                     + $"{string.Concat(prover.Before.Errors.Select(error => $"; error {error.Id} at {error.File}:{(error.File < 0 ? "" : prover.Before.Texts[error.File].LineAt(error.Offset))}"))}");
                 foreach (var target in prover.Targets)
                 {
-                    report.Add(written.Name, written.Card, await prover.ProveAsync(target, whole: true));
+                    report.Add(written.Name, written.Card, await prover.ProveAsync(target, whole: true, refusedFor: SmallPrograms.CardOfRefusal(written.Name, target.Name, null)));
                 }
 
                 foreach (var (oldName, newName) in written.Chosen)
                 {
-                    report.Add(written.Name, written.Card, await prover.ProveAsync(prover.Targets.First(target => target.Name == oldName), whole: true, newName));
+                    report.Add(written.Name, written.Card, await prover.ProveAsync(prover.Targets.First(target => target.Name == oldName), whole: true, newName,
+                        SmallPrograms.CardOfRefusal(written.Name, oldName, newName)));
                 }
 
                 report.Add(written.Name, written.Card, prover.CompareDefinitions());

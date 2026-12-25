@@ -353,9 +353,11 @@ internal sealed class CompiledNames
 
         if (written.LastIndexOf('.') is > 0 and var dot)
         {
-            var qualifying = written[..dot].Trim('[', ']');
-            ReadQualifier(module.Uri, Texts[span.File].Within(span.Start, name.Start)
-                .LastOrDefault(each => each.Name.Equals(qualifying, StringComparison.OrdinalIgnoreCase)));
+            foreach (var qualifying in written[..dot].Split('.').Select(part => part.Trim('[', ']')))
+            {
+                ReadQualifier(module.Uri, Texts[span.File].Within(span.Start, name.Start)
+                    .LastOrDefault(each => each.Name.Equals(qualifying, StringComparison.OrdinalIgnoreCase)));
+            }
         }
     }
 

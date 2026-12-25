@@ -27,6 +27,24 @@ internal static class SmallPrograms
 
     private static readonly (string, string) Crate = Class("Crate", "Option Explicit", "Public Child As Box", "Public Size As Long", "Public Weight As Long");
 
+    /// <summary>
+    /// The renames that are to be refused, each with the card that says so: to a chosen name, or to any when there is none. To accept one is a difference, and
+    /// so is a refusal that is not here.
+    /// </summary>
+    public static IReadOnlyList<(string Program, string Name, string? NewName, string Card)> RefusedRightly { get; } =
+    [
+        ("qualified-with-the-project", "Red", "Blue", "rename-project-qualified-ambiguous"),
+        ("qualified-with-the-project", "Tint", "Blue", "rename-project-qualified-ambiguous"),
+        ("qualified-with-the-project", "Tint", "Own", "rename-project-qualified-ambiguous"),
+        ("qualified-with-the-project", "Own", "Blue", "rename-project-qualified-ambiguous"),
+        ("procedure-pasted-twice", "Tell", null, "rename-of-ambiguous-name-misses-uses"),
+        ("me-private-members", "Reset", null, "me-private-member-unbound"),
+    ];
+
+    /// <summary>The card that says a rename is to be refused, or null.</summary>
+    public static string? CardOfRefusal(string program, string name, string? newName)
+        => RefusedRightly.FirstOrDefault(each => each.Program == program && each.Name == name && each.NewName == newName).Card;
+
     public static IReadOnlyList<SmallProgram> All { get; } =
     [
         Of("implements-and-events",
@@ -194,11 +212,19 @@ internal static class SmallPrograms
             with { Card = "desk-definition-inferred-member" },
         Of("procedure-pasted-twice",
             Module("Start", "Private total As Long", "Public Sub Main()", "    total = 1", "    Tell", "End Sub", "Private Sub Tell()", "    amount = total", "End Sub", "Private Sub Tell()", "    amount = total", "End Sub"))
-            with { Card = "duplicate-procedure-names-no-answer" },
+            with { Card = "rename-of-ambiguous-name-misses-uses, duplicate-procedure-names-no-answer" },
         Of("module-named-like-library-function",
             Class("Second", "Attribute VB_PredeclaredId = True", "Option Explicit", "Public Sub Show()", "End Sub"),
             Module("Start", "Option Explicit", "Public Sub Main()", "    Proof.Second.Show", "    Dim one As New Second", "    one.Show", "    Debug.Print Second(Now)", "End Sub"))
             with { Card = "form-named-like-library-function" },
+        Of("predeclared-class-and-new",
+            Class("Picker", "Attribute VB_PredeclaredId = True", "Option Explicit", "Public Sub Go()", "End Sub"),
+            Module("Start", "Option Explicit", "Public Sub Main()", "    Picker.Go", "    Dim one As Picker", "    Set one = New Picker", "    one.Go", "End Sub")),
+        Form("form-and-new", "Public Sub Go()", "    Dim other As Dialog", "    Set other = New Dialog", "    Dialog.Go", "End Sub"),
+        Of("enum-qualified-with-the-project",
+            Module("Pens", "Option Explicit", "Public Enum Color", "    Red = 1", "End Enum"),
+            Module("Start", "Option Explicit", "Private Type Pen", "    Ink As Proof.Pens.Color", "End Type", "Private Const First As Proof.Pens.Color = 1", "Public Sub Main()", "    Dim one As Pen", "    one.Ink = First",
+                "    ReDim many(2) As Proof.Pens.Color", "    many(1) = one.Ink", "    Debug.Print many(1), Red", "End Sub")),
         new SmallProgram("header-only-class", new SmallProject("Proof",
             ("Empty1.cls", "VERSION 1.0 CLASS\r\nBEGIN\r\n  MultiUse = -1  'True\r\nEND"),
             Module("Start", "Option Explicit", "Public Sub Main()", "    Dim one As Empty1", "    Set one = New Empty1", "End Sub"))) { Card = "attributes-line-header-only-file" },
