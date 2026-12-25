@@ -1055,7 +1055,7 @@ result (`workspace.fileOperations`), with filters for the source files of every 
 
 |Notification|The project|
 |---|---|
-|`workspace/didCreateFiles`|A source file of the workspace's language (**RD-VBAL §2.0.2.1.1**) is a module of the project, and each folder it is in a folder of the project. A created folder is added with the source files it holds. Another file is nothing of the project.|
+|`workspace/didCreateFiles`|A source file of the workspace's language (**RD-VBAL §2.0.2.1.1**) is a module of the project, and each folder it is in a folder of the project. A created folder is added with the source files it holds. A companion file (`.frx`, `.xaml`) the client deleted before is listed again as it was, if it was. Any other `.frx` with the name of a form the project lists, beside it, is one of its other files. Another file is nothing of the project.|
 |`workspace/didRenameFiles`|What the project lists is listed under its new path, a folder with what it holds; a document module keeps its document class. A module renamed to what is not a source file is no longer a module; a file renamed to a source file is one. A companion file renamed to what is not a companion file (one set aside) stays listed.|
 |`workspace/didDeleteFiles`|What a project of the workspace listed is no longer listed by it, a folder with what it held.|
 
