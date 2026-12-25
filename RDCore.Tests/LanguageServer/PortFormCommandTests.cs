@@ -305,7 +305,7 @@ public sealed class PortFormCommandTests
                 expected = FormPorter.Format("TargetExists", "Board.xaml", "Board.frm");
                 break;
             case "a control RDForms cannot show":
-                Hold("Board.frm", string.Format(BoardWithAFrx, "   Begin MSChart20Lib.MSChart Chart1 \r\n   End\r\n"), companion: ItemsOf("Gulls", 1252));
+                Hold("Board.frm", string.Format(BoardWithAFrx, "   Begin MSChart20Lib.MSChart Chart1 \r\n      Height          =   1335\r\n   End\r\n"), companion: ItemsOf("Gulls", 1252));
                 expected = FormPorter.Format("ControlsNotShown", "Board.frm", "Chart1 (MSChart20Lib.MSChart)");
                 break;
             case "a class module":
