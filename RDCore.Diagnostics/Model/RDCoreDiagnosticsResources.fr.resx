@@ -1030,6 +1030,6 @@
     <value>une expression constante</value>
   </data>
   <data name="UnhandledErrorInEventHandler_Message" xml:space="preserve">
-    <value>Rien dans &apos;{0}&apos; ne gère les erreurs : une erreur levée dans ce gestionnaire d&apos;événement, ou dans ce qu&apos;il appelle sans y être gérée, met fin au programme.</value>
+    <value>Rien dans &apos;{0}&apos; ne gère les erreurs : une erreur levée dans ce gestionnaire d&apos;événement, ou non gérée dans ce qu&apos;il appelle, met fin au programme.</value>
   </data>
 </root>

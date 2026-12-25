@@ -18,7 +18,7 @@ namespace RDCore.Runtime.LanguageCore.Flow;
 /// none. One such statement anywhere in the body is enough: what runs before it is not looked at.
 /// </para>
 /// <para>
-/// A procedure with nothing that can raise an error leaves none unhandled: no instruction of a kind that can (<see cref="ControlFlowGraph.CanRaise"/>),
+/// A procedure with nothing that can raise an error leaves none unhandled: no instruction of a kind that can (<see cref="ControlFlowGraph.CanRaiseError"/>),
 /// apart from a literal assignment that cannot (<see cref="RaiseFreeAssignments"/>), a copy between two variables of one whole-number type or of
 /// <c>Boolean</c>, and a condition that is a <c>Boolean</c> variable, or a comparison of such variables and literals, with <c>Not</c>, <c>And</c> and
 /// <c>Or</c>. No graph is built: with no handler to reach, the instructions alone answer.
