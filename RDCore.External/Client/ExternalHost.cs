@@ -103,8 +103,7 @@ public sealed class ExternalHost : IDisposable
     /// The incarnation that is running, started if none is. A call made while one starts waits for that start, and makes its own if it fails.
     /// </summary>
     /// <exception cref="ExternalHostUnavailableException">
-    /// The external host could not be started, or none was running and the run that asks for one was stopped (<see cref="RunCalls.IsStopped"/>), before the
-    /// start or during it.
+    /// The external host could not be started, or none is running and the run that asks for one was stopped (<see cref="RunCalls.IsStopped"/>).
     /// </exception>
     internal Incarnation Connect()
     {
@@ -124,16 +123,19 @@ public sealed class ExternalHost : IDisposable
                     return running;
                 }
 
-                // none is started for a run that was stopped, and it waits for none that starts.
-                RefuseAStoppedRun();
+                // a run that was stopped makes no other call, so none is started for it, and it waits for none that starts: what it asks is refused as a call of
+                // it is.
+                if (RunCalls.Current is { IsStopped: true } stopped)
+                {
+                    stopped.Cut();
+                    throw new ExternalHostUnavailableException(new ExternalHostStoppedException());
+                }
+
                 isOwn = _starting is null;
                 start = _starting ?? BeginStart();
             }
 
-            // a run stopped meanwhile is told of neither the failure nor the host, which stays for the next run.
-            var failure = start.WaitForIt();
-            RefuseAStoppedRun();
-            if (failure is null)
+            if (start.WaitForIt() is not { } failure)
             {
                 return start.Incarnation!;
             }
@@ -142,16 +144,6 @@ public sealed class ExternalHost : IDisposable
             {
                 throw new ExternalHostUnavailableException(failure);
             }
-        }
-    }
-
-    // a run that was stopped makes no other call: what it asks is refused as a call of it is.
-    private static void RefuseAStoppedRun()
-    {
-        if (RunCalls.Current is { IsStopped: true } stopped)
-        {
-            stopped.Cut();
-            throw new ExternalHostUnavailableException(new ExternalHostStoppedException());
         }
     }
 
