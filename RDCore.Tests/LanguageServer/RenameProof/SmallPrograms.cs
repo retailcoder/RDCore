@@ -86,6 +86,20 @@ internal static class SmallPrograms
         new SmallProgram("module-of-parts", new SmallProject("Proof",
             Module("Program", "Private count As Long", "Public Sub Main()", "    Bump", "    Debug.Print count", "End Sub"),
             ("Extra.bas", "Attribute VB_Name = \"Extra\"\r\nPartial Module Program\r\nPrivate Sub Bump()\r\n    count = count + 1\r\nEnd Sub\r\nEnd Module\r\n"))) { HasBlocks = true },
+        new SmallProgram("module-of-parts-in-another-case", new SmallProject("Proof",
+            Module("Program", "Private count As Long", "Public Sub Main()", "    Bump", "    Debug.Print count", "End Sub"),
+            ("Extra.bas", "Attribute VB_Name = \"Extra\"\r\nPartial Module program\r\nPrivate Sub Bump()\r\n    count = count + 1\r\nEnd Sub\r\nEnd Module\r\n")))
+            { HasBlocks = true, Card = "module-part-name-in-another-case" },
+        Of("late-bound-object-of-an-interface",
+            Class("IShape", "Option Explicit", "Public Function Area() As Double", "End Function"),
+            Class("Square", "Option Explicit", "Implements IShape", "Public Side As Double", "Private Function IShape_Area() As Double", "    IShape_Area = Side * Side", "End Function"),
+            Module("Start", "Option Explicit", "Public Sub Main()", "    Dim s As IShape", "    Set s = New Square", "    Dim o As Object", "    Set o = s", "    o.Side = 2", "    Debug.Print o.Side", "End Sub"))
+            with { Card = "late-bound-object-set-from-interface" },
+        Of("late-bound-object-set-by-its-module",
+            Class("IShape", "Option Explicit", "Public Function Area() As Double", "End Function"),
+            Class("Square", "Option Explicit", "Implements IShape", "Public Side As Double", "Private Function IShape_Area() As Double", "    IShape_Area = Side * Side", "End Function"),
+            Module("Main", "Option Explicit", "Public held As Object", "Public Sub Start()", "    Set Main.held = New Square", "    held.Side = 2", "    Debug.Print held.Side", "End Sub"))
+            with { Card = "late-bound-object-set-from-interface" },
         new SmallProgram("module-of-parts-same-lines", new SmallProject("Proof",
             Box, Crate,
             Module("Program", "Private one As Object", "Private two As Object", "Public Sub Main()", "    Set one = New Box", "    With one", "        Debug.Print .Size", "    End With", "    Other", "End Sub"),
