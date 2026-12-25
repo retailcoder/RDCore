@@ -132,7 +132,7 @@ public sealed class UnhandledErrorInEventHandlerAnalyzerTests
             [new FormControlDescriptor("TextBox1", new FormControlClass("MSForms", "TextBox"), TabIndex: null, Index: null, [])]);
 
         var findings = await FormFindingsAsync(
-            null, new(["MSForms"], new InMemoryLibrarySource(msforms)), "VERSION 5.00\r\nBegin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} Form1 \r\nEnd\r\n", designer,
+            null, new(["MSForms"], new InMemoryLibrarySource(msforms)), "VERSION 5.00\r\nBegin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} Form1 \r\n   Caption         =   \"Form1\"\r\nEnd\r\n", designer,
             Handler("UserForm_Initialize()", "    DoWork"),
             Handler("UserForm_Terminate()", "    DoWork"),
             Handler("UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)", "    DoWork"),
@@ -152,7 +152,7 @@ public sealed class UnhandledErrorInEventHandlerAnalyzerTests
             Name = "VB",
             Classes = [new ClassDescription { Name = "Form", Events = [new EventDescription { Name = "Initialize" }, new EventDescription { Name = "Load" }] }],
         };
-        const string header = "VERSION 5.00\r\nBegin VB.Form Form1 \r\nEnd\r\n";
+        const string header = "VERSION 5.00\r\nBegin VB.Form Form1 \r\n   Caption         =   \"Form1\"\r\nEnd\r\n";
 
         var findings = await FormFindingsAsync(
             SupportedLanguages.VB6, new([], new InMemoryLibrarySource(vb)), header, FormDesigner.Read(header + "Attribute VB_Name = \"Form1\"\r\n")!,
