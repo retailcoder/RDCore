@@ -128,6 +128,8 @@ public sealed class SemanticModelStore
     // the facts are added to the model they were evaluated for, and to no other: a model that has been replaced is of code that is not there any more.
     private void Complete(string key, ModuleSemanticModel model, Func<CancellationToken, ImmutableDictionary<SemanticId, RuntimeFacts>> evaluate, CancellationToken token)
     {
+        // the order of things is forced: this evaluation is still running when the test comes to wait for it.
+        Thread.Sleep(Interlocked.Exchange(ref HoldNext, 0));
         ImmutableDictionary<SemanticId, RuntimeFacts> facts;
         try
         {
@@ -160,6 +162,8 @@ public sealed class SemanticModelStore
             _evaluations.Remove(key);
         }
     }
+
+    internal static int HoldNext;
 
     // called with the lock held.
     private void Stop(string key)
