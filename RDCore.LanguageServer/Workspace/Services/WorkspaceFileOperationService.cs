@@ -41,8 +41,9 @@ internal sealed record class WorkspaceFileOperationResult(WorkspaceReloadResult 
 /// holds (<c>.git</c>, <c>.github</c>) is not, and neither is anything outside the workspace root.
 /// </para>
 /// <para>
-/// A companion file that was deleted and is created again, as the undo of a deletion creates it, is listed as it was before, or not at all when it was not.
-/// Any other <c>.frx</c> that is created beside a form the project lists is one of its other files.
+/// A companion file that was deleted on its own and is created again, as the undo of a deletion creates it, is listed in the workspace's first project as it
+/// was there, or not at all when it was not.
+/// Any other <c>.frx</c> that is created beside a form that project lists is one of its other files.
 /// </para>
 /// <para>
 /// A module name is unique in a project (<strong>RD-VBAL §2.2.3.3</strong>): a file created with the <c>VB_Name</c> of a module the project has is not added
