@@ -7,7 +7,7 @@ using System.Collections.Immutable;
 
 namespace RDCore.Runtime.Execution;
 
-// MS-VBAL §5.6.9.3.2: an addition of two Strings, or of a String and Empty, concatenates. The sweep evaluates each instruction once and follows no path, so the
+// RD-VBAL §5.6.9.3.2: an addition of two Strings, or of a String and Empty, concatenates. The sweep evaluates each instruction once and follows no path, so the
 // operands it holds may not be those the code gives the operation: which additions concatenate is found from the code's paths (VariantSubtypeAnalysis).
 internal static class ConcatenationFacts
 {

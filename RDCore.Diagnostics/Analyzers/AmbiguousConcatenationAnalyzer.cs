@@ -8,7 +8,7 @@ namespace RDCore.Diagnostics.Analyzers;
 
 /// <summary>
 /// <c>RDC11006</c>: the addition operator concatenates two <c>String</c> values, or a <c>String</c> and <c>Empty</c>, as MS-VBA does
-/// (<strong>MS-VBAL §5.6.9.3.2</strong>).
+/// (<strong>RD-VBAL §5.6.9.3.2</strong>).
 /// </summary>
 /// <remarks>
 /// That the <em>effective type</em> of the operation is <c>String</c> is a fact the language core states about it (<see cref="RDCore.SDK.Platform.Protocol.OperatorFactDto"/>):

@@ -26,14 +26,14 @@ namespace RDCore.Runtime.LanguageCore.Flow;
 /// <summary>
 /// Finds the subtypes the <c>Variant</c> automatic locals of a procedure may hold (<see cref="VariantSubtypes"/>): at each read, those of the definitions that
 /// reach it (<see cref="VariantReadFact"/>), and over the procedure, those its writes give each variable. Finds too which of its additions concatenate
-/// (<strong>MS-VBAL §5.6.9.3.2</strong>), whatever path the code takes to them.
+/// (<strong>RD-VBAL §5.6.9.3.2</strong>), on every path the code may take to them.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The subtype of a definition is that of the value an assignment gives: the declared type of the value (<c>v = 1</c> is an <c>Integer</c>), or, when that is
 /// <c>Variant</c>, what the values it is made of tell: a copy of another variable, an element of an array, a member of a <c>Type</c>, texts joined by an
-/// operator, a function of the library. It is <c>Empty</c> for a variable's initial value. Any other definition - a loop's control variable, an argument a call
-/// may assign, a file statement's input, an object's default member - gives a subtype that is not known.
+/// operator, a function of the library. It is <c>Empty</c> for a variable's initial value. Any other definition (a loop's control variable, an argument a call
+/// may assign, a file statement's input, an object's default member) gives a subtype that is not known.
 /// </para>
 /// <para>
 /// No subtype is stated when the pass could not see every expression of the body, or when a jump lands nowhere
