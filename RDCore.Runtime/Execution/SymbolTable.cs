@@ -90,16 +90,13 @@ internal sealed class SymbolTable
     private readonly ConcurrentDictionary<string, VBClassModuleSymbol?> _composed = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Makes the class at <paramref name="module"/>, as the table has it now, the one the types that name it ask for (<see cref="TypeNames"/>): for when a class
-    /// has been composed.
+    /// Makes <paramref name="composed"/>, a class that was just composed, the one the types that name it ask for (<see cref="TypeNames"/>), whether or not it has
+    /// members.
     /// </summary>
-    public void Publish(Uri module)
-    {
-        if (TryGetModule(module, out var found) && found is VBClassModuleSymbol composed)
-        {
-            _composed[composed.Uri.AbsoluteUri] = composed;
-        }
-    }
+    /// <remarks>
+    /// The class is given and not looked up: another thread that looks a module up while the table changes can leave the older class to be found.
+    /// </remarks>
+    public void Publish(VBClassModuleSymbol composed) => _composed[composed.Uri.AbsoluteUri] = composed;
 
     // a class that is defined with its members, or that takes the place of one that was composed, is composed.
     private void PublishIfWhole(Symbol symbol)

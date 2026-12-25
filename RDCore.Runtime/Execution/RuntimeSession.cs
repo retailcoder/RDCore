@@ -1528,9 +1528,9 @@ internal sealed class SessionSymbols(ISessionStorage storage, RuntimeCallStack c
         var composed = module with { Members = [.. MembersOf(module.Uri)], ImplementedInterfaceNames = implementedInterfaceNames,
             ImplementedInterfaceLocations = implementedInterfaceLocations.IsDefault ? [] : implementedInterfaceLocations,
         };
-        Replace(module, composed with { DefaultInterfaceMembers = VBClassType.FromClassModule(composed).Members });
-
-        table.Publish(module.Uri);
+        composed = composed with { DefaultInterfaceMembers = VBClassType.FromClassModule(composed).Members };
+        Replace(module, composed);
+        table.Publish(composed);
 
         // every class that names an interface is resolved again, whichever it is that has just been composed: it may be the
         // interface another holds, as it was.
@@ -1543,9 +1543,6 @@ internal sealed class SessionSymbols(ISessionStorage storage, RuntimeCallStack c
                 Replace(classModule, withInterfaces);
             }
         }
-
-        // with the interfaces it was just given.
-        table.Publish(module.Uri);
 
         return true;
     }
