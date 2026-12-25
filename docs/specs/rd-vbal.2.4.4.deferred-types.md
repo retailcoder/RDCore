@@ -84,6 +84,8 @@ state for a complete list, by the rules of `IVBInferableTypeExtensions.Resolve` 
   member of a `Type`, texts joined by `+` or `&`, or a library function such as `Trim`, `IIf` or `Split`.
 - A loop's control variable, an argument passed by reference, a file statement's input, the default member of an object assigned without `Set`, any other
   operator over `Variant` values and any other call give a subtype that is not known. The list is incomplete.
+- A `Private` variable of the module is written by the module's code alone: at the start of a procedure, and after a statement that may run code of the
+  project, it has its initial `Empty` or a subtype that a write of any procedure of the module gives it. The value of another module variable is not known there.
 - A write that no path reaches, such as one after a `GoTo`, reaches no read.
 - The paths include those of `Resume` and of `GoSub`. Nothing is stated for a procedure with a jump to a label that does not exist, or with an
   expression the static pass could not see. An empty list says nothing about the reads.
