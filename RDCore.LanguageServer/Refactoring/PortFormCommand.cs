@@ -15,15 +15,14 @@ using RDCore.SDK.Server.Commands;
 using RDCore.SDK.Server.Configuration;
 using RDCore.SDK.Server.ProtocolExtensions;
 using RDCore.SDK.Workspace;
-using RDCore.SDK.Workspace.Forms;
 using RDCore.Symbols;
 using System.IO.Abstractions;
 
 namespace RDCore.LanguageServer.Refactoring;
 
 /// <summary>
-/// <c>rdcore.portForm</c> (<see cref="ServerCommands.PortForm"/>): ports a UserForm to RDForms (<see cref="FormPorter"/>), in an edit the client is asked to
-/// apply (<strong>LSP 3.17</strong> §workspace/applyEdit). A VB6 form is refused: <c>rdc port</c> ports it.
+/// <c>rdcore.portForm</c> (<see cref="ServerCommands.PortForm"/>): ports a form to RDForms (<see cref="FormPorter"/>), in an edit the client is asked to apply
+/// (<strong>LSP 3.17</strong> §workspace/applyEdit).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -32,8 +31,8 @@ namespace RDCore.LanguageServer.Refactoring;
 /// </para>
 /// <para>
 /// A client may leave an edit made in part, so everything that refuses the port is checked before the edit is sent: what the client can do
-/// (<see cref="CanApply"/>), that the form is one an editor ports (<see cref="IsOffered"/>), that the client's text of the form is what its file has, and
-/// what <see cref="FormPorter"/> refuses. An edit the client does not say it applied is a refusal, which says to undo what was made of it.
+/// (<see cref="CanApply"/>), that the client's text of the form is what its file has, and what <see cref="FormPorter"/> refuses. An edit the client does not
+/// say it applied is a refusal, which says to undo what was made of it.
 /// </para>
 /// <para>
 /// The user is told of a port in one message, with the number of warnings. Each warning is written to the client's log, with its file and its line when it
@@ -57,11 +56,6 @@ internal sealed class PortFormCommand(
         => client.AppliesEdits() && client.TakesFileRename() && client.TakesResourceOperation(ResourceOperationKind.Create)
             && client.TakesResourceOperation(ResourceOperationKind.Delete);
 
-    // whether an editor is offered the port of a document: a UserForm's, and not a VB6 form's, which rdc port ports.
-    internal static bool IsOffered(WorkspaceDocument document)
-        => document.IsFile && FormPorter.IsAForm(document.Id.Uri.GetFileSystemPath(), document.Text)
-            && FormDesigner.KindOf(document.Text) is FormDesignerKind.MSForms;
-
     public async Task<JToken?> ExecuteAsync(JArray? arguments, IServerCommandContext context, CancellationToken token)
     {
         if (arguments is not { Count: >= 1 } || arguments[0] is not JValue { Type: JTokenType.String } argument)
@@ -80,12 +74,6 @@ internal sealed class PortFormCommand(
             || form.Part.Composed is not { } composed)
         {
             throw new ServerCommandRefusedException(FormPortText.NotAForm(file));
-        }
-
-        if (!IsOffered(form.Module.Document))
-        {
-            throw new ServerCommandRefusedException(
-                FormPorter.IsAForm(file, form.Module.Document.Text) ? FormPortText.IsAVisualBasic6Form(file) : FormPortText.NotAForm(file));
         }
 
         var port = await PortAsync(form.Part, form.Module, composed, token);

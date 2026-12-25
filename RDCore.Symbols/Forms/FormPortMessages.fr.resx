@@ -150,9 +150,6 @@
   <data name="AtLine" xml:space="preserve">
     <value>{0}, ligne {1} : {2}</value>
   </data>
-  <data name="IsAVisualBasic6Form" xml:space="preserve">
-    <value>{0} est un formulaire Visual Basic 6.0. Portez-le avec rdc port, dans un terminal.</value>
-  </data>
   <data name="ClientCannot" xml:space="preserve">
     <value>Cet éditeur ne peut pas faire les modifications d'un portage : il doit créer, renommer et supprimer des fichiers, et signaler chaque renommage au serveur. Portez le formulaire avec rdc port.</value>
   </data>

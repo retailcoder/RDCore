@@ -99,7 +99,7 @@ internal sealed class CodeActionService(
 /// (<c>rdcore.importProject</c>, <see cref="Workspace.ImportProjectCommand"/>).
 /// </para>
 /// <para>
-/// A <c>.frm</c> that is a UserForm is offered, whatever the range, a source action that ports it to RDForms (<c>rdcore.portForm</c>,
+/// A <c>.frm</c> that is a VB6 form or a UserForm is offered, whatever the range, a source action that ports it to RDForms (<c>rdcore.portForm</c>,
 /// <see cref="PortFormCommand"/>). To a client that cannot make the port's edit, it is offered disabled, with why, when the client shows it so. What else
 /// refuses the port, the command says.
 /// </para>
@@ -1401,10 +1401,10 @@ internal sealed class CodeActions(
         });
     }
 
-    // a UserForm is offered its port to RDForms, which a client that cannot make its edit is only told of.
+    // a form is offered its port to RDForms, which a client that cannot make its edit is only told of.
     private CodeAction? PortFormAction(Workspace.WorkspaceDocument? document)
     {
-        if (document is null || !PortFormCommand.IsOffered(document))
+        if (document is not { IsFile: true } || !FormPorter.IsAForm(document.Id.Uri.GetFileSystemPath(), document.Text))
         {
             return null;
         }

@@ -890,10 +890,10 @@ public sealed class CodeActionHandlerTests
     }
 
     [TestMethod]
-    [DataRow("Board.frm", BoardForm, false, DisplayName = "a VB6 form")]
+    [DataRow("Board.frm", BoardForm, true, DisplayName = "a VB6 form")]
     [DataRow("Board.frm", BoardUserForm, true, DisplayName = "a UserForm")]
     [DataRow("Board.frm", "Attribute VB_Name = \"Board\"\r\n", false, DisplayName = "a .frm with no form in it")]
-    [DataRow("Board.cls", BoardUserForm, false, DisplayName = "a form's text in a class module")]
+    [DataRow("Board.cls", BoardForm, false, DisplayName = "a form's text in a class module")]
     [DataRow("Board.rdform", "Attribute VB_Name = \"Board\"\r\n", false, DisplayName = "a form that is ported")]
     public async Task AForm_IsOfferedItsPortToRDForms_AsACommandOfItsUri(string file, string text, bool offered)
     {
@@ -916,18 +916,18 @@ public sealed class CodeActionHandlerTests
     {
         _client = PortFormCommandTests.Client();
 
-        Assert.IsNotNull(await PortFormActionAsync("Board.frm", BoardUserForm, CodeActionKind.Source));
-        Assert.IsNull(await PortFormActionAsync("Board.frm", BoardUserForm, CodeActionKind.QuickFix));
+        Assert.IsNotNull(await PortFormActionAsync("Board.frm", BoardForm, CodeActionKind.Source));
+        Assert.IsNull(await PortFormActionAsync("Board.frm", BoardForm, CodeActionKind.QuickFix));
     }
 
     [TestMethod]
     public async Task ThePortOfAForm_IsDisabledWithWhy_ToAClientThatCannotMakeItsEdit()
     {
         _client = PortFormCommandTests.Client(tellsOfRenames: false);
-        Assert.IsNull(await PortFormActionAsync("Board.frm", BoardUserForm), "a client that shows no disabled action is offered none");
+        Assert.IsNull(await PortFormActionAsync("Board.frm", BoardForm), "a client that shows no disabled action is offered none");
 
         _client.TextDocument = new TextDocumentClientCapabilities { CodeAction = new CodeActionCapability { DisabledSupport = true } };
-        var action = await PortFormActionAsync("Board.frm", BoardUserForm);
+        var action = await PortFormActionAsync("Board.frm", BoardForm);
 
         StringAssert.StartsWith(action!.Disabled!.Reason, "This editor cannot make the changes of a port");
         Assert.IsNull(action.Command);

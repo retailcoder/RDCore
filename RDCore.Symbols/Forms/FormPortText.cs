@@ -43,13 +43,6 @@ public static class FormPortText
     public static string NotAForm(string file) => FormPorter.Format("NotAForm", file);
 
     /// <summary>
-    /// Why a VB6 form is not ported from an editor, and what ports it.
-    /// </summary>
-    /// <param name="file">The name of the form's file.</param>
-    /// <returns>The text.</returns>
-    public static string IsAVisualBasic6Form(string file) => FormPorter.Format("IsAVisualBasic6Form", file);
-
-    /// <summary>
     /// Why a form is not ported when the client's text of it is not its file's, as when the client read the file in another encoding.
     /// </summary>
     /// <param name="file">The name of the form's file.</param>

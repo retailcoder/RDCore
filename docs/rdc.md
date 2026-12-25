@@ -333,8 +333,8 @@ was ported, with or without warnings, and 1 otherwise. There is no command that 
 
 #### From the editor
 
-In an editor connected to RDCore, open the `.frm` of a UserForm and choose the source action **Port to RDForms**. It ports that one form as `rdc port` does.
-Save the form first: a form with unsaved changes is refused. For a VB6 form, use `rdc port` in a terminal.
+In an editor connected to RDCore, open the `.frm` and choose the source action **Port to RDForms**. It ports that one form as `rdc port` does. Save the form
+first: a form with unsaved changes is refused.
 
 A message gives the number of warnings, and the RDCore output has each one, with its file and line when it has a line. The changes are made in the editor,
 so save all the files to keep them.

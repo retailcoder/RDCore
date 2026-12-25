@@ -150,9 +150,6 @@
   <data name="AtLine" xml:space="preserve">
     <value>{0}, line {1}: {2}</value>
   </data>
-  <data name="IsAVisualBasic6Form" xml:space="preserve">
-    <value>{0} is a Visual Basic 6.0 form. Port it with rdc port, in a terminal.</value>
-  </data>
   <data name="ClientCannot" xml:space="preserve">
     <value>This editor cannot make the changes of a port: it must create, rename and delete files, and tell the server about each rename. Port the form with rdc port.</value>
   </data>
