@@ -2328,6 +2328,15 @@ namespace RDCore.Diagnostics.Model {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Nothing in &apos;{0}&apos; handles errors: an error raised in this event handler, or in what it calls and not handled there, ends the program..
+        /// </summary>
+        public static string UnhandledErrorInEventHandler_Message {
+            get {
+                return ResourceManager.GetString("UnhandledErrorInEventHandler_Message", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to RD-VBA does not need vbObjectError: an error the program raises never clashes with a run-time error. Keep it only in code that also runs on MS-VBA or VB6..
         /// </summary>
         public static string ObsoleteObjectErrorConstant_Message {

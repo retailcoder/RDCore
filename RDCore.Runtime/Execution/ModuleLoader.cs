@@ -208,6 +208,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
                     : null,
                 EmptiedControlReads = ForEachControlAnalysis.Of(model, lowering.InstructionList, automaticLocals),
                 JumpsIntoLoops = JumpIntoLoopAnalysis.Of(lowering.InstructionList),
+                LeavesErrorsUnhandled = UnhandledErrorsAnalysis.Of(lowering.InstructionList, model),
             });
             haltedErrors.AddRange(HaltedIn(lowering.InstructionList, model, halted));
             // a declaration that repeats another resolves to the symbol of the first, whose code is the one the session has: the repeat is an error of
