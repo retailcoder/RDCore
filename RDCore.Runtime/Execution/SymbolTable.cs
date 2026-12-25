@@ -111,7 +111,6 @@ internal sealed class SymbolTable
         }
     }
 
-
     /// <summary>
     /// The symbols declared in the instance tier: the fields of the classes.
     /// </summary>

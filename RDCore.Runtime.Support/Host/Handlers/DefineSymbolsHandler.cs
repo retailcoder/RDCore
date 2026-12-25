@@ -412,10 +412,6 @@ internal sealed class DefineSymbolsHandler(
         return null;
     };
 
-    // a module of a project the session's project references (DefineSymbolsParams.Library): every name it declares, under that project's root, beside the
-    // session's own modules; a module of the session's own project with the same name keeps the name. Nothing is done by the module's name. Its types are
-    // declared, then bound, as a module of the session's own project's are, and its code is loaded once every module is defined: the program calls into it.
-    // Of a name declared in several #If branches, the one the module's own project makes live is defined, as its constants say (ProjectConditionalConstants).
     // a class defined again keeps what it was composed with until it is composed again: its members are bound after the types of every module are declared,
     // and a type of the class is read from the class as the session has it (VBClassType).
     private static Symbol AsComposed(IRuntimeSession session, Symbol name)
@@ -430,6 +426,10 @@ internal sealed class DefineSymbolsHandler(
             }
             : name;
 
+    // a module of a project the session's project references (DefineSymbolsParams.Library): every name it declares, under that project's root, beside the
+    // session's own modules; a module of the session's own project with the same name keeps the name. Nothing is done by the module's name. Its types are
+    // declared, then bound, as a module of the session's own project's are, and its code is loaded once every module is defined: the program calls into it.
+    // Of a name declared in several #If branches, the one the module's own project makes live is defined, as its constants say (ProjectConditionalConstants).
     private DefineSymbolsResult DefineLibraryModule(Target target, DefineSymbolsParams request)
     {
         var session = target.Session;
