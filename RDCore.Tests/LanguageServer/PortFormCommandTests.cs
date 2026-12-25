@@ -25,17 +25,13 @@ using RDCore.LanguageServer.Workspace;
 using RDCore.LanguageServer.Workspace.Services;
 using RDCore.Parsing;
 using RDCore.SDK.Model.AST;
-using RDCore.SDK.Model.Symbols.Abstract;
-using RDCore.SDK.Runtime;
-using RDCore.SDK.Runtime.Libraries;
-using RDCore.SDK.Runtime.StdLib;
 using RDCore.SDK.Semantics.Refactoring;
 using RDCore.SDK.Server.Commands;
 using RDCore.SDK.Server.Configuration;
 using RDCore.SDK.Workspace;
 using RDCore.SDK.Workspace.Forms;
 using RDCore.Symbols;
-using RDCore.Tests.Runtime.Libraries;
+using RDCore.Tests.Symbols;
 using OmniSharpLanguageServer = OmniSharp.Extensions.LanguageServer.Server.LanguageServer;
 
 namespace RDCore.Tests.LanguageServer;
@@ -52,10 +48,7 @@ public sealed class PortFormCommandTests
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "rdcore-port-form-ws");
     private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
 
-    // the VB library, as RDForms describes it: no file is read.
-    private static readonly ConcurrentDictionary<string, IReadOnlyList<Symbol>> Libraries = [];
-
-    private static readonly string Module = Lines("Attribute VB_Name = \"{0}\"", "Public Sub Place{0}()", "    Board.cmdOK.Left = 120", "End Sub");
+    private static readonly string Module = Lines("Attribute VB_Name = \"{0}\"", "Public Sub Ask{0}()", "    Board.Show", "End Sub");
 
     private readonly IWorkspaceDocumentService _documents = Substitute.For<IWorkspaceDocumentService>();
     private readonly IParsingClientService _parsing = Substitute.For<IParsingClientService>();
@@ -65,7 +58,6 @@ public sealed class PortFormCommandTests
     private readonly List<WorkspaceDocument> _held = [];
     private readonly List<WorkspaceEdit> _sent = [];
     private Func<ApplyWorkspaceEditResponse> _answer = () => new ApplyWorkspaceEditResponse { Applied = true };
-    private int _codePage = ModuleFileText.DefaultAnsiCodePage;
 
     public PortFormCommandTests()
     {
@@ -81,20 +73,19 @@ public sealed class PortFormCommandTests
 
     private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
 
-    // a form with a line the port rewrites, and the statements of a procedure that is given any object.
+    // a UserForm with a line the port rewrites, and the statements of a procedure that is given any object. Its controls are in its .frx, which a test gives
+    // when it is about them: without it, the port has a warning of its own.
     private static string Board(params string[] statements) => Lines([
         "VERSION 5.00",
-        "Begin VB.Form Board ",
+        "Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} Board ",
         "   Caption         =   \"\u00c9t\u00e9\"",
-        "   Begin VB.CommandButton cmdOK ",
-        "      Height          =   330",
-        "   End",
+        "   OleObjectBlob   =   \"Board.frx\":0000",
         "End",
         "Attribute VB_Name = \"Board\"",
         "Attribute VB_PredeclaredId = True",
         "Option Explicit",
-        "Private Sub cmdOK_Click()",
-        "    cmdOK.Left = 120",
+        "Public Sub Ask()",
+        "    Me.Show",
         "End Sub",
         "Private Sub Place(ByVal target As Object, ByVal edge As Long)",
         .. statements.Select(statement => $"    {statement}"),
@@ -135,11 +126,11 @@ public sealed class PortFormCommandTests
     {
         var options = Options.Create(new SdkAppOptions
         {
-            Workspace = new SdkWorkspaceOptions { WorkspaceUri = Root, Language = "vba" }, Environment = new SdkEnvironmentOptions { AnsiCodePage = _codePage },
+            Workspace = new SdkWorkspaceOptions { WorkspaceUri = Root, Language = "vba" },
         });
+        // the project references no library: Show and the lengths of a form are the form object's, which the SDK declares.
         var libraries = Substitute.For<IReferencedLibraryService>();
-        libraries.SymbolsUnder(Arg.Any<Uri>()).Returns(call => Libraries.GetOrAdd(call.Arg<Uri>().AbsoluteUri, _ => [.. new LibrarySymbolProvider(call.Arg<Uri>(),
-            ReferencedLibraries.Load(PlatformLibraries.With(new InMemoryLibrarySource()), ["VB"], [StandardLibrary.LibraryName]), true).ProvideSymbols()]));
+        libraries.SymbolsUnder(Arg.Any<Uri>()).Returns([]);
         var rename = new RenameService(_documents, _parsing, OneProject.Composer(_documents, _parsing, libraries, options), libraries, options,
             NullLogger<RenameService>.Instance, OneProject.Registry());
         return new PortFormCommand(rename, client ?? _client, _files, options, server ?? _server, new LspSerializer(), NullLogger<PortFormCommand>.Instance);
@@ -177,7 +168,7 @@ public sealed class PortFormCommandTests
             edited.Select(each => (FileOf(each.TextDocument.Uri), each.TextDocument.Version)).ToArray());
         foreach (var module in edited.Where(each => FileOf(each.TextDocument.Uri).EndsWith(".bas", StringComparison.Ordinal)))
         {
-            Assert.AreEqual("8", module.Edits.Single().NewText, "120 twips are 8 pixels");
+            Assert.AreEqual(" vbModal", module.Edits.Single().NewText, "a UserForm's Show waits, and an RDForms form's does not");
         }
     }
 
@@ -197,34 +188,10 @@ public sealed class PortFormCommandTests
         Assert.IsTrue(before.All(each => !each.Edits.Any()), "it changes nothing");
     }
 
-    // a form whose .frx has the items of a list, at 0, and what is after them: a chart's data.
-    private static readonly string BoardWithAFrx = Lines(
-        "VERSION 5.00", "Begin VB.Form Board ", "   Begin VB.ListBox lstBoats ", "      List            =   \"Board.frx\":0000", "   End", "{0}End",
-        "Attribute VB_Name = \"Board\"", "Option Explicit");
-
-    private static byte[] ItemsOf(string item, int codePage)
-    {
-        var written = CodePageEncoding.Of(codePage).GetBytes(item);
-        return [1, 0, 0, 0, (byte)written.Length, 0, .. written];
-    }
-
-    [TestMethod]
-    public async Task TheTextsOfAFrx_AreReadInTheEnvironmentsCodePage()
-    {
-        _codePage = 1251;
-        Hold("Board.frm", string.Format(BoardWithAFrx, string.Empty), companion: ItemsOf("Привет", 1251));
-
-        _ = await PortAsync();
-
-        var xaml = _sent.Single().DocumentChanges!.Single(change => change.TextDocumentEdit is { } edit && FileOf(edit.TextDocument.Uri) == "Board.xaml");
-        StringAssert.Contains(xaml.TextDocumentEdit!.Edits.Single().NewText, "Привет");
-    }
-
     [TestMethod]
     public async Task AFrxThatIsKept_IsAWarningOfThePort_ThatNamesItAndTheControl()
     {
-        const string chart = "   Begin MSChart20Lib.MSChart Chart1 \r\n      OleObjectBlob   =   \"Board.frx\":000B\r\n   End\r\n";
-        Hold("Board.frm", string.Format(BoardWithAFrx, chart), companion: [.. ItemsOf("Gulls", 1252), 1, 2, 3, 4]);
+        Hold("Board.frm", Board(), companion: UserFormCompanion.OfAnActiveXControl("Chart1", new Guid("0F5A3B52-6E1D-4C8E-9C55-2B7D31A0E4F7"), [1, 2, 3, 4]));
 
         var answer = await PortAsync();
 
@@ -244,12 +211,13 @@ public sealed class PortFormCommandTests
         var answer = await PortAsync();
 
         var shown = Told<ShowMessageParams>().Single();
-        Assert.AreEqual((MessageType.Warning, FormPortText.Ported("Board.frm", 2)), (shown.Type, shown.Message));
+        Assert.AreEqual((MessageType.Warning, FormPortText.Ported("Board.frm", 3)), (shown.Type, shown.Message));
         var warnings = Told<LogMessageParams>().Where(message => message.Type == MessageType.Warning).Select(message => message.Message).ToArray();
-        Assert.HasCount(2, warnings);
+        Assert.HasCount(3, warnings);
+        Assert.AreEqual(FormPorter.Format("MissingCompanion", "Board.frx", "Board.frm", "Board.rdform", "Board.xaml"), warnings[0], "it has no line");
         // the lines of the .rdform, which starts at the form's Attribute VB_Name.
-        StringAssert.StartsWith(warnings[0], FormPorter.Format("AtLine", "Board.rdform", "8", string.Empty));
-        StringAssert.StartsWith(warnings[1], FormPorter.Format("AtLine", "Board.rdform", "9", string.Empty));
+        StringAssert.StartsWith(warnings[1], FormPorter.Format("AtLine", "Board.rdform", "8", string.Empty));
+        StringAssert.StartsWith(warnings[2], FormPorter.Format("AtLine", "Board.rdform", "9", string.Empty));
         var notices = answer!["notices"]!.Select(notice => notice["message"]!.Value<string>()!).ToArray();
         Assert.IsTrue(warnings.Zip(notices).All(pair => pair.First.EndsWith(pair.Second, StringComparison.Ordinal)), "the answer has the same warnings");
     }
@@ -262,6 +230,7 @@ public sealed class PortFormCommandTests
     [DataRow("a module with a syntax error")]
     [DataRow("a module with no tree")]
     [DataRow("a target that exists")]
+    [DataRow("a VB6 form")]
     [DataRow("a class module")]
     [DataRow("a file of no project")]
     [DataRow("a file that is gone")]
@@ -301,6 +270,10 @@ public sealed class PortFormCommandTests
                 Hold("Board.frm", form);
                 _files.AddFile(Path.Combine(Root, "Board.xaml"), new MockFileData(string.Empty));
                 expected = FormPorter.Format("TargetExists", "Board.xaml", "Board.frm");
+                break;
+            case "a VB6 form":
+                Hold("Board.frm", Lines("VERSION 5.00", "Begin VB.Form Board ", "End", "Attribute VB_Name = \"Board\""));
+                expected = FormPortText.IsAVisualBasic6Form("Board.frm");
                 break;
             case "a class module":
                 Hold("Widget.cls", Lines("VERSION 1.0 CLASS", "BEGIN", "  MultiUse = -1  'True", "END", "Attribute VB_Name = \"Widget\""));

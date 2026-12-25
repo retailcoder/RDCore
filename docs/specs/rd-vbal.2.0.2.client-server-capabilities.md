@@ -631,7 +631,7 @@ An analyzer states the fix of a finding with it ([`DiagnosticFixes`](https://rub
 |A rename that fixes a diagnostic, to a name the user chooses|`quickfix`|Its `command` is `rdcore.rename`.|
 |A rename of each name the range declares, or of the name at the position of an empty range|`refactor.rename`|Its `command` is `rdcore.rename`.|
 |An import of each VB6 project (`.vbp`) of the workspace's folder, when it has no `.rdproj`|`source.rdcore.importProject`|Its `command` is `rdcore.importProject`, with the URI of the `.vbp`. Offered in every document.|
-|A port to RDForms of a `.frm` that is a VB6 form or a UserForm, whatever the range|`source.rdcore.portForm`|Its `command` is `rdcore.portForm`, with the URI of the `.frm`. To a client that cannot make the port's edit ([below](#workspaceexecutecommand)), it is offered disabled, as above.|
+|A port to RDForms of a `.frm` that is a UserForm, whatever the range|`source.rdcore.portForm`|Its `command` is `rdcore.portForm`, with the URI of the `.frm`. To a client that cannot make the port's edit ([below](#workspaceexecutecommand)), it is offered disabled, as above.|
 |An extraction of the statements of a selection as a procedure, when nothing refuses it|`refactor.extract.method`|For a client that expects [`Refactoring`](#rdcorerefactorprepare-rdcorerefactorcheckidentifier-and-rdcorerefactorapply), its `command` is `rdcore.refactor`. For any other, its `edit` is made with the defaults and verified. When the extraction changes what the code does, a client that takes change annotations is sent the edit annotated with `needsConfirmation`, labeled with the refactoring and described with the changes, and asks its user to confirm it; an edit that replaces a duplicate keeps its own annotation. Any other client is offered it only disabled, as above. A client that resolves an action's `edit` (`dataSupport`, and `edit` among `resolveSupport.properties`) is offered the action without its `edit`, which is made when the client resolves the action; one resolved after its document has changed is refused (`RequestFailed`), with a message that asks the user to select the statements again.|
 |A removal of the parameter declared at the start of the range ([below](#removing-a-parameter))|`refactor.rewrite.removeParameter`|Its `edit` removes the parameter. A refused one is offered disabled, as above.|
 |A removal of a parameter that fixes a diagnostic|`quickfix`, preferred|The same `edit`. Offered only when the removal can be made.|
@@ -804,7 +804,7 @@ The language server runs the commands it advertises (`executeCommandProvider.com
 |Command|Arguments|Does|
 |---|---|---|
 |`rdcore.importProject`|None, a URI, or `{ "uri", "text", "overwrite" }`|Imports a VB6 project ([**RD-VBAL §2.2.3.5**](rd-vbal.2.2.3.projectfile.md#2235-importing-a-vb6-project)).|
-|`rdcore.portForm`|The URI of a `.frm`|Ports a form to RDForms, as [`rdc port`](../rdc.md#porting-a-form-to-rdforms) does.|
+|`rdcore.portForm`|The URI of a `.frm`|Ports a UserForm to RDForms, as [`rdc port`](../rdc.md#porting-a-form-to-rdforms) does.|
 
 `rdcore.importProject` imports the `.vbp` its URI names. A URI of a folder, or none, is that folder, or the workspace's: a folder with one `.vbp` imports it, a folder with several asks the user which one, and a folder with none is refused. `text` is the `.vbp` as the client holds it, which the server reads instead of the file. A folder that has a `.rdproj` already asks the user to replace it (`window/showMessageRequest`), and is refused unless the user chooses to; `overwrite: true` replaces it without asking anything, which is what a client that imports its `.vbp` again after each change sends. Either way, what the `.vbp` does not describe is kept ([**RD-VBAL §2.2.3.5**](rd-vbal.2.2.3.projectfile.md#2235-importing-a-vb6-project)). The project of the workspace's folder is written by the server, the only writer of its project file, and the workspace is reloaded with it: when that changes the workspace, the client is asked to refresh what it shows of every document, as for any change of the project ([Refreshing what the client shows](#refreshing-what-the-client-shows)). A project of another folder is written there, and the workspace is left as it is.
 
@@ -817,11 +817,11 @@ It answers what it wrote: the URI of the `.rdproj` (`projectFile`), the project'
 The port is checked before the edit is sent, and refused (`RequestFailed`) with nothing sent when:
 
 - the client cannot make the edit;
-- the document is not a VB6 form or a UserForm of the workspace;
+- the document is not a UserForm of the workspace: the message for a VB6 form names `rdc port`, which ports it;
 - the form has unsaved changes, or its text in the client is not the text of its file, as when the client read the file in another encoding (line endings are not compared);
 - a `.rdform` or a `.xaml` of its name exists;
 - a module of the project has a syntax error, or a block split across a `#If` branch;
-- the form cannot be read, or is an `MDIForm`, a `UserControl` or a `PropertyPage`.
+- the form cannot be read.
 
 An edit the client does not apply is a refusal too, with the client's reason. A client may leave such an edit made in part, and the message asks the user to undo that part. Once the edit is applied, the user is told in one `window/showMessage`, with the number of warnings, and each warning is sent as a `window/logMessage`, with its file and its line when it has a line. The command answers `{ "notices": [...] }`: the warnings, then what the port did, each a [`RefactorNotice`](https://rubberduck-vba.github.io/RDCore.SDK/api/RDCore.SDK.Platform.Protocol.RefactorNotice.html).
 

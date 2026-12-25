@@ -352,8 +352,9 @@ projet dans votre gestionnaire de versions.
 
 #### Depuis l'éditeur
 
-Dans un éditeur connecté à RDCore, ouvrez le `.frm` et choisissez l'action de source **Porter vers RDForms**. Elle porte ce seul formulaire, comme le fait
-`rdc port`. Enregistrez d'abord le formulaire : s'il a des modifications non enregistrées, il est refusé.
+Dans un éditeur connecté à RDCore, ouvrez le `.frm` d'un UserForm et choisissez l'action de source **Porter vers RDForms**. Elle porte ce seul formulaire,
+comme le fait `rdc port`. Enregistrez d'abord le formulaire : s'il a des modifications non enregistrées, il est refusé. Pour un formulaire VB6, utilisez
+`rdc port` dans un terminal.
 
 Un message donne le nombre d'avertissements, et la sortie RDCore contient chacun d'eux, avec son fichier et sa ligne quand il a une ligne. Les modifications
 sont faites dans l'éditeur : enregistrez tous les fichiers pour les conserver.
