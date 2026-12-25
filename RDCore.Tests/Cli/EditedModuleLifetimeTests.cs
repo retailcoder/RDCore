@@ -11,6 +11,7 @@ namespace RDCore.Tests.Cli;
 /// next run.
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 [TestCategory(TestCategories.Slow)]
 [TestCategory("RD-VBAL §5.0.3 Semantic Analysis")]
 public sealed class EditedModuleLifetimeTests
@@ -39,6 +40,11 @@ public sealed class EditedModuleLifetimeTests
             for (var version = 1; version <= 4; version++)
             {
                 older.Add(CurrentCode(provider));
+                if (version == 4)
+                {
+                    RDCore.Runtime.Execution.SemanticModelStore.HoldNext = 3000;
+                }
+
                 Assert.IsEmpty(await ModuleWorkspace.ReloadOnlyAsync(provider, ["Program"],
                     ("Counter", ModuleType.ClassModule, Counter), ("Util", ModuleType.StdModule, Util), ("Program", ModuleType.StdModule, Program(version))));
                 await provider.Image.Semantics.WhenAllEvaluatedAsync().WaitAsync(Patience);

@@ -159,7 +159,12 @@ public sealed class SemanticModelStore
             });
             _evaluations.Remove(key);
         }
+
+        // sabotage: the evaluation is over, and its thread isn't yet.
+        Thread.Sleep(Interlocked.Exchange(ref HoldNext, 0));
     }
+
+    internal static int HoldNext;
 
     // called with the lock held.
     private void Stop(string key)
