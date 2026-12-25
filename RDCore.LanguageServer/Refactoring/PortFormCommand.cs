@@ -35,7 +35,8 @@ namespace RDCore.LanguageServer.Refactoring;
 /// say it applied is a refusal, which says to undo what was made of it.
 /// </para>
 /// <para>
-/// The user is told of a port in one message, with the number of warnings. Each warning is written to the client's log with its file and its line.
+/// The user is told of a port in one message, with the number of warnings. Each warning is written to the client's log, with its file and its line when it
+/// has a line.
 /// </para>
 /// </remarks>
 internal sealed class PortFormCommand(

@@ -336,8 +336,8 @@ was ported, with or without warnings, and 1 otherwise. There is no command that 
 In an editor connected to RDCore, open the `.frm` and choose the source action **Port to RDForms**. It ports that one form as `rdc port` does. Save the form
 first: a form with unsaved changes is refused.
 
-A message gives the number of warnings, and the RDCore output has each one with its file and line. The changes are made in the editor, so save all the files
-to keep them.
+A message gives the number of warnings, and the RDCore output has each one, with its file and line when it has a line. The changes are made in the editor,
+so save all the files to keep them.
 
 A form is also refused when its text in the editor is not the text of its file. This happens when the editor reads the file in another encoding: accented
 letters look wrong. Reopen the file with the encoding the message names, without saving it, then port it.

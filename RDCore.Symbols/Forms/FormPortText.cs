@@ -3,8 +3,8 @@ using RDCore.SDK.Platform.Protocol;
 namespace RDCore.Symbols;
 
 /// <summary>
-/// What the user is told of a port of a form to RDForms (<see cref="FormPorter"/>), in the language of the user interface: the same words from each way to
-/// ask for one.
+/// Texts about a port of a form to RDForms (<see cref="FormPorter"/>), in the language of the user interface. <c>rdc port</c> and the editor's action
+/// place a warning with the same words.
 /// </summary>
 public static class FormPortText
 {
