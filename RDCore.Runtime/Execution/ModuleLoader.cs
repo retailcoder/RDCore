@@ -173,10 +173,11 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
             // the static pass is told what the session defines, so what is wrong with an expression is found out along with what is wrong with the
             // structure of the body.
             var scope = session.Symbols.ScopeOf(procedure.Uri);
-            var model = StatementStaticSemanticsEvaluator.Analyze(
-                procedure.SemanticId, body, options.StaticSemantics(blocks), declaration.MemberKind,
-                scope is null ? null : new StaticEvaluationContext(session.Symbols.Resolver, scope,
-                    Environment: new StaticEnvironment(session.Environment.Is64Bit) { Libraries = session.Libraries }) { Arguments = arguments });
+            StaticEvaluationContext? context = scope is null ? null : new StaticEvaluationContext(session.Symbols.Resolver, scope,
+                Environment: new StaticEnvironment(session.Environment.Is64Bit) { Libraries = session.Libraries }) { Arguments = arguments };
+            var semantics = options.StaticSemantics(blocks);
+            var model = FixedLengthStaticSemantics.WithLengths(
+                StatementStaticSemanticsEvaluator.Analyze(procedure.SemanticId, body, semantics, declaration.MemberKind, context), body, context, semantics);
 
             // a declaration of the module that a procedure not fully analyzed does not name is referred to by the rest of the module alone. The procedure is
             // taken as it is written, each of its #If branches with it.

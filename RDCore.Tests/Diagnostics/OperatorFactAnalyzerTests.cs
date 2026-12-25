@@ -122,6 +122,8 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("Static kept As Variant ;; kept = \"a\" ;; Set person = Nothing ;; r = kept + text", DisplayName = "a Static the procedure gives a text, after a Set")]
     [DataRow("Static kept As Variant ;; kept = \"a\" ;; r = CStr(ReadTotal(i)) & (kept + text)", DisplayName = "a Static the procedure gives a text, after a call")]
     [DataRow("Static kept As Variant ;; r = kept + text ;; kept = \"a\"", DisplayName = "a Static that holds what the call before gave it")]
+    [DataRow("v = \"a\" ;; copied = Array(v) ;; r = v + text", DisplayName = "a variable given to Array, which only reads it")]
+    [DataRow("told = \"a\" ;; copied = Choose(1, told) ;; r = told + text", DisplayName = "a Private variable given to Choose, which only reads it")]
     public async Task AVariantThatCanOnlyHoldAStringOrEmpty_PlusAString_IsAConcatenation(string statements)
     {
         var findings = await FindAsync(statements);
@@ -180,6 +182,9 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("Static kept As Variant ;; kept = \"a\" ;; MsgBox text ;; r = kept + text ;; kept = i", DisplayName = "a Static the procedure also gives a number, after a MsgBox")]
     [DataRow("Static kept As Variant ;; kept = \"a\" ;; ReadTotal kept ;; r = kept + text", DisplayName = "a Static, after a ByRef call")]
     [DataRow("lent = \"a\" ;; MsgBox text ;; r = lent + text", DisplayName = "a ByRef parameter, after a MsgBox")]
+    [DataRow("v = \"a\" ;; CallByName person, \"Take\", VbMethod, v ;; r = v + text", DisplayName = "a variable CallByName passes ByRef")]
+    [DataRow("told = \"a\" ;; CallByName person, \"Take\", VbMethod, told ;; r = told + text", DisplayName = "a Private variable CallByName passes ByRef")]
+    [DataRow("Static kept As Variant ;; kept = \"a\" ;; CallByName person, \"Take\", VbMethod, kept ;; r = kept + text", DisplayName = "a Static CallByName passes ByRef")]
     public async Task AVariantThatMayHoldANumberOrNull_PlusAString_IsNotReported(string statements)
         => Assert.IsEmpty(await FindAsync(statements));
 
@@ -200,7 +205,41 @@ public sealed class OperatorFactAnalyzerTests
             "Private Sub ReadHeld()", "held = 12", "labels(2) = 12", "ReadTotal passed", "With amount", ".Value = 12", "End With", "End Sub",
             "Private Sub Tell()", "told = told & \"b\"", "labels(1) = told", "With label", ".Value = \"b\"", "End With", "End Sub", ""),
             ("Person", ModuleWorkspace.ClassModule("Person", "Public Property Get Caption() As String", "Attribute Caption.VB_UserMemId = 0",
-                "Program.shown = 12", "End Property", "Public Property Let Caption(ByVal value As String)", "Program.shown = 12", "End Property")));
+                "Program.shown = 12", "End Property", "Public Property Let Caption(ByVal value As String)", "Program.shown = 12", "End Property",
+                "Public Sub Take(ByRef taken As Variant)", "taken = 12", "End Sub")));
+
+    // a String * n whose length is a constant leaves its procedure analyzed: the hint on a Variant is there with it, and on what the module holds after a call.
+    [TestMethod]
+    [DataRow("Private Const SIZE As Long = 8", "Dim buffer As String * SIZE", DisplayName = "a constant of the module")]
+    [DataRow("", "Dim buffer As String * LIMIT", DisplayName = "a Public constant of another module")]
+    [DataRow("", "Const SIZE As Long = 8 ;; If text = \"\" Then ;; Dim buffer As String * SIZE ;; End If", DisplayName = "a constant of the procedure, in a block")]
+    [DataRow("Private Const SIZE As Long = 8 ;; Private Type Entry ;; Label As String * SIZE ;; End Type", "Dim buffer As Entry", DisplayName = "a constant in a Type's field")]
+    [DataRow("Private Const SIZE As Long = 8", "Dim buffer As Variant ;; ReDim buffer(1) As String * SIZE", DisplayName = "a constant in a ReDim")]
+    public async Task AFixedLengthNamedByAConstant_LeavesTheHintsOfItsProcedure(string declarations, string buffer)
+    {
+        var findings = await FindInModuleAsync(declarations, $"{buffer} ;; v = \"a\" ;; r = v + text ;; told = \"a\" ;; MsgBox text ;; r = told + text", "told = \"b\"");
+
+        Assert.HasCount(2, findings);
+    }
+
+    // what a procedure that could not be read whole writes is not known: it may give the variable a number.
+    [TestMethod]
+    [DataRow("told = \"b\"", 1, DisplayName = "every procedure is analyzed")]
+    [DataRow("told = \"b\" ;; missing = 1", 0, DisplayName = "one of them has an error")]
+    public async Task AProcedureNotFullyAnalyzed_LeavesNoHintOnWhatTheModuleHoldsAfterACall(string other, int expected)
+        => Assert.HasCount(expected, await FindInModuleAsync("Option Explicit", "told = \"a\" ;; MsgBox text ;; r = told + text", other));
+
+    private static async Task<AnalyzerFinding[]> FindInModuleAsync(string declarations, string statements, string other)
+    {
+        var source = string.Join("\r\n", "Attribute VB_Name = \"Program\"", $"{declarations} ;; Private told As Variant".Replace(" ;; ", "\r\n"),
+            "Public Sub Main(ByVal text As String)", "Dim r As Variant, v As Variant", statements.Replace(" ;; ", "\r\n"), "End Sub",
+            "Private Sub Tell()", other.Replace(" ;; ", "\r\n"), "End Sub", "");
+        var payload = await ModuleWorkspace.SemanticsAsync([], source, modules: [("Sizes", ModuleWorkspace.StandardModule("Sizes", "Public Const LIMIT As Long = 8"))]);
+        var uri = new Uri(Path.Combine(ModuleWorkspace.Root, "Program.bas"));
+
+        return [.. new AmbiguousConcatenationAnalyzer().Analyze(new ModuleAnalysisContext(uri, new ModuleParser().Parse(uri, source),
+            payload.Modules.Single(module => SymbolUri.ModuleNameOf(module.Module) == "Program")))];
+    }
 
     // the handler of an event is a procedure of the class as any other, which runs whenever the source raises it.
     [TestMethod]

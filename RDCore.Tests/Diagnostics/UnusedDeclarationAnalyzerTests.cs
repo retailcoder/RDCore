@@ -918,6 +918,34 @@ public sealed class UnusedDeclarationAnalyzerTests
         StringAssert.Contains(findings[0].Message, "'Limit'");
     }
 
+    // MS-VBAL §5.2.3.1.4: a constant can be the length of a String * n, and nothing else.
+    [TestMethod]
+    public async Task AConstantThatGivesALength_IsUsed_AndTheOthersAreCounted()
+    {
+        var findings = await ProgramAsync(new ConstantNotUsedAnalyzer(),
+            "Option Explicit",
+            "Private Const OfField As Long = 1, OfMember As Long = 2, OfLocal As Long = 3, OfRedim As Long = 4, OfNone As Long = 5",
+            "Private field As String * OfField",
+            "Private Type Entry",
+            "    Label As String * OfMember",
+            "End Type",
+            "Public Sub Main()",
+            "    Const Inner As Long = 6, OfLocal As Long = 7",
+            "    Dim first As String * Inner, second As String * OfLocal, entries As Variant",
+            "    ReDim entries(1) As String * OfRedim",
+            "    Debug.Print first, second, entries(0), field",
+            "End Sub");
+
+        Assert.AreEqual("'OfLocal' 'OfNone'", string.Join(" ", findings.Select(finding => System.Text.RegularExpressions.Regex.Match(finding.Message, "'[^']+'").Value)),
+            "the module's OfLocal, which the procedure's own hides, and the one nothing names");
+        CollectionAssert.AreEqual(new[] { 2, 2 }, Lines(findings));
+    }
+
+    [TestMethod]
+    public async Task AConstantThatGivesALength_InAProcedureWithAnError_IsNotSaidToBeUnused()
+        => Assert.IsEmpty(await ProgramAsync(new ConstantNotUsedAnalyzer(),
+            "Option Explicit", "Private Const Size As Long = 3", "Public Sub Main()", "    Dim buffer As String * Size", "    missing = 1", "End Sub"));
+
     [TestMethod]
     public async Task AConstantNothingRefersTo_HasItsDeclarationRemoved()
     {

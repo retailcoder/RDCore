@@ -611,6 +611,9 @@ public static class DeclarationUsage
                 case RedimDeclarationNode redim:
                     names.Add(Normalized(redim.Name));
                     break;
+                case AsTypeExpressionNode asType when FixedLengthStaticSemantics.NameOf(asType) is { } length:
+                    names.Add(Normalized(length));
+                    break;
                 case UnbuiltStatementTriviaNode statement:
                     names.UnionWith(WordsOf(statement.Source));
                     break;
