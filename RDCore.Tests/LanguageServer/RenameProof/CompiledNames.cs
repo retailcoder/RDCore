@@ -45,7 +45,7 @@ internal sealed class CompiledNames
     private readonly Dictionary<SyntaxNodeId, NamedArgumentNode> _namedByValue = [];
     private readonly List<DeclaredName> _declared = [];
     private readonly List<(int File, int Start, int End, string Procedure)> _procedures = [];
-    private readonly List<(int File, int Start, int End, ExpressionNode Object)> _withs = [];
+    private readonly List<ModuleNode> _trees = [];
 
     public CompiledNames(CompiledProgram compiled)
     {
@@ -260,6 +260,7 @@ internal sealed class CompiledNames
             AddError(error, module);
         }
 
+        _trees.Add(tree);
         var ofDeclarations = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
         foreach (var node in tree.Descendants())
         {
@@ -289,10 +290,6 @@ internal sealed class CompiledNames
                         ? $"{declaring.File}:{declaring.Start}"
                         : $"{span.File}:{span.Start}";
                     _procedures.Add((span.File, span.Start, span.End, procedure));
-                    break;
-
-                case WithStatementNode block when Span(block) is { } span:
-                    _withs.Add((span.File, span.Start, span.End, block.WithExpression));
                     break;
 
                 case AsTypeExpressionNode type when !ofDeclarations.Contains(type):
@@ -551,13 +548,10 @@ internal sealed class CompiledNames
         }
     }
 
-    // the object of the innermost With that an access with nothing before its '.' is in the body of: a With's own object is not in its body.
+    // the object of the innermost With that an access with nothing before its '.' is in the body of.
     private ExpressionNode? ObjectOfWith(ExpressionNode access)
-        => Span(access) is { } span
-            ? _withs.Where(block => block.File == span.File && block.Start <= span.Start && span.End <= block.End
-                    && !(Span(block.Object) is { } target && target.Start <= span.Start && span.End <= target.End))
-                .OrderByDescending(block => block.Start).FirstOrDefault().Object
-            : null;
+        => _trees.Where(tree => tree.SourceLocation.Uri == access.SourceLocation.Uri)
+            .Select(tree => tree.WithExpressionAround(access.SourceLocation)).FirstOrDefault(found => found is not null);
 
     private string TextOf(ExpressionNode? node)
     {

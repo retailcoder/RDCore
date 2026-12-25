@@ -335,7 +335,7 @@ internal sealed partial class RenameProver : IDisposable
                 {
                     result.Count("late-bound use to confirm");
                     if (target.Owner is { } owner && KnownOfReceiver(name) is { IsComplete: true, Classes: [_, ..] } known && known.Classes.All(IsOfProgram)
-                        && !known.Classes.Any(each => CanBe(each, owner)))
+                        && !known.Classes.Any(each => IsSame(each.Uri, owner)))
                     {
                         result.Differences.Add(new(ProofCheck.Late, "offered to confirm, though the code says the object is of another class",
                             PlaceOf(name.File, name.Start), name.LateReceiver ?? "?", Described(known)));
@@ -368,7 +368,7 @@ internal sealed partial class RenameProver : IDisposable
                     var known = KnownOfReceiver(name);
                     var kind = known is null ? "left out in silence, nothing known of the object"
                         : !known.IsComplete ? "left out in silence, not every class known"
-                        : known.Classes.Any(each => CanBe(each, owner)) ? "left out in silence, the object can be of the member's class"
+                        : known.Classes.Any(each => IsSame(each.Uri, owner)) ? "left out in silence, the object can be of the member's class"
                         : null;
                     if (kind is null)
                     {
@@ -547,7 +547,8 @@ internal sealed partial class RenameProver : IDisposable
         }
     }
 
-    // the classes the static semantics say the object of a late-bound member can be of; null when they say nothing.
+    // the classes the static semantics say the object of a late-bound member can be of, those that implement an interface it is held as included; null when they
+    // say nothing.
     private PossibleClasses? KnownOfReceiver(WrittenName name)
     {
         if (name.LateObject is null || name.LateScope is null || _server.ContextOf(name.File) is not { } context
@@ -567,13 +568,6 @@ internal sealed partial class RenameProver : IDisposable
     private bool IsOfProgram(SemanticId known) => _compiled.Modules.Any(module => IsSame(module.Uri, known.Uri));
 
     private static bool IsSame(Uri one, Uri other) => one.AbsoluteUri.Equals(other.AbsoluteUri, StringComparison.OrdinalIgnoreCase);
-
-    // an object known by an interface can be of a class that implements it. An object of a class that implements the owner has the owner's members only by the
-    // interface, which a late-bound access does not ask for.
-    private bool CanBe(SemanticId known, Uri owner)
-        => IsSame(known.Uri, owner)
-            || (_compiled.Provider.Session.Symbols.TryGetModule(owner, out var symbol) && symbol is VBClassModuleSymbol declaring
-                && declaring.ImplementedInterfaceNames.Any(each => each.Split('.')[^1].Trim('[', ']').Equals(SymbolUri.ModuleNameOf(known.Uri), StringComparison.OrdinalIgnoreCase)));
 
     private static Uri ModuleOf(Uri symbol) => SymbolUri.Module(SymbolUri.ProjectRootOf(symbol), SymbolUri.ModuleNameOf(symbol));
 

@@ -170,7 +170,7 @@ internal sealed class ServerRename
 
         var primary = Substitute.For<IProjectFileService>();
         primary.Project.Returns(new ProjectFile(primaryRoot, program.Workspace.Project));
-        var projects = new WorkspaceProjects(primary);
+        var projects = new WorkspaceProjects(primary, fileSystem);
         projects.Initialize(primaryRoot, program.Workspaces.Skip(1).Select(each => each.Root), program.Workspaces.Select(each => each.Root));
         foreach (var other in program.Workspaces.Skip(1))
         {
