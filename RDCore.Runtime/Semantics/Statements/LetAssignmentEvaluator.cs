@@ -1822,8 +1822,8 @@ public sealed class LetAssignmentEvaluator(
         // default member of the class it is declared as, and nothing is assigned.
         if (owner.IsIndeterminate && !session.Symbols.TryGetInstance(owner.Value, out _))
         {
-            return expressions.DeclaredTypeOf(session, reachedThrough, context) is VBClassType { Symbol: { } declared }
-                && VBClassType.FromClassModule(declared).DefaultMember is { } assumed && (isSet || assumed is not VBFunctionMemberSymbol)
+            return expressions.DeclaredTypeOf(session, reachedThrough, context) is VBClassType declared
+                && CurrentTypes.Of(session.Symbols.Resolver, declared).DefaultMember is { } assumed && (isSet || assumed is not VBFunctionMemberSymbol)
                     ? ObservedAccess(session, context, DefaultMemberAccess(reachedThrough, assumed.Name), owner, expressions.AssumedSoFar,
                         RuntimeExecutionOutcome.Next, MemberAccessOperationSemanticFlags.Implicit)
                     : RuntimeExecutionOutcome.Next;
