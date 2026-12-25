@@ -817,7 +817,7 @@ It answers what it wrote: the URI of the `.rdproj` (`projectFile`), the project'
 The port is checked before the edit is sent, and refused (`RequestFailed`) with nothing sent when:
 
 - the client cannot make the edit;
-- the document is not a UserForm of the workspace: the message for a VB6 form names `rdc port`;
+- the document is not a UserForm of the workspace: the message for a VB6 form names `rdc port`, which ports it;
 - the form has unsaved changes, or its text in the client is not the text of its file, as when the client read the file in another encoding (line endings are not compared);
 - a `.rdform` or a `.xaml` of its name exists;
 - a module of the project has a syntax error, or a block split across a `#If` branch;
