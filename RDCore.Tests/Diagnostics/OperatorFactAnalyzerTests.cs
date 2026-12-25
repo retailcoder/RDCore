@@ -125,6 +125,7 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("totals(2) = i ;; totals(1) = \"a\" ;; r = totals(i) + text", DisplayName = "any element, one of them given a number")]
     [DataRow("other.Value = i ;; pair.Value = \"a\" ;; pair = other ;; r = pair.Value + text", DisplayName = "a copy of a Type that holds a number")]
     [DataRow("Dim amounts(1) As Long ;; v = amounts ;; v(0) = \"5\" ;; r = v(0) + text", DisplayName = "a text given to an element of an array of numbers")]
+    [DataRow("Dim amounts(1) As Long ;; v = amounts ;; ReDim v(2) ;; v(0) = \"5\" ;; r = v(0) + text", DisplayName = "a text given to an element of an array of numbers, after a ReDim")]
     [DataRow("copied = \"a\" ;; v = CDbl(text) ;; copied = v ;; r = copied + text", DisplayName = "a copy of a number")]
     [DataRow("v = \"0\" ;; v = CDbl(text) ;; r = v + text + text", DisplayName = "a chain")]
     [DataRow("v = \"0\" ;; v = CDbl(text) ;; r = text + (v + text)", DisplayName = "a sum in parentheses")]

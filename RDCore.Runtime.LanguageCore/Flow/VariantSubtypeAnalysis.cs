@@ -310,61 +310,66 @@ public static class VariantSubtypeAnalysis
             // an element is Let-coerced to the type of its array's elements (MS-VBAL §5.4.3.8), which a Variant that holds the array doesn't declare.
             if (rest.IsEmpty && definition.Expression is IndexExpressionNode { Callee: var array } && DeclaredTypeOf(array) is null)
             {
-                return ItemTypesIn(array, definition.Offset).Aggregate(Held.Nothing, (all, item) => all.Or(item switch
-                {
-                    null => Held.NotKnown,
-                    VBVariantType => ValueGivenBy(definition, rest),
-                    _ => Held.IsObject(item) ? Held.NotKnown : Held.Of(item),
-                }));
+                return accesses.PartOf(definition.Offset, array) is { } holder
+                    ? ElementOf(holder, definition.Offset, () => ValueGivenBy(definition, rest)) : Held.NotKnown;
             }
 
             return ValueGivenBy(definition, rest);
         }
 
-        // the type of the elements of each array a Variant may hold: null for one that is not known.
-        private IEnumerable<VBType?> ItemTypesIn(ExpressionNode array, int offset)
-        {
-            if (accesses.PartOf(offset, array) is not { } part)
+        // what an element of the array a Variant holds is, where one of type Variant is what is given.
+        private Held ElementOf(VariablePart holder, int offset, Func<Held> given)
+            => ItemTypesIn(holder, offset, []).Aggregate(Held.Nothing, (all, item) => all.Or(item switch
             {
-                return [null];
-            }
+                null => Held.NotKnown,
+                VBVariantType => given(),
+                _ => Held.IsObject(item) ? Held.NotKnown : Held.Of(item),
+            }));
 
-            var (definitions, areAll) = DefinitionsOf(part, offset);
-            // an element that is written, and a ReDim Preserve, leave the array of the type it is; an Empty initial value has no element to write.
-            var arrays = definitions.Where(definition => definition.Path.Length <= part.Path.Length
-                    && !(definition.Kind is VariableDefinitionKind.Entry && automaticLocals.Contains(definition.Variable))
-                    && accesses.Instructions.Items.ElementAtOrDefault(definition.Offset)?.Node is not RedimDeclarationNode { IsPreserve: true, AsType: null, TypeHint: null })
-                .Select(definition => definition.Path.Length == part.Path.Length && definition.Offset >= 0
-                    ? accesses.Instructions.Items[definition.Offset].Node switch
-                    {
-                        RedimDeclarationNode { AsType: null, TypeHint: null } => VBVariantType.TypeInfo,
-                        AssignmentStatementNode { Value: ArrayExpressionNode } => VBVariantType.TypeInfo,
-                        AssignmentStatementNode assignment when DeclaredTypeOf(assignment.Value) is VBArrayType { ItemType: var item } => item,
-                        AssignmentStatementNode { Value: IndexExpressionNode { Callee: var called } }
-                            when model.Expressions.GetValueOrDefault(called.Identity)?.Binding is { } binding
-                                && StdLibSymbolReader.QualifiedNameOf(binding.Uri)?.ToUpperInvariant() is "STRINGS.SPLIT" or "STRINGS.FILTER" => VBStringType.TypeInfo,
-                        _ => (VBType?)null,
-                    }
-                    : null);
-            return areAll ? arrays : arrays.Append(null);
+        // the type of the elements of each array a Variant may hold: null for one that is not known. A ReDim without a type leaves the array of the type it is, and
+        // makes one of Variants of an Empty.
+        private IEnumerable<VBType?> ItemTypesIn(VariablePart holder, int offset, HashSet<int> seen)
+        {
+            var (definitions, areAll) = DefinitionsOf(holder, offset);
+            var types = definitions.Where(definition => definition.Path.Length <= holder.Path.Length).SelectMany(ItemTypesOf);
+            return areAll ? types : types.Append(null);
+
+            IEnumerable<VBType?> ItemTypesOf(VariableDefinition definition)
+            {
+                if (definition.Kind is VariableDefinitionKind.Entry)
+                {
+                    return [automaticLocals.Contains(definition.Variable) ? VBVariantType.TypeInfo : null];
+                }
+
+                return definition.Path.Length < holder.Path.Length ? [null] : accesses.Instructions.Items[definition.Offset].Node switch
+                {
+                    RedimDeclarationNode { AsType: null, TypeHint: null } => seen.Add(definition.Offset) ? ItemTypesIn(holder, definition.Offset, seen) : [],
+                    AssignmentStatementNode { Value: ArrayExpressionNode } => [VBVariantType.TypeInfo],
+                    AssignmentStatementNode assignment when DeclaredTypeOf(assignment.Value) is VBArrayType { ItemType: var item } => [item],
+                    AssignmentStatementNode { Value: IndexExpressionNode { Callee: var called } }
+                        when model.Expressions.GetValueOrDefault(called.Identity)?.Binding is { } binding
+                            && StdLibSymbolReader.QualifiedNameOf(binding.Uri)?.ToUpperInvariant() is "STRINGS.SPLIT" => [VBStringType.TypeInfo],
+                    _ => [null],
+                };
+            }
         }
 
         // what the statement that a definition is of gives, or a part of it.
         private Held ValueGivenBy(VariableDefinition definition, ImmutableArray<string?> rest)
-        {
-            return accesses.Instructions.Items[definition.Offset].Node switch
+            => accesses.Instructions.Items[definition.Offset].Node switch
             {
                 AssignmentStatementNode assignment when !ReferenceEquals(assignment.Target, definition.Expression) => Held.NotKnown,
                 AssignmentStatementNode { Kind: AssignmentKind.Set } assignment
                     => rest.IsEmpty && DeclaredTypeOf(assignment.Value) is { } type ? Held.Of(type) : Held.NotKnown,
                 AssignmentStatementNode assignment when rest.IsEmpty || assignment.Kind is AssignmentKind.ImplicitLet or AssignmentKind.ExplicitLet
                     => HeldBy(assignment.Value, rest, definition.Offset).LetCoerced(),
-                // the elements of an array of another type than Variant are of a declared type, unless a Variant holds the array.
+                // the elements of an array that is declared of another type than Variant are of a declared type.
                 RedimDeclarationNode { AsType: null, TypeHint: null } redim when !rest.IsEmpty && ReferenceEquals(redim.Target, definition.Expression)
-                    => Held.Of(VBEmptyType.TypeInfo),
+                    => DeclaredTypeOf(redim.Target) is null
+                        ? ElementOf(new VariablePart(definition.Variable, definition.Path), definition.Offset, () => Held.Of(VBEmptyType.TypeInfo))
+                        : Held.Of(VBEmptyType.TypeInfo),
                 _ => Held.NotKnown,
             };
-        }
 
         private VBType? DeclaredTypeOf(SyntaxNode expression)
             => model.Expressions.TryGetValue(expression.Identity, out var fact) && fact.DeclaredType is not (VBVariantType or VBUnknownType) ? fact.DeclaredType : null;
