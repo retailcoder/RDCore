@@ -507,6 +507,8 @@ internal sealed class CoreLanguageServerApp(
             .Concat(orchestration.Extensions)
             .Where(component => component is not null)
             .ToList();
+        // kept answers were given with the old settings: forgotten before the components are told, and again for what was asked while they were being told.
+        diagnostics.Forget();
         foreach (var component in components)
         {
             try
@@ -520,6 +522,7 @@ internal sealed class CoreLanguageServerApp(
             }
         }
 
+        diagnostics.Forget();
         refresh.Changed();
     }
 

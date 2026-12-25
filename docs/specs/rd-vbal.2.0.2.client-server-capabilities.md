@@ -411,6 +411,8 @@ What a name refers to is what the static semantics resolve it to (**MS-VBAL §5.
 |A named argument (`count:=`)|The parameter of the procedure that is called.|
 |A member's attribute (`Attribute Value.VB_UserMemId`)|The member.|
 |The key of a dictionary access (`c!key`)|Nothing: it is a string.|
+|The name after `As`, `New`, `TypeOf ... Is` or `Implements`|A type, looked up with its qualifier. It is never a variable of the same name.|
+|The operand of a jump (`GoTo Done`)|A label of its procedure (**MS-VBAL §5.4.1.1**). It is never a variable of the same name.|
 
 The accessors of a property (`Get`, `Let`, `Set`) are one name, and are renamed together.
 
@@ -459,7 +461,9 @@ A string is renamed where a member of a library calls a member of a module by it
 A member accessed late-bound (on an `Object` or a `Variant`) with the symbol's name is renamed too, when the symbol is a member of a class that code outside the class can call (not `Private`). Which member the access calls is only known when the code runs (**MS-VBAL §5.6.12**), so the user confirms these edits as well. What is known of the classes the object may hold decides which accesses are proposed (`PossibleClasses`):
 
 - An object may hold any class, unless something knows them all. An access on it is proposed.
-- The code knows them all for a local or a `Private` variable of the module, when every `Set` of it names its class (`New Class1`, a variable or a function `As Class1`, `Me`, `CreateObject` of a class the project resolves, `Nothing`), and the variable is never the variable of a `For Each` loop or a whole argument of a call. An access on it is proposed only when one of those classes is the symbol's.
+- The code knows them all for a local or a `Private` variable of the module, when every `Set` of it names its class (`New Class1`, a variable or a function `As Class1`, `Me`, `CreateObject` of a class the project resolves, `Nothing`), and the variable is never the variable of a `For Each` loop or a whole argument of a call, written by its name alone or through its module's (`Module1.held`). An access on it is proposed only when one of those classes is the symbol's.
+- An object declared as a class may be of a class that implements it (**MS-VBAL §5.3.1.9**), directly or through another interface: those classes are among those it may hold. `New`, `Me` and a default instance are of exactly the class they name. When the class is exposed (`VB_Exposed`), another project's class may implement it too, which no rename of this project reaches.
+- An object declared as a class of any library but the standard one, or as `IUnknown`, may be of any class: an `Excel.Worksheet` may be `Sheet1`, an `MSForms.UserForm` may be `UserForm1`, and only the running code says so. An access on it is proposed. An object declared as a class of the standard library (`Collection`) is of no class of the project that does not implement it.
 - **Extension point:** what else knows the classes (an extension) can say so too (`IPossibleClassesSource`).
 
 > [!NOTE]
@@ -536,7 +540,7 @@ the position is bound the way a rename binds it (table above), so a navigation l
 |---|---|
 |A variable, a constant, a parameter, a procedure, an event, a `Type` or `Enum` and their members|Its declaration.|
 |A property|Each of its procedures: its `Property Get`, `Let` and `Set`.|
-|A class or a module, after `As` or `New`|Its document, at its start.|
+|A class or a module, after `As`, `New`, `TypeOf ... Is` or `Implements`|Its document, at its start.|
 |A name declared in each branch of an `#If`|Each declaration in a branch that is compiled, or each declaration when none is known to be (**MS-VBAL §3.4**).|
 |A member of a library, or a member accessed late-bound (on an `Object` or a `Variant`)|Nothing: the answer is empty.|
 
@@ -548,7 +552,8 @@ declares. Ranges are in the text of the document: for a program of the BASIC, it
 
 The language server answers `textDocument/references` (**LSP 3.17** §Find References Request) with each name, in every document it holds, that refers to the
 symbol named at the position (`SymbolNavigation.ReferencesAt`): the names a rename of the
-symbol would rename (table above), and, for a class, a module, a `Type` or an `Enum`, the names of the type in `As` clauses and after `New`. The names its
+symbol would rename (table above), and, for a class, a module, a `Type` or an `Enum`, the names of the type in `As` clauses and after `New`, `TypeOf ... Is` and
+`Implements`. For a class with a default instance, the names that mean the class and those that mean the instance are listed together. The names its
 declarations declare are references when the client asks for them (`context.includeDeclaration`), and so are the attributes of a member
 (`Attribute Foo.VB_Description`). A member accessed late-bound (on an `Object` or a `Variant`) is not known to refer to it, and is not a reference.
 The result a `Function` or a `Property Get` assigns or reads in its own body (`Compute = n`) is a reference too: of the function, or of the
