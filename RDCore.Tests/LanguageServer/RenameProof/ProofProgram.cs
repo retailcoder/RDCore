@@ -57,6 +57,8 @@ internal sealed class ProofProgram
         var byPlace = Files.ToDictionary(file => (file.Root, file.RelativePath), file => files[file.Id]);
         return new ProofProgram(Name, Rebuilt(Workspace), Settings);
 
+        bool IsRenamed(ProgramWorkspace workspace) => projectName is not null && renamedRoot is not null && WorkspacePaths.Same(workspace.Root, renamedRoot);
+
         ProgramWorkspace Rebuilt(ProgramWorkspace workspace)
         {
             var modules = new List<ProgramWorkspaceModule>();
@@ -80,7 +82,7 @@ internal sealed class ProofProgram
             {
                 Project = workspace.Project with
                 {
-                    Name = workspace.Root == renamedRoot && projectName is not null ? projectName : workspace.Project.Name,
+                    Name = IsRenamed(workspace) ? projectName! : workspace.Project.Name,
                     Modules =
                     [
                         .. workspace.Project.Modules.Zip(modules, (listed, module) => new RDCoreModule { RelativeUri = module.RelativePath, Super = listed.Super }),
@@ -91,7 +93,7 @@ internal sealed class ProofProgram
                 [
                     .. workspace.ReferencedProjects.Select(each => each with
                     {
-                        Name = each.Workspace.Root == renamedRoot && projectName is not null ? projectName : each.Name,
+                        Name = IsRenamed(each.Workspace) ? projectName! : each.Name,
                         Workspace = Rebuilt(each.Workspace),
                     }),
                 ],

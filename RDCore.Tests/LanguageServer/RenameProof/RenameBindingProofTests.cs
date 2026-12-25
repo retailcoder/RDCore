@@ -250,6 +250,7 @@ public sealed class RenameBindingProofTests
             _ = head.AppendLine(CultureInfo.InvariantCulture, $"the whole way took {whole.TotalSeconds:F1} s, the short way {quick.TotalSeconds:F1} s; unlike answers {unlike}");
         }
 
+        _ = head.AppendLine(CultureInfo.InvariantCulture, $"compiling: composing {prover.CompileTimes.Compose.TotalSeconds:F1} s, defining {prover.CompileTimes.Define.TotalSeconds:F1} s");
         report.Write($"{head}{(next < 0 ? "finished" : $"stopped before {next}")} after {watch.Elapsed.TotalSeconds:F0} s");
         Assert.AreEqual(0, report.Differences, $"the differences are in {path}.differences.tsv");
     }

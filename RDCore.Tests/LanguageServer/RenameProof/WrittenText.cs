@@ -253,7 +253,7 @@ internal sealed partial class WrittenText
 
             if (character == '\'')
             {
-                continued = SkipComment(ref at);
+                SkipComment(ref at);
                 continue;
             }
 
@@ -312,7 +312,7 @@ internal sealed partial class WrittenText
 
                 if (!bracketed && region == TextRegion.Code && before is '\n' or ':' && name.Equals("Rem", StringComparison.OrdinalIgnoreCase))
                 {
-                    continued = SkipComment(ref at);
+                    SkipComment(ref at);
                     continue;
                 }
 
@@ -347,17 +347,25 @@ internal sealed partial class WrittenText
         }
     }
 
-    // whether the comment goes on in the next line.
-    private bool SkipComment(ref int at)
+    // MS-VBAL §3.2.2: a comment goes on in the next line when a line of it ends with a continuation.
+    private void SkipComment(ref int at)
     {
-        var continues = false;
-        while (at < Source.Length && Source[at] is not ('\r' or '\n'))
+        while (at < Source.Length)
         {
-            continues = ContinuesLine(at) || (continues && Source[at] is ' ' or '\t');
-            at++;
-        }
+            var continues = false;
+            while (at < Source.Length && Source[at] is not ('\r' or '\n'))
+            {
+                continues = ContinuesLine(at) || (continues && Source[at] is ' ' or '\t');
+                at++;
+            }
 
-        return continues;
+            if (!continues)
+            {
+                return;
+            }
+
+            at += at + 1 < Source.Length && Source[at] == '\r' && Source[at + 1] == '\n' ? 2 : 1;
+        }
     }
 
     private string AfterName(int at)

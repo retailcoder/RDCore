@@ -9,6 +9,7 @@ using RDCore.Runtime.Support.Host;
 using RDCore.Runtime.Support.Host.Handlers;
 using RDCore.SDK.Model.AST;
 using RDCore.SDK.Model.Source;
+using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Runtime;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Libraries;
@@ -58,12 +59,19 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
 {
     private readonly Dictionary<(string File, string Source, ReadOnlyMemory<byte> Companion), ModuleParseResult> _parses = [];
 
+    // the symbols of the referenced libraries, which no rename changes.
+    private IReadOnlyList<Symbol>? _librarySymbols;
+
+    /// <summary>What composing the sessions took, and what defining the modules in them did.</summary>
+    public (TimeSpan Compose, TimeSpan Define) Times { get; private set; }
+
     /// <summary>
     /// Compiles the program. With <paramref name="codeOf"/>, the short way: a file that did not change is not parsed again, and only the code of those files is
     /// loaded, among the declarations of every module. A program that references a project always goes the whole way, but for the code.
     /// </summary>
     public async Task<CompiledProgram> CompileAsync(ProofProgram program, IReadOnlySet<int>? codeOf = null)
     {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var fileSystem = new MockFileSystem();
         foreach (var each in program.Workspaces)
         {
@@ -109,6 +117,7 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
         var files = FilesByUri(program);
         var compiled = new CompiledProgram(program, provider, define, [.. own, .. referenced.SelectMany(project => project.Modules)]);
         compiled.Problems.AddRange(problems);
+        var composing = watch.Elapsed;
         foreach (var definition in SessionDefinitions.Of(workspace.RootUri, own, resolver, scope, replace: true, referenced))
         {
             var written = definition.Module.Documents.Select(document => FileOf(files, document)).ToArray();
@@ -138,6 +147,7 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
             }
         }
 
+        Times = (Times.Compose + composing, Times.Define + (watch.Elapsed - composing));
         return compiled;
     }
 
@@ -217,7 +227,7 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
         return WorkspaceSymbolResolver.ComposeWithScopes(
             workspace.RootUri, own.Select(module => (module.Uri, module.Kind, module.Parse)), new IntrinsicSymbolResolver(environment.Is64Bit),
             environment.Is64Bit, workspace.Project.Name, environment.Language.ImplicitDeclarationScope,
-            [.. new LibrarySymbolProvider(workspace.RootUri, LibrarySymbolProvider.Load(libraries, workspace.Project, environment.Language), environment.Is64Bit)
+            _librarySymbols ??= [.. new LibrarySymbolProvider(workspace.RootUri, LibrarySymbolProvider.Load(libraries, workspace.Project, environment.Language), environment.Is64Bit)
                 .ProvideSymbols()],
             hosts, ParsedModule.DirectivesOf(own)).Resolver;
     }

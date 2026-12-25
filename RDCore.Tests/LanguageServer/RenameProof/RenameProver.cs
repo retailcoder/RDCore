@@ -78,6 +78,8 @@ internal sealed partial class RenameProver : IDisposable
 
     public CompiledProgram Compiled => _compiled;
 
+    public (TimeSpan Compose, TimeSpan Define) CompileTimes => _compiler.Times;
+
     public IReadOnlyList<ProofTarget> Targets { get; private set; } = [];
 
     public static async Task<RenameProver> StartAsync(ProofProgram program, ILibrarySource libraries)
@@ -392,6 +394,12 @@ internal sealed partial class RenameProver : IDisposable
                 continue;
             }
 
+            if (IsKeywordThere(name))
+            {
+                result.Count("explained: a keyword where it is written");
+                continue;
+            }
+
             // a name after a '.', or before a ':=', is of what it is accessed on, or called.
             if (name.Before is not ('.' or '!') && !name.After.StartsWith(":=", StringComparison.Ordinal))
             {
@@ -414,6 +422,24 @@ internal sealed partial class RenameProver : IDisposable
 
         CompareReferences(target, edited, result);
     }
+
+    // a word that a declaration can have for a name, where the language reads it as its own: As Object, On Error, Debug.Assert, Open ... For Output.
+    private bool IsKeywordThere(WrittenName name)
+    {
+        var source = _before.Texts[name.File].Source;
+        return source[name.Start] != '[' && (name.PreviousWord.ToUpperInvariant(), name.Name.ToUpperInvariant()) switch
+        {
+            ("AS" or "NEW", "OBJECT" or "ANY" or "STRING" or "LONG" or "INTEGER" or "BOOLEAN" or "DATE" or "BYTE" or "SINGLE" or "DOUBLE" or "CURRENCY" or "DECIMAL"
+                or "VARIANT" or "LONGPTR" or "LONGLONG") => true,
+            ("ON", "ERROR") or ("OPTION", _) or ("COMPARE", _) => true,
+            ("FOR", "INPUT" or "OUTPUT" or "RANDOM" or "APPEND" or "BINARY") => true,
+            (_, "ASSERT" or "PRINT") => name.Before == '.' && DebugObject.IsMatch(source[Math.Max(0, name.Start - 20)..name.Start]),
+            _ => false,
+        };
+    }
+
+    [GeneratedRegex(@"(?<![\w.])Debug\s*\.\s*\z", RegexOptions.IgnoreCase)]
+    private static partial Regex DebugObject { get; }
 
     private static bool IsModuleOrProject(ProofTarget target)
         => target.Kind.StartsWith("module", StringComparison.Ordinal) || target.Kind.StartsWith("project", StringComparison.Ordinal);
@@ -654,7 +680,9 @@ internal sealed partial class RenameProver : IDisposable
                 continue;
             }
 
-            result.Differences.Add(new(ProofCheck.Definition, $"{(places.Count == 0 ? "goes nowhere" : "goes elsewhere")}: {ContextOf(name)}{inferred}",
+            var isThere = places.Any(place => place.File >= 0 && declared.Any(meaning => meaning.File == place.File
+                && _before.Texts[place.File].PositionOf(place.Offset).Line == _before.Texts[place.File].PositionOf(meaning.Offset).Line));
+            result.Differences.Add(new(ProofCheck.Definition, $"{(places.Count == 0 ? "goes nowhere" : isThere ? "goes to the line, not to the name" : "goes elsewhere")}: {ContextOf(name)}{inferred}",
                 PlaceOf(name.File, name.Start), Described(declared), string.Join(" + ", places.Select(place => PlaceOf(place.File, place.Offset)))));
         }
 
