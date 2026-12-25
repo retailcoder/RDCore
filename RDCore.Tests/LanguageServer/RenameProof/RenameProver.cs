@@ -24,7 +24,11 @@ internal enum ProofCheck
 }
 
 /// <summary>A name that is renamed: what declares it, and each place it is declared at.</summary>
-internal sealed record class ProofTarget(string Kind, string Name, string Key, IReadOnlyList<(int File, int Offset)> Places, bool MayBeLateBound);
+internal sealed record class ProofTarget(string Kind, string Name, string Key, IReadOnlyList<(int File, int Offset)> Places, Uri? Owner)
+{
+    /// <summary>Whether it is a member of a class, which an object that only the run knows may have.</summary>
+    public bool MayBeLateBound => Owner is not null;
+}
 
 /// <summary>A place where a rename changed what a name means, or left one out.</summary>
 internal sealed record class ProofDifference(ProofCheck Check, string Kind, string Place, string Before, string After);
@@ -94,7 +98,7 @@ internal sealed partial class RenameProver : IDisposable
 
     private List<ProofTarget> FindTargets()
     {
-        var found = new List<(string Kind, string Name, string Key, int File, int Offset, bool Late)>();
+        var found = new List<(string Kind, string Name, string Key, int File, int Offset, Uri? Owner)>();
         var uses = _before.Texts.SelectMany(text => text.Names).Where(name => name.Region == TextRegion.Code)
             .SelectMany(name => name.Meanings.Select(meaning => (meaning.Key, Name: name))).ToLookup(each => each.Key, each => each.Name);
 
@@ -104,13 +108,13 @@ internal sealed partial class RenameProver : IDisposable
             if (ModuleName.Match(text.Source) is { Success: true } attribute)
             {
                 var name = attribute.Groups["name"];
-                found.Add(("module", name.Value, $"module {name.Value}", text.File, name.Index, false));
+                found.Add(("module", name.Value, $"module {name.Value}", text.File, name.Index, null));
             }
 
             found.AddRange(text.Names.Where(name => name.Region == TextRegion.Code && name.Meanings.Count == 0
                     && name.PreviousWord.ToUpperInvariant() is "CLASS" or "MODULE" or "NAMESPACE"
                     && _compiled.Modules.Any(module => module.Name.Equals(name.Name, StringComparison.OrdinalIgnoreCase)))
-                .Select(name => ("module of a block", name.Name, $"module {name.Name}", text.File, name.Start, false)));
+                .Select(name => ("module of a block", name.Name, $"module {name.Name}", text.File, name.Start, (Uri?)null)));
         }
 
         // a file that names no module is named by its file: its module is renamed where it is used.
@@ -118,7 +122,7 @@ internal sealed partial class RenameProver : IDisposable
         {
             if (uses[CompiledNames.KeyOf(module.Uri)].FirstOrDefault() is { } use)
             {
-                found.Add(("module named by its file", module.Name, $"module {module.Name}", use.File, use.Start, false));
+                found.Add(("module named by its file", module.Name, $"module {module.Name}", use.File, use.Start, null));
             }
         }
 
@@ -131,21 +135,21 @@ internal sealed partial class RenameProver : IDisposable
             }
 
             var kind = KindOf(symbol);
-            var late = IsClassMember(symbol);
+            var owner = IsClassMember(symbol) ? symbol.ParentUri : null;
             if (declared.Written is { } written)
             {
-                found.Add((kind, symbol.Name, declared.Meaning.Key, written.File, written.Start, late));
+                found.Add((kind, symbol.Name, declared.Meaning.Key, written.File, written.Start, owner));
             }
             else if (uses[declared.Meaning.Key].FirstOrDefault(use => use.Name.Equals(symbol.Name, StringComparison.OrdinalIgnoreCase)) is { } use)
             {
                 // a form's control is declared by its designer.
                 found.Add((symbol.GetProperty(SymbolProperties.DesignerControl) ? "control" : $"{kind}, declared in no text", symbol.Name,
-                    declared.Meaning.Key, use.File, use.Start, late));
+                    declared.Meaning.Key, use.File, use.Start, owner));
             }
         }
 
         found.AddRange(_before.Labels.Select(label
-            => ("label", label.Name, $"label {label.Name} {label.File} {label.Start}", label.File, label.Start, false)));
+            => ("label", label.Name, $"label {label.Name} {label.File} {label.Start}", label.File, label.Start, (Uri?)null)));
 
         // a project is named in its project file, and by what qualifies a name with it.
         foreach (var workspace in _program.Workspaces)
@@ -154,7 +158,7 @@ internal sealed partial class RenameProver : IDisposable
             if (resolved.Symbol is VBProjectSymbol project && uses[CompiledNames.KeyOf(project.Uri)]
                     .FirstOrDefault(use => use.Name.Equals(workspace.Project.Name, StringComparison.OrdinalIgnoreCase)) is { } use)
             {
-                found.Add(("project", use.Name, CompiledNames.KeyOf(project.Uri), use.File, use.Start, false));
+                found.Add(("project", use.Name, CompiledNames.KeyOf(project.Uri), use.File, use.Start, null));
             }
         }
 
@@ -162,14 +166,14 @@ internal sealed partial class RenameProver : IDisposable
         if (_program.Workspaces.Count > 1)
         {
             var elsewhere = found.Where(each => _program.Files[each.File].Root != _program.Workspace.Root).DistinctBy(each => each.Name).ToList();
-            foreach (var (kind, name, _, _, _, late) in elsewhere)
+            foreach (var (kind, name, _, _, _, owner) in elsewhere)
             {
                 var used = _before.Texts.Where(text => _program.Files[text.File].Root == _program.Workspace.Root).SelectMany(text => text.Names)
                     .FirstOrDefault(each => !each.IsDeclaration && each.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
                         && each.Meanings.Any(meaning => meaning.File < 0 && meaning != Late));
                 if (used is not null)
                 {
-                    found.Add(($"{kind} of a referenced project, where it is used", name, $"used {name}", used.File, used.Start, late));
+                    found.Add(($"{kind} of a referenced project, where it is used", name, $"used {name}", used.File, used.Start, owner));
                 }
             }
         }
@@ -179,7 +183,7 @@ internal sealed partial class RenameProver : IDisposable
         [
             .. found.DistinctBy(each => (each.File, each.Offset)).GroupBy(each => (each.Key, each.Kind))
                 .Select(group => new ProofTarget(
-                    group.First().Kind, group.First().Name, group.Key.Key, [.. group.Select(each => (each.File, each.Offset))], group.First().Late))
+                    group.First().Kind, group.First().Name, group.Key.Key, [.. group.Select(each => (each.File, each.Offset))], group.First().Owner))
                 .OrderBy(target => target.Places[0]),
         ];
     }
@@ -205,13 +209,14 @@ internal sealed partial class RenameProver : IDisposable
     /// <summary>Renames a target, and compares.</summary>
     /// <param name="target">The name.</param>
     /// <param name="whole">Whether the program is compiled again as a whole, and not only what the rename can touch.</param>
-    public async Task<ProofResult> ProveAsync(ProofTarget target, bool whole)
+    /// <param name="chosen">The new name, when it is one the program may have; a fresh one otherwise. The server may refuse it.</param>
+    public async Task<ProofResult> ProveAsync(ProofTarget target, bool whole, string? chosen = null)
     {
         var watch = Stopwatch.StartNew();
         var result = new ProofResult(target);
         try
         {
-            await ProveAsync(target, whole, result);
+            await ProveAsync(target, whole, chosen, result);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -223,8 +228,9 @@ internal sealed partial class RenameProver : IDisposable
         return result;
     }
 
-    private async Task ProveAsync(ProofTarget target, bool whole, ProofResult result)
+    private async Task ProveAsync(ProofTarget target, bool whole, string? chosen, ProofResult result)
     {
+        var newName = chosen ?? Fresh;
         var (file, offset) = target.Places[0];
         var asked = _before.Texts[file].Source[offset] == '[' ? offset + 1 : offset;
         var (named, refusal) = _server.Prepare(file, asked);
@@ -235,15 +241,21 @@ internal sealed partial class RenameProver : IDisposable
             return;
         }
 
-        var (edit, notRenamed) = refusal is null ? _server.Rename(file, asked, Fresh) : (null, refusal);
+        var (edit, notRenamed) = refusal is null ? _server.Rename(file, asked, newName) : (null, refusal);
         if (edit is null)
         {
             result.Refusal = KindOfRefusal(notRenamed ?? "no answer");
+            if (chosen is not null)
+            {
+                result.Count("refused: the chosen name is not free");
+                return;
+            }
+
             result.Differences.Add(new(ProofCheck.Refusal, result.Refusal, PlaceOf(file, offset), target.Name, notRenamed ?? string.Empty));
             return;
         }
 
-        var certain = _server.Apply(edit, confirmed: false, Fresh);
+        var certain = _server.Apply(edit, confirmed: false, newName);
         result.Edits = certain.Edits.Count;
         if (certain.Edits.Count == 0)
         {
@@ -252,10 +264,10 @@ internal sealed partial class RenameProver : IDisposable
         }
 
         CompareUses(target, certain, result);
-        await CompareProgramsAsync(target, certain, whole, string.Empty, result);
+        await CompareProgramsAsync(target, certain, whole, chosen, chosen is null ? string.Empty : " (chosen name)", result);
         if (certain.Edits.Any(each => each.Confirmation != EditConfirmation.None))
         {
-            await CompareProgramsAsync(target, _server.Apply(edit, confirmed: true, Fresh), whole, " (all confirmed)", result);
+            await CompareProgramsAsync(target, _server.Apply(edit, confirmed: true, newName), whole, chosen, " (all confirmed)", result);
         }
     }
 
@@ -264,7 +276,7 @@ internal sealed partial class RenameProver : IDisposable
 
     private static string KindOfRefusal(string message) => Particulars.Replace(message, "…");
 
-    private string PlaceOf(int file, int offset)
+    internal string PlaceOf(int file, int offset)
     {
         if (file < 0)
         {
@@ -276,7 +288,7 @@ internal sealed partial class RenameProver : IDisposable
     }
 
     // how a name is written: what differences are grouped by.
-    private static string ContextOf(WrittenName name)
+    internal static string ContextOf(WrittenName name)
     {
         var where = name.Region != TextRegion.Code ? name.Region.ToString().ToLowerInvariant() : name.IsDead ? "excluded branch" : "code";
         var how = name.IsDeclaration ? "declaration"
@@ -310,6 +322,12 @@ internal sealed partial class RenameProver : IDisposable
                 if (edit.Confirmation == EditConfirmation.LateBound)
                 {
                     result.Count("late-bound use to confirm");
+                    if (target.Owner is { } owner && KnownOfReceiver(name) is { IsComplete: true, Classes: [_, ..] } known && known.Classes.All(IsOfProgram)
+                        && !known.Classes.Any(each => CanBe(each, owner)))
+                    {
+                        result.Differences.Add(new(ProofCheck.Late, "offered to confirm, though the code says the object is of another class",
+                            PlaceOf(name.File, name.Start), name.LateReceiver ?? "?", Described(known)));
+                    }
                 }
             }
             else
@@ -331,16 +349,20 @@ internal sealed partial class RenameProver : IDisposable
 
             if (name.Meanings.Contains(Late))
             {
-                if (target.MayBeLateBound)
+                if (target.Owner is { } owner)
                 {
-                    var (kind, known) = KnownOfReceiver(name);
+                    var known = KnownOfReceiver(name);
+                    var kind = known is null ? "left out in silence, nothing known of the object"
+                        : !known.IsComplete ? "left out in silence, not every class known"
+                        : known.Classes.Any(each => CanBe(each, owner)) ? "left out in silence, the object can be of the member's class"
+                        : null;
                     if (kind is null)
                     {
                         result.Count("late-bound use of an object that can't have the member");
                     }
                     else
                     {
-                        result.Differences.Add(new(ProofCheck.Late, kind, PlaceOf(name.File, name.Start), name.LateReceiver ?? "?", known));
+                        result.Differences.Add(new(ProofCheck.Late, kind, PlaceOf(name.File, name.Start), name.LateReceiver ?? "?", Described(known)));
                     }
                 }
 
@@ -368,15 +390,70 @@ internal sealed partial class RenameProver : IDisposable
                 continue;
             }
 
+            if (_before.IsExcludedLocal(name))
+            {
+                result.Count("explained: a local that an excluded branch declares");
+                continue;
+            }
+
             result.Differences.Add(new(ProofCheck.Text, $"left out, no reason known: {ContextOf(name)}", PlaceOf(name.File, name.Start),
                 _before.Texts[name.File].LineAt(name.Start), string.Empty));
         }
 
-        // Find All References gives the uses of one accessor of a property where it is asked: together they are the uses of its name.
-        var listed = target.Places.SelectMany(place => _server.References(
-                place.File, _before.Texts[place.File].Source[place.Offset] == '[' ? place.Offset + 1 : place.Offset))
-            .Where(place => place.File >= 0)
-            .Select(place => (place.File, NameAround(_before.Texts[place.File], place.Offset)?.Start ?? place.Offset)).ToHashSet();
+        CompareReferences(target, edited, result);
+    }
+
+    private static bool IsModuleOrProject(ProofTarget target)
+        => target.Kind.StartsWith("module", StringComparison.Ordinal) || target.Kind.StartsWith("project", StringComparison.Ordinal);
+
+    // what Find All References lists where the name is declared; a module's and a project's, where it is used too.
+    private void CompareReferences(ProofTarget target, Dictionary<(int File, int Start), EditConfirmation> edited, ProofResult result)
+    {
+        // it gives the uses of one accessor of a property where it is asked: together they are the uses of its name.
+        var (listed, incomplete) = Listed(target.Places);
+        var use = IsModuleOrProject(target)
+            ? edited.Where(each => each.Value == EditConfirmation.None && !target.Places.Contains((each.Key.File, each.Key.Start))
+                && _before.Texts[each.Key.File].At(each.Key.Start) is { Region: TextRegion.Code }).Select(each => each.Key).Order().Cast<(int File, int Start)?>().FirstOrDefault()
+            : null;
+        if (use is { } place)
+        {
+            if (listed.Count == 0)
+            {
+                result.Differences.Add(new(ProofCheck.References, "nothing is listed where it is declared", PlaceOf(target.Places[0].File, target.Places[0].Offset),
+                    _before.Texts[target.Places[0].File].LineAt(target.Places[0].Offset), $"{edited.Count} edited"));
+            }
+            else
+            {
+                CompareListed(edited, listed, incomplete, string.Empty, result);
+            }
+
+            var (listedThere, incompleteThere) = Listed([place]);
+            CompareListed(edited, listedThere, incompleteThere, ", asked at a use", result);
+            return;
+        }
+
+        CompareListed(edited, listed, incomplete, string.Empty, result);
+    }
+
+    private (HashSet<(int File, int Start)> Places, string? Incomplete) Listed(IEnumerable<(int File, int Offset)> asked)
+    {
+        var listed = new HashSet<(int File, int Start)>();
+        string? message = null;
+        foreach (var (file, offset) in asked)
+        {
+            var (places, incomplete) = _server.References(file, _before.Texts[file].Source[offset] == '[' ? offset + 1 : offset);
+            message ??= incomplete;
+            listed.UnionWith(places.Where(place => place.File >= 0)
+                .Select(place => (place.File, NameAround(_before.Texts[place.File], place.Offset)?.Start ?? place.Offset)));
+        }
+
+        return (listed, message);
+    }
+
+    private void CompareListed(
+        Dictionary<(int File, int Start), EditConfirmation> edited, HashSet<(int File, int Start)> listed, string? incomplete, string asked, ProofResult result)
+    {
+        var toConfirm = false;
         foreach (var (file, start) in edited.Keys.Where(place => !listed.Contains(place)))
         {
             var name = _before.Texts[file].At(start)!;
@@ -384,18 +461,29 @@ internal sealed partial class RenameProver : IDisposable
             {
                 result.Count("edit that is no use: designer");
             }
+            else if (edited[(file, start)] == EditConfirmation.LateBound && incomplete is not null)
+            {
+                toConfirm = true;
+                result.Count("late-bound use that is not listed, and the list says it is not complete");
+            }
             else
             {
-                result.Differences.Add(new(ProofCheck.References, $"edited and not listed: {ContextOf(name)}{(edited[(file, start)] == EditConfirmation.None ? "" : ", to confirm")}",
+                var confirmed = edited[(file, start)] == EditConfirmation.None ? string.Empty : ", to confirm, and the list says nothing of it";
+                result.Differences.Add(new(ProofCheck.References, $"edited and not listed: {ContextOf(name)}{confirmed}{asked}",
                     PlaceOf(file, start), _before.Texts[file].LineAt(start), string.Empty));
             }
+        }
+
+        if (incomplete is not null && !toConfirm)
+        {
+            result.Count("the list says it is not complete, and nothing to confirm is missing");
         }
 
         foreach (var (file, start) in listed.Where(place => !edited.ContainsKey(place)))
         {
             if (_before.Texts[file].At(start) is { } name)
             {
-                result.Differences.Add(new(ProofCheck.References, $"listed and not edited: {ContextOf(name)}", PlaceOf(file, start),
+                result.Differences.Add(new(ProofCheck.References, $"listed and not edited: {ContextOf(name)}{asked}", PlaceOf(file, start),
                     _before.Texts[file].LineAt(start), string.Empty));
             }
             else
@@ -405,38 +493,38 @@ internal sealed partial class RenameProver : IDisposable
         }
     }
 
-    // what the rename knows of the object a member is accessed on: its classes, when they are all known, say whether it can have the member. The kind is null
-    // when they do and it can't.
-    private (string? Kind, string Known) KnownOfReceiver(WrittenName name)
+    // the classes the static semantics say the object of a late-bound member can be of; null when they say nothing.
+    private PossibleClasses? KnownOfReceiver(WrittenName name)
     {
         if (name.LateObject is null || name.LateScope is null || _server.ContextOf(name.File) is not { } context
             || context.Modules.FirstOrDefault(module => module.Module.AbsoluteUri == ModuleOf(name.LateScope).AbsoluteUri) is not { } module)
         {
-            return ("left out in silence, nothing known of the object", string.Empty);
+            return null;
         }
 
-        var known = AssignedClasses.Instance.ClassesOf(new PossibleClassesQuery(
+        return AssignedClasses.Instance.ClassesOf(new PossibleClassesQuery(
             new StaticEvaluationContext(context.Resolver, context.ScopeTree.ScopeFor(name.LateScope), Environment: context.Environment),
             name.LateObject, context.ScopeTree, module.Module, module.Syntax));
-        if (known is null)
-        {
-            return ("left out in silence, nothing known of the object", string.Empty);
-        }
-
-        var classes = string.Join(", ", known.Classes.Select(each => SymbolUri.PathOf(each.Uri)));
-        if (!known.IsComplete)
-        {
-            return ("left out in silence, not every class known", classes);
-        }
-
-        var has = known.Classes.Any(each => !context.ScopeTree.TryGetScope(each.Uri, out var scope) || scope.DeclaredAs(name.Name).Any());
-        return has ? ("left out in silence, a class it can be has the member", classes) : (null, classes);
     }
+
+    private static string Described(PossibleClasses? known)
+        => known is null ? string.Empty : string.Join(", ", known.Classes.Select(each => SymbolUri.PathOf(each.Uri)));
+
+    private bool IsOfProgram(SemanticId known) => _compiled.Modules.Any(module => IsSame(module.Uri, known.Uri));
+
+    private static bool IsSame(Uri one, Uri other) => one.AbsoluteUri.Equals(other.AbsoluteUri, StringComparison.OrdinalIgnoreCase);
+
+    // an object known by an interface can be of a class that implements it. An object of a class that implements the owner has the owner's members only by the
+    // interface, which a late-bound access does not ask for.
+    private bool CanBe(SemanticId known, Uri owner)
+        => IsSame(known.Uri, owner)
+            || (_compiled.Provider.Session.Symbols.TryGetModule(owner, out var symbol) && symbol is VBClassModuleSymbol declaring
+                && declaring.ImplementedInterfaceNames.Any(each => each.Split('.')[^1].Trim('[', ']').Equals(SymbolUri.ModuleNameOf(known.Uri), StringComparison.OrdinalIgnoreCase)));
 
     private static Uri ModuleOf(Uri symbol) => SymbolUri.Module(SymbolUri.ProjectRootOf(symbol), SymbolUri.ModuleNameOf(symbol));
 
     // the program compiled again: what every name means, and what is wrong with it.
-    private async Task CompareProgramsAsync(ProofTarget target, RenamedProgram renamed, bool whole, string applied, ProofResult result)
+    private async Task CompareProgramsAsync(ProofTarget target, RenamedProgram renamed, bool whole, string? chosen, string applied, ProofResult result)
     {
         IReadOnlySet<int>? codeOf = whole ? null
             : _program.Files.Where(file => !ReferenceEquals(file.Source, renamed.Program.Files[file.Id].Source)
@@ -445,10 +533,15 @@ internal sealed partial class RenameProver : IDisposable
         using var compiled = await _compiler.CompileAsync(renamed.Program, codeOf);
         var after = new CompiledNames(compiled);
         var old = target.Name.ToLowerInvariant();
-        var fresh = Fresh.ToLowerInvariant();
+        var fresh = (chosen ?? Fresh).ToLowerInvariant();
+
+        // a chosen name can be another declaration's too: only the renamed one has the old name back.
+        var renamedPlaces = target.Places.Select(place => (place.File, renamed.Map(place.File, place.Offset))).ToHashSet();
 
         NameMeaning Moved(NameMeaning meaning) => meaning.File < 0 ? meaning : meaning with { Offset = renamed.Map(meaning.File, meaning.Offset) };
-        NameMeaning Named(NameMeaning meaning) => meaning with { Key = meaning.Key.Replace(fresh, old, StringComparison.Ordinal) };
+        NameMeaning Named(NameMeaning meaning) => chosen is not null && !renamedPlaces.Contains((meaning.File, meaning.Offset))
+            ? meaning
+            : meaning with { Key = meaning.Key.Replace(fresh, old, StringComparison.Ordinal) };
 
         foreach (var text in _before.Texts)
         {
@@ -494,7 +587,7 @@ internal sealed partial class RenameProver : IDisposable
             }
         }
 
-        foreach (var problem in compiled.Problems.Select(each => each.Replace(Fresh, target.Name, StringComparison.OrdinalIgnoreCase))
+        foreach (var problem in compiled.Problems.Select(each => each.Replace(chosen ?? Fresh, target.Name, StringComparison.OrdinalIgnoreCase))
             .Except(_compiled.Problems, StringComparer.OrdinalIgnoreCase))
         {
             result.Differences.Add(new(ProofCheck.Errors, $"a module does not load{applied}", "-", string.Empty, problem));
@@ -519,10 +612,23 @@ internal sealed partial class RenameProver : IDisposable
     /// </summary>
     public ProofResult CompareDefinitions()
     {
-        var result = new ProofResult(new ProofTarget("every name", "Go to Definition", string.Empty, [(0, 0)], false));
+        var result = new ProofResult(new ProofTarget("every name", "Go to Definition", string.Empty, [(0, 0)], null));
         foreach (var name in _before.Texts.SelectMany(text => text.Names))
         {
             var declared = name.Meanings.Where(meaning => meaning.File >= 0).ToList();
+            var inferred = string.Empty;
+            if (name.Meanings.Contains(Late) && KnownOfReceiver(name) is { IsComplete: true, Classes: [_, ..] } known)
+            {
+                // the member of each class the object can be of, when each declares it.
+                var members = known.Classes.Select(each => _before.Declared.FirstOrDefault(member => member.Written is not null
+                    && member.Symbol.Name.Equals(name.Name, StringComparison.OrdinalIgnoreCase) && IsSame(member.Symbol.ParentUri, each.Uri))?.Meaning).ToList();
+                if (members.All(member => member is not null))
+                {
+                    declared = [.. members.Select(member => member!.Value)];
+                    inferred = ", late-bound, of a class the code says";
+                }
+            }
+
             if (declared.Count == 0 || name.IsDeclaration || name.Region != TextRegion.Code)
             {
                 continue;
@@ -536,7 +642,7 @@ internal sealed partial class RenameProver : IDisposable
                 continue;
             }
 
-            result.Differences.Add(new(ProofCheck.Definition, $"{(places.Count == 0 ? "goes nowhere" : "goes elsewhere")}: {ContextOf(name)}",
+            result.Differences.Add(new(ProofCheck.Definition, $"{(places.Count == 0 ? "goes nowhere" : "goes elsewhere")}: {ContextOf(name)}{inferred}",
                 PlaceOf(name.File, name.Start), Described(declared), string.Join(" + ", places.Select(place => PlaceOf(place.File, place.Offset)))));
         }
 

@@ -176,4 +176,7 @@ internal sealed record class SmallProgram(string Name, params IReadOnlyList<Smal
     public string? Card { get; init; }
 
     public bool HasBlocks { get; init; }
+
+    /// <summary>Names that are renamed to a name the program may have, which the server may refuse.</summary>
+    public IReadOnlyList<(string Name, string NewName)> Chosen { get; init; } = [];
 }

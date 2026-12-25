@@ -218,9 +218,12 @@ internal sealed class ServerRename
         return (answer.Value, answer.Refusal);
     }
 
-    /// <summary>Find All References there: each place, by file and offset.</summary>
-    public IEnumerable<(int File, int Offset)> References(int file, int offset)
-        => _workspace.References(_documents[file], PositionOf(file, offset), includeDeclaration: true).Locations.Select(PlaceOf);
+    /// <summary>Find All References there: each place, by file and offset, and the message that says the list is not complete.</summary>
+    public (IReadOnlyList<(int File, int Offset)> Places, string? Incomplete) References(int file, int offset)
+    {
+        var (locations, incomplete) = _workspace.References(_documents[file], PositionOf(file, offset), includeDeclaration: true);
+        return ([.. locations.Select(PlaceOf)], incomplete);
+    }
 
     /// <summary>Go to Definition there: each place, by file and offset.</summary>
     public IEnumerable<(int File, int Offset)> Definitions(int file, int offset)

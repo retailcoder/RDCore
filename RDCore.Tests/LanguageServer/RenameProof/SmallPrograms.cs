@@ -55,6 +55,16 @@ internal static class SmallPrograms
             Module("Start", "Option Explicit", "Public Sub Main()", "    Dim one As Object", "    Set one = New Crate", "    Set one.Child = New Box", "    With one", "        With .Child",
                 "            Debug.Print .Size, .Caption", "        End With", "        Debug.Print .Child.Size", "    End With", "End Sub"))
             with { Card = "nested-with-owner-in-rename-and-candidates" },
+        Of("nested-with-of-another-class", Box, Crate,
+            Module("Start", "Option Explicit", "Public Sub Main()", "    Dim one As Object", "    Set one = New Box", "    With one", "        With .Child", "            Debug.Print .Size", "        End With",
+                "        Debug.Print .Child Is Nothing", "    End With", "End Sub"))
+            with { Card = "nested-with-owner-in-rename-and-candidates" },
+        Of("qualified-with-the-project",
+            Module("Colors", "Option Explicit", "Public Enum Color", "    Red = 1", "End Enum", "Public Function Tint() As Long", "    Tint = 2", "End Function"),
+            Module("First", "Option Explicit", "Public Const Blue As Long = 2", "Public Const Own As Long = 3"),
+            Module("Other", "Option Explicit", "Public Const Blue As Long = 4"),
+            Module("Start", "Option Explicit", "Public Sub Main()", "    Debug.Print Proof.Red, Proof.Tint(), Proof.Own", "    Debug.Print Colors.Red, Tint()", "End Sub"))
+            with { Card = "rename-project-qualified-ambiguous", Chosen = [("Red", "Blue"), ("Tint", "Blue"), ("Tint", "Own"), ("Own", "Blue")] },
         Of("default-members",
             Class("Pack", "Option Explicit", "Private cards(1 To 3) As Long", "Public Property Get Item(ByVal index As Long) As Long", "Attribute Item.VB_UserMemId = 0",
                 "    Item = cards(index)", "End Property", "Public Property Let Item(ByVal index As Long, ByVal value As Long)", "    cards(index) = value", "End Property"),
@@ -85,6 +95,10 @@ internal static class SmallPrograms
             ("Bank.bas", "Attribute VB_Name = \"Bank\"\r\nPublic Sub Main()\r\n    Dim mine As New Account\r\n    mine.Deposit\r\n    Debug.Print Helpers.Twice(mine.Balance)\r\nEnd Sub\r\n"
                 + "Class Account\r\nPublic Balance As Long\r\nPublic Sub Deposit()\r\n    Balance = Balance + 1\r\nEnd Sub\r\nEnd Class\r\n"
                 + "Module Helpers\r\nPublic Function Twice(ByVal amount As Long) As Long\r\n    Twice = amount * 2\r\nEnd Function\r\nEnd Module\r\n"))) { HasBlocks = true },
+        new SmallProgram("blocks-of-another-file", new SmallProject("Proof",
+            Module("Start", "Option Explicit", "Public Sub Main()", "    Dim mine As New Account", "    mine.Deposit", "    Debug.Print Helpers.Twice(mine.Balance)", "End Sub"),
+            ("Bank.bas", "Attribute VB_Name = \"Bank\"\r\nPublic Sub Unused()\r\nEnd Sub\r\nClass Account\r\nPublic Balance As Long\r\nPublic Sub Deposit()\r\n    Balance = Balance + 1\r\nEnd Sub\r\nEnd Class\r\n"
+                + "Module Helpers\r\nPublic Function Twice(ByVal amount As Long) As Long\r\n    Twice = amount * 2\r\nEnd Function\r\nEnd Module\r\n"))) { HasBlocks = true },
         new SmallProgram("across-projects",
             new SmallProject("NavalConsole", Module("Program", "Option Explicit", "Public Sub Main()", "    Dim ship As Ship", "    Set ship = New Ship", "    ship.Title = \"a\"",
                 "    Debug.Print Depth(2), Soundings.Depth(1), NavalLib.Soundings.Depth(3), ship.Title, Deep", "    Dim other As NavalLib.Ship", "    Set other = New NavalLib.Ship",
@@ -112,8 +126,8 @@ internal static class SmallPrograms
                 "Public Sub Main()", "    Dim one As Outer", "    one.Spot.X = 1", "    one.Many(2).X = one.Spot.X", "    With one", "        .Name = \"a\"", "        With .Spot", "            .X = 2",
                 "        End With", "    End With", "    Debug.Print LenB(one), one.Name", "End Sub")),
         Of("fixed-length-string",
-            Module("Start", "Option Explicit", "Private Const Size As Long = 5", "Private Type Record", "    Code As String * Size", "End Type", "Private shared As String * Size", "Public Sub Main()",
-                "    Dim text As String * Size", "    Dim one As Record", "    text = \"a\"", "    Debug.Print Len(text), Len(shared), Len(one.Code), Size", "End Sub"))
+            Module("Start", "Option Explicit", "Private Const Size As Long = 5", "Private Type Record", "    Code As String * Size", "End Type", "Private kept As String * Size", "Public Sub Main()",
+                "    Dim text As String * Size", "    Dim one As Record", "    text = \"a\"", "    Debug.Print Len(text), Len(kept), Len(one.Code), Size", "End Sub"))
             with { Card = "rename-fixed-length-string-constant" },
         Of("array-bounds",
             Module("Start", "Option Explicit", "Private Const Size As Long = 5", "Private Const Twice As Long = Size * 2", "Private cells(1 To Size) As Long", "Public Sub Main(Optional ByVal count As Long = Size)",
@@ -150,7 +164,7 @@ internal static class SmallPrograms
             Class("IShape", "Option Explicit", "Public Sub Draw()", "End Sub"),
             Class("Square", "Option Explicit", "Implements Proof.IShape", "Private Sub IShape_Draw()", "End Sub"),
             Module("Start", "Option Explicit", "Public Sub Main()", "    Dim shape As Proof.IShape", "    Set shape = New Proof.Square", "    shape.Draw", "    Proof.Start.Main", "End Sub"))
-            with { Card = "qa-8c-c11-f1-implements-name-sites, rename-project-qualified-ambiguous" },
+            with { Card = "qa-8c-c11-f1-implements-name-sites" },
         Of("handler-attributes",
             Class("Source", "Option Explicit", "Public Event Fired()", "Public Sub Fire()", "Attribute Fire.VB_Description = \"Fires\"", "Attribute Fire.VB_HelpID = 3", "    RaiseEvent Fired", "End Sub"),
             Class("Watcher", "Option Explicit", "Private WithEvents gun As Source", "Attribute gun.VB_VarHelpID = -1", "Public Kept As Long", "Attribute Kept.VB_VarDescription = \"a\"", "Private Sub gun_Fired()",
@@ -169,7 +183,7 @@ internal static class SmallPrograms
             with { Card = "duplicate-procedure-names-no-answer" },
         Of("module-named-like-library-function",
             Class("Second", "Attribute VB_PredeclaredId = True", "Option Explicit", "Public Sub Show()", "End Sub"),
-            Module("Start", "Option Explicit", "Public Sub Main()", "    Second.Show", "    Dim one As New Second", "    one.Show", "    Debug.Print Second(Now)", "End Sub"))
+            Module("Start", "Option Explicit", "Public Sub Main()", "    Proof.Second.Show", "    Dim one As New Second", "    one.Show", "    Debug.Print Second(Now)", "End Sub"))
             with { Card = "form-named-like-library-function" },
         new SmallProgram("header-only-class", new SmallProject("Proof",
             ("Empty1.cls", "VERSION 1.0 CLASS\r\nBEGIN\r\n  MultiUse = -1  'True\r\nEND"),

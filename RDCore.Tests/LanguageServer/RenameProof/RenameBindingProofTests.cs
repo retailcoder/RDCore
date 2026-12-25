@@ -1,6 +1,8 @@
+using RDCore.SDK.Runtime.Libraries;
 using RDCore.Tests.Runtime.Libraries;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Abstractions;
 using System.Text;
 
 namespace RDCore.Tests.LanguageServer.RenameProof;
@@ -14,7 +16,7 @@ namespace RDCore.Tests.LanguageServer.RenameProof;
 /// <c>RDCORE_RENAME_PROOF_PROJECT</c> is the folder of a project, which is read and never written. <c>RDCORE_RENAME_PROOF_FROM</c> and
 /// <c>RDCORE_RENAME_PROOF_COUNT</c> are the slice of its names, <c>RDCORE_RENAME_PROOF_SPREAD</c> takes that many names evenly over the whole project instead,
 /// and <c>RDCORE_RENAME_PROOF_MINUTES</c> is when it stops by itself. <c>RDCORE_RENAME_PROOF_WAY</c> is <c>short</c>, <c>whole</c>, or <c>both</c>, which
-/// says where the two differ.
+/// says where the two differ. <c>RDCORE_RENAME_PROOF_LIBRARIES</c> is a folder of library descriptions that are not the platform's.
 /// </remarks>
 [TestClass]
 [TestCategory(TestCategories.Slow)]
@@ -34,6 +36,34 @@ public sealed class RenameBindingProofTests
 
         _ = Directory.CreateDirectory(folder);
         return folder;
+    }
+
+    private static ILibrarySource Libraries()
+        => Setting("LIBRARIES") is { } folder
+            ? new CompositeLibrarySource(ShippedLibrariesTests.Platform, new DirectoryLibrarySource(new FileSystem(), folder))
+            : ShippedLibrariesTests.Platform;
+
+    // the compile errors of the program before anything is renamed, and each live name that is written like a declared one and that the compiler says
+    // nothing of: what the proof can't check. Answers how many names those are.
+    private static int WriteBefore(string path, RenameProver prover)
+    {
+        var lines = new StringBuilder().AppendLine("what\tplace\tline");
+        foreach (var error in prover.Before.Errors.OrderBy(error => error.Id).ThenBy(error => error.File).ThenBy(error => error.Offset))
+        {
+            _ = lines.AppendLine(CultureInfo.InvariantCulture,
+                $"error {error.Id}\t{prover.PlaceOf(error.File, error.Offset)}\t{(error.File < 0 ? "" : prover.Before.Texts[error.File].LineAt(error.Offset)).Replace('\t', ' ')}");
+        }
+
+        var names = prover.Targets.Select(target => target.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unbound = prover.Before.Texts.SelectMany(text => text.Names)
+            .Where(name => name.Region == TextRegion.Code && !name.IsDead && name.Meanings.Count == 0 && names.Contains(name.Name)).ToList();
+        foreach (var name in unbound)
+        {
+            _ = lines.AppendLine($"no meaning: {RenameProver.ContextOf(name)}\t{prover.PlaceOf(name.File, name.Start)}\t{prover.Before.Texts[name.File].LineAt(name.Start).Replace('\t', ' ')}");
+        }
+
+        File.WriteAllText($"{path}.before.tsv", lines.ToString());
+        return unbound.Count;
     }
 
     // one line per difference, and what was counted.
@@ -133,6 +163,11 @@ public sealed class RenameBindingProofTests
                     report.Add(written.Name, written.Card, await prover.ProveAsync(target, whole: true));
                 }
 
+                foreach (var (oldName, newName) in written.Chosen)
+                {
+                    report.Add(written.Name, written.Card, await prover.ProveAsync(prover.Targets.First(target => target.Name == oldName), whole: true, newName));
+                }
+
                 report.Add(written.Name, written.Card, prover.CompareDefinitions());
             }
             catch (Exception exception) when (exception is not AssertFailedException)
@@ -162,10 +197,11 @@ public sealed class RenameBindingProofTests
         var from = Number("FROM", 0);
         var path = Path.Combine(folder, $"{program.Name}-{from}");
         Reset(path);
-        using var prover = await RenameProver.StartAsync(program, ShippedLibrariesTests.Platform);
+        using var prover = await RenameProver.StartAsync(program, Libraries());
         var targets = prover.Targets;
+        var unbound = WriteBefore(path, prover);
         var head = new StringBuilder().AppendLine(CultureInfo.InvariantCulture,
-                $"{program.Name}: files {program.Files.Count}, names declared {targets.Count}, {Coverage(prover.Before)}, started in {watch.Elapsed.TotalSeconds:F1} s")
+                $"{program.Name}: files {program.Files.Count}, names declared {targets.Count}, {Coverage(prover.Before)}, like a declared name and without a meaning {unbound}, started in {watch.Elapsed.TotalSeconds:F1} s")
             .AppendLine("errors before: " + string.Join(", ", prover.Before.Errors.GroupBy(error => error.Id).Select(group => $"{group.Key} x{group.Count()}")))
             .AppendLine("modules not loaded: " + string.Join("; ", prover.Compiled.Problems));
         var indexes = Setting("SPREAD") is null

@@ -135,20 +135,22 @@ internal sealed class CompiledNames
         {
             if (_symbols.TryGetModule(module.Uri, out var symbol))
             {
-                Add(symbol);
+                Add(symbol, module.Documents);
             }
 
             var declared = scopes.TryGetScope(module.Uri, out var scope) ? scope.Declarations : _symbols.DeclaredIn(module.Uri);
             foreach (var member in declared.ToList())
             {
-                AddWithMembers(scopes, member);
+                AddWithMembers(scopes, member, module.Documents);
             }
         }
     }
 
-    private void AddWithMembers(ScopeTree scopes, Symbol member)
+    private void AddWithMembers(ScopeTree scopes, Symbol member, IEnumerable<Uri> documents)
     {
-        Add(member);
+        // what a member declares is in the document of the member, when it says none itself.
+        var near = DocumentsOf(member).Concat(documents).Distinct().ToList();
+        Add(member, near);
         IEnumerable<Symbol> members = member switch
         {
             VBUserDefinedTypeMemberSymbol type => type.Members,
@@ -160,19 +162,28 @@ internal sealed class CompiledNames
         };
         foreach (var inner in members)
         {
-            Add(inner);
+            Add(inner, near);
         }
 
         if (scopes.TryGetScope(member.Uri, out var scope) && scope.Kind == LexicalScopeKind.Procedure)
         {
             foreach (var local in scope.Declarations)
             {
-                Add(local);
+                Add(local, near);
             }
         }
     }
 
-    private void Add(Symbol symbol)
+    private static IEnumerable<WorkspaceSymbol> SitesOf(WorkspaceSymbol declared)
+        => declared.Alternatives.IsDefaultOrEmpty ? [declared] : declared.Alternatives.Prepend(declared);
+
+    private static IEnumerable<Uri> DocumentsOf(Symbol symbol)
+        => symbol is WorkspaceSymbol declared ? SitesOf(declared).Select(site => site.DocumentUri).OfType<Uri>() : [];
+
+    private WrittenName? DeclaredAt(IEnumerable<Uri> documents, SourcePosition position, string named)
+        => documents.Select(document => NameAt(document, position)).FirstOrDefault(name => name is not null && name.Name.Equals(named, StringComparison.OrdinalIgnoreCase));
+
+    private void Add(Symbol symbol, IEnumerable<Uri> near)
     {
         if (_places.ContainsKey(symbol.Uri.AbsoluteUri) || symbol is VBParameterSymbol { IsImplicitMe: true })
         {
@@ -184,16 +195,11 @@ internal sealed class CompiledNames
         var written = new List<WrittenName>();
         if (symbol is WorkspaceSymbol declared)
         {
-            foreach (var site in declared.Alternatives.IsDefaultOrEmpty ? [declared] : declared.Alternatives.Prepend(declared))
+            foreach (var site in SitesOf(declared))
             {
-                if (site.DocumentUri is not { } document)
-                {
-                    continue;
-                }
-
                 foreach (var definition in site.AllDefinitions)
                 {
-                    if (NameAt(document, definition.SelectionRange.Start) is { } name && name.Name.Equals(symbol.Name, StringComparison.OrdinalIgnoreCase))
+                    if (DeclaredAt(site.DocumentUri is { } document ? [document] : near, definition.SelectionRange.Start, symbol.Name) is { } name)
                     {
                         written.Add(name);
                         if (first is null || (first.IsDead && !name.IsDead))
@@ -581,6 +587,12 @@ internal sealed class CompiledNames
 
     /// <summary>The line labels, where they are written.</summary>
     public List<WrittenName> Labels { get; } = [];
+
+    /// <summary>Whether a name of an excluded branch is that of a local its own branch declares, or another excluded one of its procedure.</summary>
+    public bool IsExcludedLocal(WrittenName name)
+        => name.IsDead && ProcedureAt(name.File, name.Start) is { } procedure
+            && Texts[name.File].Names.Any(other => other.IsDead && other.Name.Equals(name.Name, StringComparison.OrdinalIgnoreCase)
+                && other.PreviousWord.ToUpperInvariant() is "DIM" or "STATIC" or "CONST" or "REDIM" && ProcedureAt(other.File, other.Start) == procedure);
 
     private string? ProcedureAt(int file, int offset)
         => _procedures.Where(each => each.File == file && each.Start <= offset && offset <= each.End)
