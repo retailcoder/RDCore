@@ -114,8 +114,8 @@ public sealed class DefinitionsAndUses
 
     /// <summary>
     /// Whether the instruction at <paramref name="offset"/> may run code of the project, which may write any variable it can see: it calls something other than a
-    /// function of the standard library; it calls one that lets the project's code run, or that is given an object, whose default member may be the project's; it
-    /// raises an event; it is a <c>Set</c>, which may release an object; or it enumerates an object of a class that is not of the standard library.
+    /// function of the standard library; it calls one that lets the project's code run, or that is given an object, whose default member may be the project's;
+    /// it raises an event; it is a <c>Set</c>, which may release an object; or it enumerates an object of a class that is not of the standard library.
     /// </summary>
     /// <param name="offset">The offset of an instruction.</param>
     public bool MayRunProjectCode(int offset) => _finder.RunsProjectCode.Contains(offset);
