@@ -81,7 +81,7 @@ internal sealed class PortFormCommand(
             throw new ServerCommandRefusedException(refusal.Message);
         }
 
-        await ApplyAsync(file, Versioned(port.Edit, workspace, form.Part), token);
+        await ApplyAsync(file, Versioned(port.Edit, workspace, form.Part, form.Module.Document), token);
         Tell(file, port);
         return new JObject
         {
@@ -107,7 +107,7 @@ internal sealed class PortFormCommand(
 
         return FormPorter.Port(
             new FormPortRequest(form.Module, form.WrittenIn, document.Text, document.IsDirty, target => FormPorter.IsTaken(fileSystem, target.LocalPath),
-                document.Companion.IsEmpty ? null : document.Companion.ToArray()),
+                document.Companion.IsEmpty ? null : document.Companion.ToArray(), options.Value.Environment.AnsiCodePage),
             composed.Composition, composed.Modules);
     }
 
@@ -135,22 +135,25 @@ internal sealed class PortFormCommand(
 
     private static string WithOneLineEnding(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
-    // the edit, with the version of each module the client has open: it refuses the edit of one that changed since. The .rdform and the .xaml are not open.
-    private static WorkspaceEdit Versioned(WorkspaceEdit edit, RenameWorkspace workspace, RenameWorkspace.ProjectPart part)
+    // the edit, with the version of each module the client has open: it refuses the edit when one changed since. The form's code is edited under the name of
+    // the .rdform, which is not open and has no version: an edit of the .frm that changes nothing, before its rename, has the version the port was made of.
+    private static WorkspaceEdit Versioned(WorkspaceEdit edit, RenameWorkspace workspace, RenameWorkspace.ProjectPart part, WorkspaceDocument form)
     {
         var versions = part.Modules.Select(module => module.Document).Where(document => workspace.IsOpen(document.Id))
             .DistinctBy(document => document.Id.Uri).ToDictionary(document => document.Id.Uri, document => document.Version);
+        var changes = edit.DocumentChanges!.Select(change => change.TextDocumentEdit is { } edited && versions.ContainsKey(edited.TextDocument.Uri)
+            ? At(edited.TextDocument.Uri, edited.Edits)
+            : change);
         return new WorkspaceEdit
         {
-            DocumentChanges = new Container<WorkspaceEditDocumentChange>(edit.DocumentChanges!.Select(change
-                => change.TextDocumentEdit is { } edited && versions.TryGetValue(edited.TextDocument.Uri, out var version)
-                    ? new WorkspaceEditDocumentChange(new TextDocumentEdit
-                    {
-                        TextDocument = new OptionalVersionedTextDocumentIdentifier { Uri = edited.TextDocument.Uri, Version = version },
-                        Edits = edited.Edits,
-                    })
-                    : change)),
+            DocumentChanges = new Container<WorkspaceEditDocumentChange>(versions.ContainsKey(form.Id.Uri) ? changes.Prepend(At(form.Id.Uri, [])) : changes),
         };
+
+        WorkspaceEditDocumentChange At(DocumentUri document, IEnumerable<TextEdit> edits) => new(new TextDocumentEdit
+        {
+            TextDocument = new OptionalVersionedTextDocumentIdentifier { Uri = document, Version = versions[document] },
+            Edits = new TextEditContainer(edits),
+        });
     }
 
     private async Task ApplyAsync(string file, WorkspaceEdit edit, CancellationToken token)

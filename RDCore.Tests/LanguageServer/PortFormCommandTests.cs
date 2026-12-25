@@ -26,6 +26,7 @@ using RDCore.LanguageServer.Workspace.Services;
 using RDCore.Parsing;
 using RDCore.SDK.Model.AST;
 using RDCore.SDK.Model.Symbols.Abstract;
+using RDCore.SDK.Runtime;
 using RDCore.SDK.Runtime.Libraries;
 using RDCore.SDK.Runtime.StdLib;
 using RDCore.SDK.Semantics.Refactoring;
@@ -64,6 +65,7 @@ public sealed class PortFormCommandTests
     private readonly List<WorkspaceDocument> _held = [];
     private readonly List<WorkspaceEdit> _sent = [];
     private Func<ApplyWorkspaceEditResponse> _answer = () => new ApplyWorkspaceEditResponse { Applied = true };
+    private int _codePage = ModuleFileText.DefaultAnsiCodePage;
 
     public PortFormCommandTests()
     {
@@ -117,11 +119,11 @@ public sealed class PortFormCommandTests
 
     // a document of the project, and its file: the bytes given, or the text as Office writes it.
     private void Hold(string name, string text, int version = 1, bool open = true, bool saved = true, byte[]? file = null,
-        Func<ModuleParseResult, ModuleParseResult>? parsed = null)
+        Func<ModuleParseResult, ModuleParseResult>? parsed = null, byte[]? companion = null)
     {
-        var document = new WorkspaceDocument(name, Root, text, version) { IsDirty = !saved };
+        var document = new WorkspaceDocument(name, Root, text, version) { IsDirty = !saved, Companion = companion };
         var uri = document.Id.Uri.ToUri();
-        var parse = new ModuleParser().Parse(uri, text) with { Designer = FormDesigner.Read(name, text, default, out _) };
+        var parse = new ModuleParser().Parse(uri, text) with { Designer = FormDesigner.Read(name, text, companion, out _) };
         _held.Add(document);
         _documents.TryGetDocument(uri, out Arg.Any<WorkspaceDocument>()).Returns(call => { call[1] = document; return true; });
         _documents.IsOpen(document.Id).Returns(open);
@@ -131,7 +133,10 @@ public sealed class PortFormCommandTests
 
     private PortFormCommand Sut(IClientEdits? client = null, ILanguageServerFacade? server = null)
     {
-        var options = Options.Create(new SdkAppOptions { Workspace = new SdkWorkspaceOptions { WorkspaceUri = Root, Language = "vba" } });
+        var options = Options.Create(new SdkAppOptions
+        {
+            Workspace = new SdkWorkspaceOptions { WorkspaceUri = Root, Language = "vba" }, Environment = new SdkEnvironmentOptions { AnsiCodePage = _codePage },
+        });
         var libraries = Substitute.For<IReferencedLibraryService>();
         libraries.SymbolsUnder(Arg.Any<Uri>()).Returns(call => Libraries.GetOrAdd(call.Arg<Uri>().AbsoluteUri, _ => [.. new LibrarySymbolProvider(call.Arg<Uri>(),
             ReferencedLibraries.Load(PlatformLibraries.With(new InMemoryLibrarySource()), ["VB"], [StandardLibrary.LibraryName]), true).ProvideSymbols()]));
@@ -162,18 +167,73 @@ public sealed class PortFormCommandTests
         _ = await PortAsync();
 
         var changes = _sent.Single().DocumentChanges!.ToArray();
-        Assert.IsTrue(changes[0].IsRenameFile);
-        Assert.AreEqual("Board.frm", FileOf(changes[0].RenameFile!.OldUri));
-        Assert.AreEqual("Board.rdform", FileOf(changes[0].RenameFile!.NewUri));
+        Assert.IsTrue(changes[1].IsRenameFile);
+        Assert.AreEqual("Board.frm", FileOf(changes[1].RenameFile!.OldUri));
+        Assert.AreEqual("Board.rdform", FileOf(changes[1].RenameFile!.NewUri));
         Assert.AreEqual("Board.xaml", FileOf(changes.Single(change => change.IsCreateFile).CreateFile!.Uri));
         var edited = changes.Where(change => change.IsTextDocumentEdit).Select(change => change.TextDocumentEdit!).ToArray();
         CollectionAssert.AreEquivalent(
-            new (string, int?)[] { ("Board.rdform", null), ("Board.xaml", null), ("Module1.bas", 7), ("Module2.bas", null) },
+            new (string, int?)[] { ("Board.frm", 3), ("Board.rdform", null), ("Board.xaml", null), ("Module1.bas", 7), ("Module2.bas", null) },
             edited.Select(each => (FileOf(each.TextDocument.Uri), each.TextDocument.Version)).ToArray());
         foreach (var module in edited.Where(each => FileOf(each.TextDocument.Uri).EndsWith(".bas", StringComparison.Ordinal)))
         {
             Assert.AreEqual("8", module.Edits.Single().NewText, "120 twips are 8 pixels");
         }
+    }
+
+    // the form's code is edited as the .rdform's, which has no version: only an edit of the .frm, before its rename, says which text the port is of.
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task TheForm_IsNamedAtItsVersionBeforeItsRename_WhenTheClientHasItOpen(bool open)
+    {
+        Hold("Board.frm", Board(), version: 3, open: open);
+
+        _ = await PortAsync();
+
+        var before = _sent.Single().DocumentChanges!.TakeWhile(change => !change.IsRenameFile).Select(change => change.TextDocumentEdit!).ToArray();
+        CollectionAssert.AreEqual(
+            open ? new (string, int?)[] { ("Board.frm", 3) } : [], before.Select(each => (FileOf(each.TextDocument.Uri), each.TextDocument.Version)).ToArray());
+        Assert.IsTrue(before.All(each => !each.Edits.Any()), "it changes nothing");
+    }
+
+    // a form whose .frx has the items of a list, at 0, and what is after them: a chart's data.
+    private static readonly string BoardWithAFrx = Lines(
+        "VERSION 5.00", "Begin VB.Form Board ", "   Begin VB.ListBox lstBoats ", "      List            =   \"Board.frx\":0000", "   End", "{0}End",
+        "Attribute VB_Name = \"Board\"", "Option Explicit");
+
+    private static byte[] ItemsOf(string item, int codePage)
+    {
+        var written = CodePageEncoding.Of(codePage).GetBytes(item);
+        return [1, 0, 0, 0, (byte)written.Length, 0, .. written];
+    }
+
+    [TestMethod]
+    public async Task TheTextsOfAFrx_AreReadInTheEnvironmentsCodePage()
+    {
+        _codePage = 1251;
+        Hold("Board.frm", string.Format(BoardWithAFrx, string.Empty), companion: ItemsOf("Привет", 1251));
+
+        _ = await PortAsync();
+
+        var xaml = _sent.Single().DocumentChanges!.Single(change => change.TextDocumentEdit is { } edit && FileOf(edit.TextDocument.Uri) == "Board.xaml");
+        StringAssert.Contains(xaml.TextDocumentEdit!.Edits.Single().NewText, "Привет");
+    }
+
+    [TestMethod]
+    public async Task AFrxThatIsKept_IsAWarningOfThePort_ThatNamesItAndTheControl()
+    {
+        const string chart = "   Begin MSChart20Lib.MSChart Chart1 \r\n      OleObjectBlob   =   \"Board.frx\":000B\r\n   End\r\n";
+        Hold("Board.frm", string.Format(BoardWithAFrx, chart), companion: [.. ItemsOf("Gulls", 1252), 1, 2, 3, 4]);
+
+        var answer = await PortAsync();
+
+        Assert.IsFalse(_sent.Single().DocumentChanges!.Any(change => change.IsDeleteFile));
+        var warnings = Told<LogMessageParams>().Where(message => message.Type == MessageType.Warning).Select(message => message.Message).ToArray();
+        Assert.IsTrue(warnings.Any(warning => warning.Contains("Board.frx", StringComparison.Ordinal) && warning.Contains("Chart1", StringComparison.Ordinal)),
+            string.Join(" || ", warnings));
+        Assert.AreEqual(FormPortText.Ported("Board.frm", warnings.Length), Told<ShowMessageParams>().Single().Message, "it is counted");
+        Assert.IsTrue(answer!["notices"]!.Any(notice => notice["code"]!.Value<string>() == "portForm.companionKept"));
     }
 
     [TestMethod]
@@ -385,7 +445,9 @@ public sealed class PortFormCommandTests
             Command = ServerCommands.PortForm, Arguments = Named("Board.frm"),
         }).Returning<JToken>(timeout.Token);
 
-        Assert.AreEqual("Board.rdform", FileOf(applied.Single().Edit.DocumentChanges!.First().RenameFile!.NewUri));
+        var changes = applied.Single().Edit.DocumentChanges!.ToArray();
+        Assert.AreEqual(1, changes[0].TextDocumentEdit!.TextDocument.Version, "the .frm's, whose edit is sent though it changes nothing");
+        Assert.AreEqual("Board.rdform", FileOf(changes[1].RenameFile!.NewUri));
         Assert.IsTrue(answer["notices"]!.Any(notice => notice["code"]!.Value<string>()!.StartsWith("portForm.", StringComparison.Ordinal)));
     }
 }
