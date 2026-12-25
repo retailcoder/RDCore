@@ -1,5 +1,6 @@
 ﻿using RDCore.Runtime.LanguageCore.Instructions;
 using RDCore.Runtime.LanguageCore.Plans;
+using RDCore.Runtime.LanguageCore.Static;
 using RDCore.Runtime.LanguageCore.StdLib;
 using RDCore.Runtime.LanguageCore.StdLib.Abstract;
 using RDCore.SDK.Model;
@@ -64,23 +65,47 @@ public static class VariantSubtypeAnalysis
         ImmutableDictionary<SyntaxNodeId, bool> Concatenations);
 
     /// <summary>
-    /// Finds the subtypes of the procedure's <c>Variant</c> automatic locals, and its concatenations.
+    /// A procedure of a module, for <see cref="OfModule"/>.
+    /// </summary>
+    /// <param name="Model">What the static pass found out about the body.</param>
+    /// <param name="Accesses">The definitions and uses of its variables.</param>
+    /// <param name="VariantLocals">Its automatic local variables that are declared <c>Variant</c>, and are not arrays.</param>
+    /// <param name="AutomaticLocals">All of its automatic local variables, which hold their initial value when it starts.</param>
+    public sealed record class Procedure(
+        ProcedureSemanticModel Model, DefinitionsAndUses Accesses, IReadOnlySet<SemanticId> VariantLocals, IReadOnlySet<SemanticId> AutomaticLocals);
+
+    /// <summary>
+    /// Finds the subtypes of one procedure's <c>Variant</c> automatic locals, and its concatenations. What a variable of the module holds is only known
+    /// where the procedure gives it.
     /// </summary>
     /// <param name="model">What the static pass found out about the body.</param>
     /// <param name="instructions">The lowered body.</param>
     /// <param name="scopes">The scopes of the workspace, which tell what kind of variable each binding is.</param>
     /// <param name="variantLocals">The automatic local variables of the procedure that are declared <c>Variant</c>, and are not arrays.</param>
-    /// <param name="automaticLocals">
-    /// All of its automatic local variables, which hold their initial value when it starts; <paramref name="variantLocals"/> when it is not given, and the
-    /// initial value of any other is then not known.
-    /// </param>
-    /// <param name="accesses">The definitions and uses of its variables, when they are already known.</param>
     /// <returns>What was found; empty when nothing could be established.</returns>
-    public static Result Of(
-        ProcedureSemanticModel model, InstructionList instructions, ScopeTree scopes, IReadOnlySet<SemanticId> variantLocals,
-        IReadOnlySet<SemanticId>? automaticLocals = null, DefinitionsAndUses? accesses = null)
+    public static Result Of(ProcedureSemanticModel model, InstructionList instructions, ScopeTree scopes, IReadOnlySet<SemanticId> variantLocals)
     {
-        accesses ??= DefinitionsAndUses.Of(instructions, model, scopes);
+        var procedure = new Procedure(model, DefinitionsAndUses.Of(instructions, model, scopes), variantLocals, variantLocals);
+        return Of(procedure, ValuesOf(procedure, scopes, new ModuleValues(scopes, isWhole: false)));
+    }
+
+    /// <summary>
+    /// Finds the subtypes of the <c>Variant</c> automatic locals of each procedure of a module, and its concatenations. Only the module's code writes its
+    /// <c>Private</c> variables: where other code may have run, one holds what any procedure of the module gives it, or its initial <c>Empty</c>.
+    /// </summary>
+    /// <param name="procedures">Every procedure of the module.</param>
+    /// <param name="scopes">The scopes of the workspace, which tell what kind of variable each binding is.</param>
+    /// <returns>What was found of each, in the order they are given in.</returns>
+    public static ImmutableArray<Result> OfModule(IReadOnlyList<Procedure> procedures, ScopeTree scopes)
+    {
+        var module = new ModuleValues(scopes, isWhole: procedures.All(procedure => procedure.Model.IsFullyAnalyzed));
+        var values = procedures.Select(procedure => ValuesOf(procedure, scopes, module)).ToArray();
+        return [.. procedures.Zip(values, Of)];
+    }
+
+    private static ValueSubtypes ValuesOf(Procedure procedure, ScopeTree scopes, ModuleValues module)
+    {
+        var (model, accesses, variantLocals, automaticLocals) = procedure;
         bool IsVariant(SyntaxNode expression)
             => model.Expressions.TryGetValue(expression.Identity, out var fact) && fact.DeclaredType is VBVariantType;
 
@@ -89,12 +114,19 @@ public static class VariantSubtypeAnalysis
         if (model.IsFullyAnalyzed && (variantLocals.Count > 0 || accesses.Additions.Any(each => IsVariant(each.Addition))
             || accesses.Definitions.Any(definition => definition is { Kind: VariableDefinitionKind.Assignment, Expression: { } target } && IsVariant(target))))
         {
-            var graph = ControlFlowGraph.Of(instructions, model);
+            var graph = ControlFlowGraph.Of(accesses.Instructions, model);
             states = graph.Imprecision.HasFlag(ControlFlowImprecision.UnresolvedJump) ? null : ErrorHandlingStates.Of(graph);
         }
 
-        var values = new ValueSubtypes(model, accesses, states, automaticLocals ?? variantLocals,
-            scopes.TryGetScope(model.Procedure.Uri, out var scope) ? scope.EnclosingModuleDirectives()?.Base ?? 0 : 0);
+        var values = new ValueSubtypes(model, accesses, states, automaticLocals,
+            scopes.TryGetScope(model.Procedure.Uri, out var scope) ? scope.EnclosingModuleDirectives()?.Base ?? 0 : 0, module);
+        module.Procedures.Add(values);
+        return values;
+    }
+
+    private static Result Of(Procedure procedure, ValueSubtypes values)
+    {
+        var (model, accesses, variantLocals, _) = procedure;
         var concatenations = ImmutableDictionary.CreateBuilder<SyntaxNodeId, bool>();
         // in the order of the instructions, and from the last within each: each addition finds what the ones before it, and those it is made of, give.
         foreach (var (offset, addition) in accesses.Additions.Reverse().OrderBy(each => each.Offset))
@@ -107,7 +139,7 @@ public static class VariantSubtypeAnalysis
 
         var reads = new List<VariantReadFact>();
         var readSubtypes = ImmutableDictionary.CreateBuilder<SyntaxNodeId, VBType>();
-        if (states is null)
+        if (values.States is not { } states)
         {
             return new Result([], readSubtypes.ToImmutable(), ImmutableDictionary<SemanticId, VariantSubtypes>.Empty, concatenations.ToImmutable());
         }
@@ -116,13 +148,14 @@ public static class VariantSubtypeAnalysis
         {
             // a write to a part of the variable reads the rest of it, and passing it by reference may be how it is given a value: neither reads its subtype.
             var isLocal = variantLocals.Contains(use.Variable);
-            if (use.Expression is not SimpleNameExpressionNode name || !isLocal && !IsVariant(name)
+            if (use.Expression is not SimpleNameExpressionNode name
+                || !isLocal && model.Expressions.GetValueOrDefault(name.Identity)?.DeclaredType is not VBVariantType
                 || accesses.DefinitionsAt(use.Offset).Any(definition => definition.Variable == use.Variable && !definition.IsComplete))
             {
                 continue;
             }
 
-            var (definitions, held) = values.ReadOf(use.Variable, use.Offset);
+            var (definitions, isGivenHere, held) = values.ReadOf(use.Variable, use.Offset);
             var read = VariantSubtypes.OfTypes(held.Listed());
             if (isLocal)
             {
@@ -131,7 +164,7 @@ public static class VariantSubtypeAnalysis
 
             // an evaluation in written order holds, at the read, what the last definition written before it left. When the subtype is not known, that is the best
             // there is where that one alone reaches the read, and of a variable that code of another procedure may write.
-            if (!read.IsComplete && (!isLocal || definitions is [var only] && only == accesses.Definitions
+            if (!isLocal && !isGivenHere || !read.IsComplete && (!isLocal || definitions is [var only] && only == accesses.Definitions
                 .Where(definition => definition.Variable == use.Variable && definition.Offset < use.Offset)
                 .MaxBy(definition => definition.Offset)))
             {
@@ -182,47 +215,53 @@ public static class VariantSubtypeAnalysis
         public IEnumerable<VBType?> Listed() => IsComplete && Types.Length > 0 ? Types : Types.Append<VBType?>(null);
     }
 
-    // the subtypes of the values of a procedure's expressions. A read is what the definitions that reach it give, and a definition what the reads in its value
-    // give: a loop makes them go round, and they are found again until none has more. Without states, no path is known, and no variable's value is.
-    private sealed class ValueSubtypes(
-        ProcedureSemanticModel model, DefinitionsAndUses accesses, ErrorHandlingStates? states, IReadOnlySet<SemanticId> automaticLocals, int optionBase)
+    // the subtypes a part of a variable has at a place, as found so far, and the definitions that give it them there; areAll when nothing else does.
+    private sealed class Read(IReadOnlyList<VariableDefinition> definitions, bool areAll)
     {
-        // the most steps into a variable that are followed: v = v(0) in a loop goes one deeper every time.
-        private const int Depth = 8;
+        public IReadOnlyList<VariableDefinition> Definitions => definitions;
+        public bool AreAll => areAll;
+        public Held Held { get; set; } = Held.Nothing;
+        public int Round { get; set; }
+    }
 
-        private readonly Dictionary<(int Offset, SemanticId Variable, string Path), Read> _reads = [];
-        private readonly Dictionary<SyntaxNodeId, Held> _additions = [];
-        private readonly Lazy<Dictionary<SyntaxNodeId, ArgumentFact>> _arguments = new(
-            () => model.Arguments.DistinctBy(argument => argument.Argument).ToDictionary(argument => argument.Argument));
+    // what the procedures of a module share: the rounds their values are found in, and what the module's code may leave in its Private variables. isWhole when
+    // every write of the module is known.
+    private sealed class ModuleValues(ScopeTree scopes, bool isWhole)
+    {
+        // null for a variable that other code may write.
+        private readonly Dictionary<(SemanticId Variable, string Path), Read?> _left = [];
+        private ILookup<SemanticId, (ValueSubtypes Procedure, VariableDefinition Definition)>? _writes;
 
         // the rounds that ended with nothing more to find: what they read is final.
         private readonly HashSet<int> _settled = [];
-
         private int _round;
         private bool _isStale;
 
-        private sealed class Read(IReadOnlyList<VariableDefinition> definitions, bool areAll)
+        public List<ValueSubtypes> Procedures { get; } = [];
+
+        // what the variable may hold where other code may have run: what any procedure gives it, or its initial Empty.
+        public Held LeftIn(VariablePart part)
         {
-            public IReadOnlyList<VariableDefinition> Definitions => definitions;
-            public bool AreAll => areAll;
-            public Held Held { get; set; } = Held.Nothing;
-            public int Round { get; set; }
+            if (!_left.TryGetValue((part.Variable, KeyOf(part)), out var read))
+            {
+                var isPrivate = isWhole && FlowSymbols.SymbolOf(scopes, part.Variable) is not VBLocalVariableSymbol and var symbol
+                    && AssignedClasses.IsAssignedInModuleOnly(symbol);
+                _left.Add((part.Variable, KeyOf(part)), read = isPrivate ? new Read([], areAll: true) : null);
+            }
+
+            if (read is null)
+            {
+                return Held.NotKnown;
+            }
+
+            _writes ??= Procedures.SelectMany(procedure => procedure.Writes.Select(write => (procedure, write))).ToLookup(each => each.write.Variable);
+            return Found(read, () => _writes[part.Variable].Where(write => part.WrittenAt(write.Definition.Path).MayOverlap).Aggregate(
+                Held.Of(VBEmptyType.TypeInfo), (all, write) => all.Or(write.Procedure.GivenBy(write.Definition, part.Path))));
         }
 
-        // MS-VBAL §5.6.9.3.2; RD-VBAL §5.6.9.3.2: the addition is a concatenation when it is of every two subtypes its operands may have.
-        public bool IsConcatenation(VBBinaryOperatorExpressionNode addition, int offset)
-            => (_additions[addition.Identity] = Settled(() => HeldBy(addition, [], offset))) is { IsComplete: true, Types: [VBStringType] };
+        public static string KeyOf(VariablePart part) => string.Concat(part.Path.Select(step => step ?? "()"));
 
-        public (IReadOnlyList<VariableDefinition> Definitions, Held Held) ReadOf(SemanticId variable, int offset)
-        {
-            var whole = new VariablePart(variable, []);
-            var held = Settled(() => HeldBy(whole, offset));
-            return (_reads[(offset, variable, string.Empty)].Definitions, held);
-        }
-
-        public Held GivenBy(VariableDefinition definition) => Settled(() => GivenBy(definition, []));
-
-        private Held Settled(Func<Held> find)
+        public Held Settled(Func<Held> find)
         {
             Held held;
             do
@@ -236,23 +275,8 @@ public static class VariantSubtypeAnalysis
             return held;
         }
 
-        private Held HeldBy(VariablePart part, int offset)
+        public Held Found(Read read, Func<Held> find)
         {
-            if (states is null || part.Path.Length > Depth)
-            {
-                return Held.NotKnown;
-            }
-
-            var key = (offset, part.Variable, string.Concat(part.Path.Select(step => step ?? "()")));
-            if (!_reads.TryGetValue(key, out var read))
-            {
-                var (definitions, areAll) = DefinitionsOf(part, offset);
-                // an argument the instruction itself passes by reference may be written before the variable is read.
-                areAll &= !accesses.DefinitionsAt(offset).Any(definition => definition.Variable == part.Variable && IsArgument(definition)
-                    && part.WrittenAt(definition.Path).MayOverlap && !IsLibraryArgument(definition));
-                _reads.Add(key, read = new Read(definitions, areAll));
-            }
-
             if (read.Round == _round || _settled.Contains(read.Round))
             {
                 return read.Held;
@@ -265,7 +289,7 @@ public static class VariantSubtypeAnalysis
             }
 
             read.Round = _round;
-            var held = read.Definitions.Aggregate(read.AreAll ? read.Held : read.Held.Or(Held.NotKnown), (all, definition) => all.Or(GivenBy(definition, part.Path)));
+            var held = read.Held.Or(find());
             if (held.IsMoreThan(read.Held))
             {
                 read.Held = held;
@@ -273,6 +297,61 @@ public static class VariantSubtypeAnalysis
             }
 
             return held;
+        }
+    }
+
+    // the subtypes of the values of a procedure's expressions. A read is what the definitions that reach it give, and a definition what the reads in its value
+    // give: a loop makes them go round, and they are found again until none has more. Without states, no path is known, and no variable's value is.
+    private sealed class ValueSubtypes(
+        ProcedureSemanticModel model, DefinitionsAndUses accesses, ErrorHandlingStates? states, IReadOnlySet<SemanticId> automaticLocals, int optionBase,
+        ModuleValues module)
+    {
+        // the most steps into a variable that are followed: v = v(0) in a loop goes one deeper every time.
+        private const int Depth = 8;
+
+        private readonly Dictionary<(int Offset, SemanticId Variable, string Path), Read> _reads = [];
+        private readonly Dictionary<SyntaxNodeId, Held> _additions = [];
+        private readonly Lazy<Dictionary<SyntaxNodeId, ArgumentFact>> _arguments = new(
+            () => model.Arguments.DistinctBy(argument => argument.Argument).ToDictionary(argument => argument.Argument));
+
+        public ErrorHandlingStates? States => states;
+
+        public IEnumerable<VariableDefinition> Writes => accesses.Definitions.Where(definition => definition.Kind is not VariableDefinitionKind.Entry);
+
+        // MS-VBAL §5.6.9.3.2; RD-VBAL §5.6.9.3.2: the addition is a concatenation when it is of every two subtypes its operands may have.
+        public bool IsConcatenation(VBBinaryOperatorExpressionNode addition, int offset)
+            => (_additions[addition.Identity] = module.Settled(() => HeldBy(addition, [], offset))) is { IsComplete: true, Types: [VBStringType] };
+
+        // isGivenHere: whether the procedure itself gives the variable every value it may have there.
+        public (IReadOnlyList<VariableDefinition> Definitions, bool IsGivenHere, Held Held) ReadOf(SemanticId variable, int offset)
+        {
+            var whole = new VariablePart(variable, []);
+            var held = module.Settled(() => HeldBy(whole, offset));
+            var read = _reads[(offset, variable, string.Empty)];
+            return (read.Definitions, read.AreAll && read.Definitions.All(definition => definition.Kind is not VariableDefinitionKind.Entry), held);
+        }
+
+        public Held GivenBy(VariableDefinition definition) => module.Settled(() => GivenBy(definition, []));
+
+        private Held HeldBy(VariablePart part, int offset)
+        {
+            if (states is null || part.Path.Length > Depth)
+            {
+                return Held.NotKnown;
+            }
+
+            var key = (offset, part.Variable, ModuleValues.KeyOf(part));
+            if (!_reads.TryGetValue(key, out var read))
+            {
+                var (definitions, areAll) = DefinitionsOf(part, offset);
+                // an argument the instruction itself passes by reference may be written before the variable is read.
+                areAll &= !accesses.DefinitionsAt(offset).Any(definition => definition.Variable == part.Variable && IsArgument(definition)
+                    && part.WrittenAt(definition.Path).MayOverlap && !IsLibraryArgument(definition));
+                _reads.Add(key, read = new Read(definitions, areAll));
+            }
+
+            return module.Found(read, () => read.Definitions.Aggregate(
+                read.AreAll ? Held.Nothing : module.LeftIn(part), (all, definition) => all.Or(GivenBy(definition, part.Path))));
         }
 
         private (IReadOnlyList<VariableDefinition> Definitions, bool AreAll) DefinitionsOf(VariablePart part, int offset)
@@ -289,11 +368,12 @@ public static class VariantSubtypeAnalysis
                && argument is { IsLibrary: true, Mechanism: ParameterKind.ExplicitByVal };
 
         // the subtypes a definition gives the part of its variable at a path.
-        private Held GivenBy(VariableDefinition definition, ImmutableArray<string?> path)
+        public Held GivenBy(VariableDefinition definition, ImmutableArray<string?> path)
         {
             if (definition.Kind is VariableDefinitionKind.Entry)
             {
-                return definition.Variable == model.Procedure || automaticLocals.Contains(definition.Variable) ? Held.Of(VBEmptyType.TypeInfo) : Held.NotKnown;
+                return definition.Variable == model.Procedure || automaticLocals.Contains(definition.Variable) ? Held.Of(VBEmptyType.TypeInfo)
+                    : module.LeftIn(new VariablePart(definition.Variable, path));
             }
 
             if (IsLibraryArgument(definition))
@@ -487,7 +567,10 @@ public static class VariantSubtypeAnalysis
             }
 
             // any other is Null when an argument it takes as a Variant is; one it takes as another type cannot be (error 94).
-            if (arguments.Any(argument => argument is not MissingArgumentNode && IsTakenAsVariant(argument) && HeldBy(argument, [], offset).MayBeNull))
+            // Format gives a text for a value that is Null.
+            var formatted = name == "STRINGS.FORMAT" ? Argument(0, "expression") : null;
+            if (arguments.Any(argument => argument is not MissingArgumentNode && !ReferenceEquals(argument, formatted) && IsTakenAsVariant(argument)
+                && HeldBy(argument, [], offset).MayBeNull))
             {
                 return Held.NotKnown;
             }

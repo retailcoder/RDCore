@@ -81,7 +81,11 @@ public sealed class ReachingDefinitions
     {
         var found = new HashSet<VariableDefinition>((IEqualityComparer<VariableDefinition>)ReferenceEqualityComparer.Instance);
         var areAll = !(isSeenByCallees && accesses.MayRunProjectCode(node));
-        var visited = new HashSet<int> { node };
+        // the walk is made for each read of a body, and may go through all of it: an instruction that writes nothing of the part costs no allocation.
+        var visited = new bool[states.Edges.Count];
+        visited[node] = true;
+        Func<VariableDefinition, bool> isReplacing =
+            definition => definition.Variable == part.Variable && definition.ReplacesPart && part.WrittenAt(definition.Path).Covers;
         var pending = new Stack<int>([node]);
         while (pending.TryPop(out var at))
         {
@@ -90,19 +94,29 @@ public sealed class ReachingDefinitions
                 found.UnionWith(accesses.DefinitionsAt(-1).Where(definition => definition.Variable == part.Variable));
             }
 
-            foreach (var edge in states.Edges.PredecessorsOf(at).Where(edge => !states.At(edge.From).IsEmpty))
+            foreach (var edge in states.Edges.PredecessorsOf(at))
             {
+                if (states.At(edge.From).IsEmpty)
+                {
+                    continue;
+                }
+
                 // what an instruction that completes assigns, it assigns last: v = F(v) replaces what F wrote to its argument.
-                var written = accesses.DefinitionsAt(edge.From)
-                    .Where(definition => definition.Variable == part.Variable && part.WrittenAt(definition.Path).MayOverlap).ToArray();
-                var replacing = edge.Kind is ControlFlowEdgeKind.Error ? []
-                    : written.Where(definition => definition.ReplacesPart && part.WrittenAt(definition.Path).Covers).ToArray();
-                found.UnionWith(replacing.Length > 0 ? replacing : written);
-                if (replacing.Length == 0)
+                var isReplaced = edge.Kind is not ControlFlowEdgeKind.Error && accesses.DefinitionsAt(edge.From).Any(isReplacing);
+                foreach (var definition in accesses.DefinitionsAt(edge.From))
+                {
+                    if (isReplaced ? isReplacing(definition) : definition.Variable == part.Variable && part.WrittenAt(definition.Path).MayOverlap)
+                    {
+                        found.Add(definition);
+                    }
+                }
+
+                if (!isReplaced)
                 {
                     areAll &= !(isSeenByCallees && accesses.MayRunProjectCode(edge.From));
-                    if (visited.Add(edge.From))
+                    if (!visited[edge.From])
                     {
+                        visited[edge.From] = true;
                         pending.Push(edge.From);
                     }
                 }

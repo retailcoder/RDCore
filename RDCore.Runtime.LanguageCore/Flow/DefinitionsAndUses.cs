@@ -44,7 +44,7 @@ namespace RDCore.Runtime.LanguageCore.Flow;
 /// </remarks>
 public sealed class DefinitionsAndUses
 {
-    private readonly ILookup<int, VariableDefinition> _definitionsAt;
+    private readonly ImmutableArray<ImmutableArray<VariableDefinition>> _definitionsAt;
     private readonly ILookup<int, VariableUse> _usesAt;
     private readonly Finder _finder;
 
@@ -58,7 +58,9 @@ public sealed class DefinitionsAndUses
         Uses = uses;
         OutliveTheActivation = outliveTheActivation;
         Variables = [.. definitions.Select(definition => definition.Variable)];
-        _definitionsAt = definitions.ToLookup(definition => definition.Offset);
+        // from the start of the activation, -1, to the exit, one past the last instruction.
+        var definitionsAt = definitions.ToLookup(definition => definition.Offset);
+        _definitionsAt = [.. Enumerable.Range(-1, instructions.Items.Length + 2).Select(offset => definitionsAt[offset].ToImmutableArray())];
         _usesAt = uses.ToLookup(use => use.Offset);
     }
 
@@ -92,7 +94,7 @@ public sealed class DefinitionsAndUses
     /// The definitions of the instruction at <paramref name="offset"/>; <c>-1</c> for those at the start of the activation.
     /// </summary>
     /// <param name="offset">The offset of an instruction.</param>
-    public IEnumerable<VariableDefinition> DefinitionsAt(int offset) => _definitionsAt[offset];
+    public ImmutableArray<VariableDefinition> DefinitionsAt(int offset) => _definitionsAt[offset + 1];
 
     /// <summary>
     /// The uses of the instruction at <paramref name="offset"/>.
@@ -174,11 +176,19 @@ public sealed class DefinitionsAndUses
             => variable != model.Procedure && SymbolOf(variable) is not VBLocalVariableSymbol { IsStatic: false };
 
         // whether the statement may run code of another procedure: a call of any kind, an event raised, an object created, or released by a Set, a collection
-        // enumerated.
+        // enumerated, a value given to or taken from an object.
         private bool RunsCode(StatementNode statement)
             => statement is CallStatementNode or ForEachStatementNode or KeywordStatementNode { Token: Tokens.RaiseEvent } or AssignmentStatementNode { Kind: AssignmentKind.Set }
+               || RunsDefaultMember(statement)
                || ExpressionsOf(statement).SelectMany(expression => (IEnumerable<SyntaxNode>)[expression, .. FlowSymbols.ExpressionsOf(expression)])
                    .Any(RunsCode);
+
+        // MS-VBAL §5.4.3.8, §5.6.2.3: a Let-assignment to an object, or of one, is of its default member. The class of the object alone says so: the fact of a
+        // plain name has no flag for it.
+        private bool RunsDefaultMember(StatementNode statement)
+            => statement is AssignmentStatementNode { Kind: not AssignmentKind.Set } assignment
+               && ((ExpressionNode[])[assignment.Target, assignment.Value])
+                   .Any(expression => TypeOf(expression) is VBObjectType or VBClassType && !IsOfTheLibrary(expression));
 
         private bool RunsCode(SyntaxNode node)
             => node is NewExpressionNode
@@ -194,7 +204,8 @@ public sealed class DefinitionsAndUses
             KeywordStatementNode { Token: Tokens.RaiseEvent } or AssignmentStatementNode { Kind: AssignmentKind.Set } => true,
             CallStatementNode { Callee: not IndexExpressionNode } call when !CallsTheLibrary(call.Callee, call.Arguments) => true,
             ForEachStatementNode loop when TypeOf(loop.CollectionExpression) is not VBArrayType && !IsOfTheLibrary(loop.CollectionExpression) => true,
-            _ => ExpressionsOf(statement).SelectMany(expression => (IEnumerable<SyntaxNode>)[expression, .. FlowSymbols.ExpressionsOf(expression)])
+            _ => RunsDefaultMember(statement)
+                || ExpressionsOf(statement).SelectMany(expression => (IEnumerable<SyntaxNode>)[expression, .. FlowSymbols.ExpressionsOf(expression)])
                 .Any(node => RunsCode(node) && !IsOwnResult(node) && !CallsTheLibrary(node, node is IndexExpressionNode index ? index.Arguments : [])),
         };
 

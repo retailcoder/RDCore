@@ -3,6 +3,7 @@ using RDCore.Diagnostics.Analyzers;
 using RDCore.Parsing;
 using RDCore.Tests.Cli;
 using RDCore.SDK.Extensibility.Diagnostics;
+using RDCore.SDK.Model.Symbols;
 using RDCore.Diagnostics;
 
 namespace RDCore.Tests.Diagnostics;
@@ -16,10 +17,10 @@ public sealed class OperatorFactAnalyzerTests
     private static Task<AnalyzerFinding[]> FindAsync(IModuleAnalyzer analyzer, string parameters, params string[] body)
         => FindInAsync(analyzer, $"Attribute VB_Name = \"Program\"\r\nOption Explicit\r\nPublic Sub Main({parameters})\r\n{string.Join("\r\n", body)}\r\nEnd Sub\r\n");
 
-    private static async Task<AnalyzerFinding[]> FindInAsync(IModuleAnalyzer analyzer, string source)
+    private static async Task<AnalyzerFinding[]> FindInAsync(IModuleAnalyzer analyzer, string source, params (string Name, string Source)[] classes)
     {
         var uri = new Uri(Path.Combine(ModuleWorkspace.Root, "Program.bas"));
-        var module = (await ModuleWorkspace.SemanticsAsync([], source)).Modules.Single();
+        var module = (await ModuleWorkspace.SemanticsAsync(classes, source)).Modules.Single(module => SymbolUri.ModuleNameOf(module.Module) == "Program");
         Assert.IsTrue(module.Procedures.All(procedure => procedure.Runtime is not null), "the code compiles, and was evaluated");
 
         return [.. analyzer.Analyze(new ModuleAnalysisContext(uri, new ModuleParser().Parse(uri, source), module))];
@@ -102,6 +103,13 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("ReDim v(2) ;; v(0) = \"a\" ;; r = v(0) + text", DisplayName = "an element of an array a variable holds")]
     [DataRow("For i = 1 To 3 ;; ReDim v(2) ;; v(0) = \"a\" ;; r = v(0) + text ;; Next", DisplayName = "an element of an array a loop makes again")]
     [DataRow("v = Array(\"a\", 5) ;; r = v(0) + text", DisplayName = "an element of an Array that is a text")]
+    [DataRow("told = \"a\" ;; Set person = Nothing ;; r = told + text", DisplayName = "a Private variable the module gives texts, after a Set")]
+    [DataRow("told = \"a\" ;; MsgBox text ;; r = told + text", DisplayName = "a Private variable the module gives texts, after a MsgBox")]
+    [DataRow("told = \"a\" ;; r = CStr(ReadTotal(i)) & (told + text)", DisplayName = "a Private variable the module gives texts, after a call")]
+    [DataRow("told = \"a\" ;; person = \"x\" ;; r = told + text", DisplayName = "a Private variable the module gives texts, after a default Property Let")]
+    [DataRow("r = told + text", DisplayName = "a Private variable another procedure gives texts")]
+    [DataRow("labels(1) = \"a\" ;; MsgBox text ;; r = labels(1) + text", DisplayName = "an element of a Private array the module gives texts")]
+    [DataRow("r = Format(given, \"0.00\") + text", DisplayName = "Format of a value that may be Null")]
     public async Task AVariantThatCanOnlyHoldAStringOrEmpty_PlusAString_IsAConcatenation(string statements)
     {
         var findings = await FindAsync(statements);
@@ -149,17 +157,28 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("r = IIf(i = 1, 1, \"a\") + text", DisplayName = "IIf of a number and a text")]
     [DataRow("r = Choose(i, \"a\", \"b\") + text", DisplayName = "Choose, which gives Null past its last")]
     [DataRow("v = Array(\"a\", 5) ;; r = v(i) + text", DisplayName = "any element of an Array, one of them a number")]
+    [DataRow("held = \"a\" ;; Set person = Nothing ;; r = held + text", DisplayName = "a Private variable another procedure gives a number, after a Set")]
+    [DataRow("passed = \"a\" ;; MsgBox text ;; r = passed + text", DisplayName = "a Private variable another procedure passes ByRef")]
+    [DataRow("labels(1) = \"a\" ;; MsgBox text ;; r = labels(2) + text", DisplayName = "an element of a Private array another procedure gives a number")]
+    [DataRow("shown = \"a\" ;; person = \"x\" ;; r = shown + text", DisplayName = "a Public variable, after a default Property Let that assigns it")]
+    [DataRow("shown = \"a\" ;; person.Caption = \"x\" ;; r = shown + text", DisplayName = "a Public variable, after a Property Let that assigns it")]
+    [DataRow("shown = \"a\" ;; i = person ;; r = shown + text", DisplayName = "a Public variable, after a default Property Get")]
+    [DataRow("r = Format(i, given) + text", DisplayName = "Format, by a format that may be Null")]
     public async Task AVariantThatMayHoldANumberOrNull_PlusAString_IsNotReported(string statements)
         => Assert.IsEmpty(await FindAsync(statements));
 
     private static Task<AnalyzerFinding[]> FindAsync(string statements)
         => FindInAsync(new AmbiguousConcatenationAnalyzer(), string.Join("\r\n",
             "Attribute VB_Name = \"Program\"", "Private Type Pair", "Value As Variant", "End Type", "Private held As Variant",
+            "Private told As Variant, passed As Variant, labels(3) As Variant", "Public shown As Variant",
             "Public Function Main(ByVal text As String, ByVal given As Variant, ByRef lent As Variant, ByVal numbers As Collection) As Variant",
-            "Dim r As Variant, v As Variant, copied As Variant, i As Long, totals(3) As Variant, pair As Pair, other As Pair",
+            "Dim r As Variant, v As Variant, copied As Variant, i As Long, totals(3) As Variant, pair As Pair, other As Pair, person As Person",
             statements.Replace(" ;; ", "\r\n"), "End Function",
             "Private Function ReadTotal(ByRef total As Variant) As Long", "total = 12", "End Function",
-            "Private Sub ReadHeld()", "held = 12", "End Sub", ""));
+            "Private Sub ReadHeld()", "held = 12", "labels(2) = 12", "ReadTotal passed", "End Sub",
+            "Private Sub Tell()", "told = told & \"b\"", "labels(1) = told", "End Sub", ""),
+            ("Person", ModuleWorkspace.ClassModule("Person", "Public Property Get Caption() As String", "Attribute Caption.VB_UserMemId = 0",
+                "Program.shown = 12", "End Property", "Public Property Let Caption(ByVal value As String)", "Program.shown = 12", "End Property")));
 
     [TestMethod]
     public async Task TheConcatenationOperator_IsNotReported()

@@ -145,6 +145,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
         var assignedSubtypes = ImmutableDictionary.CreateBuilder<SemanticId, VariantSubtypes>();
         // which additions of each procedure concatenate, whatever path the code takes to them.
         var concatenations = new Dictionary<SemanticId, ImmutableDictionary<SyntaxNodeId, bool>>();
+        var analyzed = new List<VariantSubtypeAnalysis.Procedure>();
         foreach (var member in written.Children.OfType<MemberDeclarationNode>())
         {
             // a procedure written once in each #If branch is the one of the live branch, and a header written once in each around one body is the live
@@ -197,14 +198,11 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
                 : scope.Declarations.OfType<VBLocalVariableSymbol>()
                     .Where(local => automaticLocals.Contains(local.SemanticId) && local.ResolvedType is VBVariantType)
                     .Select(local => local.SemanticId).ToHashSet();
-            var variants = VariantSubtypeAnalysis.Of(model, lowering.InstructionList, session.Symbols.Scopes, variantLocals, automaticLocals, accesses);
-            readSubtypes.AddRange(variants.ReadSubtypes);
-            assignedSubtypes.AddRange(variants.Assigned);
+            analyzed.Add(new(model, accesses, variantLocals, automaticLocals));
             procedureModels.Add(model with
             {
                 InitialValueReads = initialValueReads,
                 UnreadAssignments = unreadAssignments,
-                VariantReads = variants.Reads,
                 // a body that has no statement has its End statement all the same.
                 ReturnValue = ReturnValueAnalysis.Of(declaration, model, lowering.InstructionList) is { } returned
                     ? returned with { IsEmpty = lowering.InstructionList.Items.Length == 1 }
@@ -218,13 +216,24 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
             if (model.IsValid && swept.Add(procedure.SemanticId))
             {
                 sweepable.Add((procedure, lowering.InstructionList));
-                concatenations.Add(procedure.SemanticId, variants.Concatenations);
             }
         }
 
         if (!Checks)
         {
             return Loaded(module, procedures, [.. precompiled.Errors, .. headerErrors, .. constantErrors, .. sizeErrors], parseResult, deadRanges);
+        }
+
+        // what a Private variable of the module may hold is what every procedure of it gives it.
+        foreach (var (index, variants) in VariantSubtypeAnalysis.OfModule(analyzed, session.Symbols.Scopes).Index())
+        {
+            procedureModels[index] = procedureModels[index] with { VariantReads = variants.Reads };
+            readSubtypes.AddRange(variants.ReadSubtypes);
+            assignedSubtypes.AddRange(variants.Assigned);
+            if (analyzed[index].Model is { IsValid: true, Procedure: var procedure })
+            {
+                concatenations.TryAdd(procedure, variants.Concatenations);
+            }
         }
 
         // what the expressions of the module's own declarations refer to: a constant of the module is referred to by those as well as by its procedures.
