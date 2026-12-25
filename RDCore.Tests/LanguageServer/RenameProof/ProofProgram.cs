@@ -108,10 +108,13 @@ internal sealed class ProofProgram
         return new ProofProgram(workspace.Project.Name, workspace, settings);
     }
 
+    /// <summary>The folder of the projects a test writes. Only their project files are on the disk, where the rename of a project reads them.</summary>
+    public static string WrittenRoot { get; } = Path.Combine(Path.GetTempPath(), "rdcore-rename-proof");
+
     /// <summary>A project written by a test, and the projects it references: the first is the one the server runs.</summary>
     public static async Task<ProofProgram> WrittenAsync(SmallProgram program)
     {
-        var root = Path.Combine(Path.GetTempPath(), "rdcore-rename-proof");
+        var root = WrittenRoot;
         var fileSystem = new MockFileSystem();
         foreach (var project in program.Projects)
         {
@@ -127,7 +130,7 @@ internal sealed class ProofProgram
                 fileSystem.AddFile(Path.Combine(folder, file), new MockFileData(bytes));
             }
 
-            fileSystem.AddFile(Path.Combine(folder, ProjectFile.FileName), new MockFileData(JsonSerializer.Serialize(new
+            var projectFile = JsonSerializer.Serialize(new
             {
                 Version = "1.3",
                 ProjectInfo = new
@@ -141,7 +144,10 @@ internal sealed class ProofProgram
                     }).ToArray(),
                     PrecompilerConstants = project.Constants,
                 },
-            })));
+            });
+            fileSystem.AddFile(Path.Combine(folder, ProjectFile.FileName), new MockFileData(projectFile));
+            _ = Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(Path.Combine(folder, ProjectFile.FileName), projectFile);
         }
 
         // the projects are in one workspace: a reference to a project is found among the folders it loads.

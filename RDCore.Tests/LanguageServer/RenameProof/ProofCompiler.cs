@@ -68,6 +68,12 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
         foreach (var each in program.Workspaces)
         {
             fileSystem.AddDirectory(each.Root);
+
+            // the session reads which modules a file declares, its blocks' too, when it is composed.
+            foreach (var module in each.Modules)
+            {
+                fileSystem.AddFile(Path.GetFullPath(Path.Combine(each.Root, module.RelativePath)), new MockFileData(module.Source));
+            }
         }
 
         var options = Microsoft.Extensions.Options.Options.Create(new SdkAppOptions { Workspace = program.Settings });

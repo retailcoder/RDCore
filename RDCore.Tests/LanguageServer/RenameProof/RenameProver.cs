@@ -340,6 +340,8 @@ internal sealed partial class RenameProver : IDisposable
 
         var meanings = target.Places.Select(place => _before.Texts[place.File].At(place.Offset))
             .SelectMany(name => name?.Meanings.AsEnumerable() ?? []).ToHashSet();
+        var isLocal = target.Kind.StartsWith("local", StringComparison.Ordinal) || target.Kind.StartsWith("parameter", StringComparison.Ordinal) || target.Kind == "label";
+        var procedure = _before.ProcedureAt(target.Places[0].File, target.Places[0].Offset);
         foreach (var name in _before.Texts.SelectMany(text => text.Names))
         {
             if (!name.Name.Equals(target.Name, StringComparison.OrdinalIgnoreCase) || edited.ContainsKey((name.File, name.Start)))
@@ -390,10 +392,20 @@ internal sealed partial class RenameProver : IDisposable
                 continue;
             }
 
-            if (_before.IsExcludedLocal(name))
+            // a name after a '.', or before a ':=', is of what it is accessed on, or called.
+            if (name.Before is not ('.' or '!') && !name.After.StartsWith(":=", StringComparison.Ordinal))
             {
-                result.Count("explained: a local that an excluded branch declares");
-                continue;
+                if (isLocal && procedure is not null && _before.ProcedureAt(name.File, name.Start) != procedure)
+                {
+                    result.Count("explained: outside the procedure that declares the name");
+                    continue;
+                }
+
+                if (_before.IsDeclaredInItsProcedure(name, target.Places))
+                {
+                    result.Count("explained: its own procedure declares it");
+                    continue;
+                }
             }
 
             result.Differences.Add(new(ProofCheck.Text, $"left out, no reason known: {ContextOf(name)}", PlaceOf(name.File, name.Start),

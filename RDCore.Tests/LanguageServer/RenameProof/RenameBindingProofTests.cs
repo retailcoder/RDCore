@@ -141,6 +141,15 @@ public sealed class RenameBindingProofTests
             + $"facts of a place with no name {names.Unplaced}, compile errors {names.Errors.Count}";
     }
 
+    [ClassCleanup]
+    public static void DeleteTheWrittenProjects()
+    {
+        if (Directory.Exists(ProofProgram.WrittenRoot))
+        {
+            Directory.Delete(ProofProgram.WrittenRoot, recursive: true);
+        }
+    }
+
     [TestMethod]
     public async Task EveryNameOfTheSmallPrograms_MeansTheSame_AfterItsRename()
     {

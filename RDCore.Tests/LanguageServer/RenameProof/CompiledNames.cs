@@ -180,8 +180,22 @@ internal sealed class CompiledNames
     private static IEnumerable<Uri> DocumentsOf(Symbol symbol)
         => symbol is WorkspaceSymbol declared ? SitesOf(declared).Select(site => site.DocumentUri).OfType<Uri>() : [];
 
-    private WrittenName? DeclaredAt(IEnumerable<Uri> documents, SourcePosition position, string named)
-        => documents.Select(document => NameAt(document, position)).FirstOrDefault(name => name is not null && name.Name.Equals(named, StringComparison.OrdinalIgnoreCase));
+    // where a definition writes its name: a parameter's, a Type's and an Enum's say no more than the range of the whole declaration, and its name is the first
+    // like it there.
+    private WrittenName? DeclaredAt(IEnumerable<Uri> documents, SymbolDefinition definition, string named)
+    {
+        bool IsNamed(WrittenName? name) => name is not null && name.Name.Equals(named, StringComparison.OrdinalIgnoreCase);
+        foreach (var document in documents)
+        {
+            if (ProofCompiler.FileOf(_files, document) is >= 0 and var file
+                && (Texts[file].At(definition.SelectionRange.Start) is { } at && IsNamed(at) ? at : Texts[file].Within(definition.Range).FirstOrDefault(IsNamed)) is { } name)
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
 
     private void Add(Symbol symbol, IEnumerable<Uri> near)
     {
@@ -199,7 +213,7 @@ internal sealed class CompiledNames
             {
                 foreach (var definition in site.AllDefinitions)
                 {
-                    if (DeclaredAt(site.DocumentUri is { } document ? [document] : near, definition.SelectionRange.Start, symbol.Name) is { } name)
+                    if (DeclaredAt(site.DocumentUri is { } document ? [document] : near, definition, symbol.Name) is { } name)
                     {
                         written.Add(name);
                         if (first is null || (first.IsDead && !name.IsDead))
@@ -340,14 +354,14 @@ internal sealed class CompiledNames
         if (written.LastIndexOf('.') is > 0 and var dot)
         {
             var qualifying = written[..dot].Trim('[', ']');
-            ReadQualifier(module, Texts[span.File].Within(span.Start, name.Start)
+            ReadQualifier(module.Uri, Texts[span.File].Within(span.Start, name.Start)
                 .LastOrDefault(each => each.Name.Equals(qualifying, StringComparison.OrdinalIgnoreCase)));
         }
     }
 
-    private void ReadQualifier(ParsedModule module, WrittenName? name)
+    private void ReadQualifier(Uri module, WrittenName? name)
     {
-        if (name is not null && _symbols.Resolver.ResolveQualifier(name.Name, ScopeKind.Global, module.Uri).Symbol is { } qualifier)
+        if (name is not null && _symbols.Resolver.ResolveQualifier(name.Name, ScopeKind.Global, module).Symbol is { } qualifier)
         {
             Mean(name, qualifier.Uri);
         }
@@ -380,7 +394,7 @@ internal sealed class CompiledNames
 
         if (qualifier is not null && module is not null)
         {
-            ReadQualifier(module, NameAt(qualifier.SourceLocation));
+            ReadQualifier(module.Uri, NameAt(qualifier.SourceLocation));
         }
     }
 
@@ -513,6 +527,11 @@ internal sealed class CompiledNames
 
             case NewExpressionNode created when fact.DeclaredType is VBClassType type:
                 ReadTypeExpression(null, created.TypeExpression, type.Symbol);
+                if (created.TypeExpression is MemberAccessExpressionNode { Owner: SimpleNameExpressionNode qualifier })
+                {
+                    ReadQualifier(SymbolUri.Module(SymbolUri.ProjectRootOf(scope), SymbolUri.ModuleNameOf(scope)), NameAt(qualifier.SourceLocation));
+                }
+
                 break;
         }
     }
@@ -588,13 +607,17 @@ internal sealed class CompiledNames
     /// <summary>The line labels, where they are written.</summary>
     public List<WrittenName> Labels { get; } = [];
 
-    /// <summary>Whether a name of an excluded branch is that of a local its own branch declares, or another excluded one of its procedure.</summary>
-    public bool IsExcludedLocal(WrittenName name)
-        => name.IsDead && ProcedureAt(name.File, name.Start) is { } procedure
-            && Texts[name.File].Names.Any(other => other.IsDead && other.Name.Equals(name.Name, StringComparison.OrdinalIgnoreCase)
-                && other.PreviousWord.ToUpperInvariant() is "DIM" or "STATIC" or "CONST" or "REDIM" && ProcedureAt(other.File, other.Start) == procedure);
+    /// <summary>
+    /// Whether the procedure a name is in declares the name itself, at none of these places: with a parameter, or a local, of an excluded branch too.
+    /// </summary>
+    public bool IsDeclaredInItsProcedure(WrittenName name, IReadOnlyList<(int File, int Offset)> butAt)
+        => ProcedureAt(name.File, name.Start) is { } procedure
+            && Texts[name.File].Names.Any(other => other.Name.Equals(name.Name, StringComparison.OrdinalIgnoreCase)
+                && (other.IsDeclaration || (other.IsDead && other.PreviousWord.ToUpperInvariant() is "DIM" or "STATIC" or "CONST" or "REDIM"))
+                && !butAt.Contains((other.File, other.Start)) && ProcedureAt(other.File, other.Start) == procedure);
 
-    private string? ProcedureAt(int file, int offset)
+    /// <summary>The procedure, or another member, a place is in; null for one of no member.</summary>
+    public string? ProcedureAt(int file, int offset)
         => _procedures.Where(each => each.File == file && each.Start <= offset && offset <= each.End)
             .Select(each => each.Procedure).FirstOrDefault();
 }
