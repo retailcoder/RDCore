@@ -821,6 +821,7 @@ The port is checked before the edit is sent, and refused (`RequestFailed`) with 
 - the form has unsaved changes, or its text in the client is not the text of its file, as when the client read the file in another encoding (line endings are not compared);
 - a `.rdform` or a `.xaml` of its name exists;
 - a module of the project has a syntax error, or a block split across a `#If` branch;
+- the form holds a control RDForms cannot show, which the message names;
 - the form cannot be read, or is an `MDIForm`, a `UserControl` or a `PropertyPage`.
 
 An edit the client does not apply is a refusal too, with the client's reason. A client may leave such an edit made in part, and the message asks the user to undo that part. Once the edit is applied, the user is told in one `window/showMessage`, with the number of warnings, and each warning is sent as a `window/logMessage`, with its file and its line when it has a line. The command answers `{ "notices": [...] }`: the warnings, then what the port did, each a [`RefactorNotice`](https://rubberduck-vba.github.io/RDCore.SDK/api/RDCore.SDK.Platform.Protocol.RefactorNotice.html).

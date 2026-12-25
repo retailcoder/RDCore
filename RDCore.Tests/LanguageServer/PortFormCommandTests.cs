@@ -223,14 +223,15 @@ public sealed class PortFormCommandTests
     [TestMethod]
     public async Task AFrxThatIsKept_IsAWarningOfThePort_ThatNamesItAndTheControl()
     {
-        const string chart = "   Begin MSChart20Lib.MSChart Chart1 \r\n      OleObjectBlob   =   \"Board.frx\":000B\r\n   End\r\n";
-        Hold("Board.frm", string.Format(BoardWithAFrx, chart), companion: [.. ItemsOf("Gulls", 1252), 1, 2, 3, 4]);
+        // a Label has no Palette: the port keeps the property as text, and its data stays in the .frx.
+        const string label = "   Begin VB.Label lblNotes \r\n      Palette         =   \"Board.frx\":000B\r\n   End\r\n";
+        Hold("Board.frm", string.Format(BoardWithAFrx, label), companion: [.. ItemsOf("Gulls", 1252), 1, 2, 3, 4]);
 
         var answer = await PortAsync();
 
         Assert.IsFalse(_sent.Single().DocumentChanges!.Any(change => change.IsDeleteFile));
         var warnings = Told<LogMessageParams>().Where(message => message.Type == MessageType.Warning).Select(message => message.Message).ToArray();
-        Assert.IsTrue(warnings.Any(warning => warning.Contains("Board.frx", StringComparison.Ordinal) && warning.Contains("Chart1", StringComparison.Ordinal)),
+        Assert.IsTrue(warnings.Any(warning => warning.Contains("Board.frx", StringComparison.Ordinal) && warning.Contains("lblNotes", StringComparison.Ordinal)),
             string.Join(" || ", warnings));
         Assert.AreEqual(FormPortText.Ported("Board.frm", warnings.Length), Told<ShowMessageParams>().Single().Message, "it is counted");
         Assert.IsTrue(answer!["notices"]!.Any(notice => notice["code"]!.Value<string>() == "portForm.companionKept"));
@@ -262,6 +263,7 @@ public sealed class PortFormCommandTests
     [DataRow("a module with a syntax error")]
     [DataRow("a module with no tree")]
     [DataRow("a target that exists")]
+    [DataRow("a control RDForms cannot show")]
     [DataRow("a class module")]
     [DataRow("a file of no project")]
     [DataRow("a file that is gone")]
@@ -301,6 +303,10 @@ public sealed class PortFormCommandTests
                 Hold("Board.frm", form);
                 _files.AddFile(Path.Combine(Root, "Board.xaml"), new MockFileData(string.Empty));
                 expected = FormPorter.Format("TargetExists", "Board.xaml", "Board.frm");
+                break;
+            case "a control RDForms cannot show":
+                Hold("Board.frm", string.Format(BoardWithAFrx, "   Begin MSChart20Lib.MSChart Chart1 \r\n   End\r\n"), companion: ItemsOf("Gulls", 1252));
+                expected = FormPorter.Format("ControlsNotShown", "Board.frm", "Chart1 (MSChart20Lib.MSChart)");
                 break;
             case "a class module":
                 Hold("Widget.cls", Lines("VERSION 1.0 CLASS", "BEGIN", "  MultiUse = -1  'True", "END", "Attribute VB_Name = \"Widget\""));
