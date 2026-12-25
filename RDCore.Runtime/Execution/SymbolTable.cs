@@ -96,6 +96,7 @@ internal sealed class SymbolTable
     /// <remarks>
     /// The class is given and not looked up: another thread that looks a module up while the table changes can leave the older class to be found.
     /// </remarks>
+    /// <param name="composed">The class, with its members.</param>
     public void Publish(VBClassModuleSymbol composed) => _composed[composed.Uri.AbsoluteUri] = composed;
 
     // a class that is defined with its members, or that takes the place of one that was composed, is composed.
