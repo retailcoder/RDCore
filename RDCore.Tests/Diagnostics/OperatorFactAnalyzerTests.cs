@@ -109,6 +109,7 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("told = \"a\" ;; person = \"x\" ;; r = told + text", DisplayName = "a Private variable the module gives texts, after a default Property Let")]
     [DataRow("r = told + text", DisplayName = "a Private variable another procedure gives texts")]
     [DataRow("labels(1) = \"a\" ;; MsgBox text ;; r = labels(1) + text", DisplayName = "an element of a Private array the module gives texts")]
+    [DataRow("shown = \"a\" ;; i = Err ;; r = shown + text", DisplayName = "a Public variable, after the default member of an object of the library")]
     [DataRow("r = Format(given, \"0.00\") + text", DisplayName = "Format of a value that may be Null")]
     public async Task AVariantThatCanOnlyHoldAStringOrEmpty_PlusAString_IsAConcatenation(string statements)
     {
@@ -167,8 +168,14 @@ public sealed class OperatorFactAnalyzerTests
     public async Task AVariantThatMayHoldANumberOrNull_PlusAString_IsNotReported(string statements)
         => Assert.IsEmpty(await FindAsync(statements));
 
-    private static Task<AnalyzerFinding[]> FindAsync(string statements)
-        => FindInAsync(new AmbiguousConcatenationAnalyzer(), string.Join("\r\n",
+    // what the module may leave in a Private variable is several subtypes: the evaluation keeps the number the procedure gave it.
+    [TestMethod]
+    public async Task APrivateVariableGivenANumber_KeepsItsSubtypeAfterACall()
+        => Assert.AreEqual(RDCoreDiagnosticId.VariantComparedWithStringAsText,
+            (await FindAsync("held = 5 ;; MsgBox text ;; r = (held = \"5\")", new VariantComparedWithStringAsTextAnalyzer())).Single().Id);
+
+    private static Task<AnalyzerFinding[]> FindAsync(string statements, IModuleAnalyzer? analyzer = null)
+        => FindInAsync(analyzer ?? new AmbiguousConcatenationAnalyzer(), string.Join("\r\n",
             "Attribute VB_Name = \"Program\"", "Private Type Pair", "Value As Variant", "End Type", "Private held As Variant",
             "Private told As Variant, passed As Variant, labels(3) As Variant", "Public shown As Variant",
             "Public Function Main(ByVal text As String, ByVal given As Variant, ByRef lent As Variant, ByVal numbers As Collection) As Variant",
