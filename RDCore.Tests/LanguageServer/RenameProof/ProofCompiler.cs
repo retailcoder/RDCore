@@ -62,8 +62,15 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
     // the symbols of the referenced libraries, which no rename changes.
     private IReadOnlyList<Symbol>? _librarySymbols;
 
-    /// <summary>What composing the sessions took, and what defining the modules in them did.</summary>
-    public (TimeSpan Compose, TimeSpan Define) Times { get; private set; }
+    /// <summary>What each step took, over every program compiled.</summary>
+    public Dictionary<string, TimeSpan> Times { get; } = [];
+
+    /// <summary>Adds the time a step took since the last one, and starts the watch again.</summary>
+    public void Took(string step, System.Diagnostics.Stopwatch watch)
+    {
+        Times[step] = Times.GetValueOrDefault(step) + watch.Elapsed;
+        watch.Restart();
+    }
 
     /// <summary>
     /// Compiles the program. With <paramref name="codeOf"/>, the short way: a file that did not change is not parsed again, and only the code of those files is
@@ -92,6 +99,7 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
         provider.Compose(workspace.Project, workspace.RootUri,
             [.. workspace.ReferencedAtAnyDepth.Select(each => new ReferencedProject(each.Name, each.Workspace.Project))]);
 
+        Took("compose the session", watch);
         var problems = new List<string>();
         var scope = provider.Session.Environment.Language.ImplicitDeclarationScope;
         IReadOnlyList<ParsedModule> own;
@@ -117,7 +125,7 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
         var files = FilesByUri(program);
         var compiled = new CompiledProgram(program, provider, define, [.. own, .. referenced.SelectMany(project => project.Modules)]);
         compiled.Problems.AddRange(problems);
-        var composing = watch.Elapsed;
+        Took("parse and bind", watch);
         foreach (var definition in SessionDefinitions.Of(workspace.RootUri, own, resolver, scope, replace: true, referenced))
         {
             var written = definition.Module.Documents.Select(document => FileOf(files, document)).ToArray();
@@ -127,12 +135,15 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
                 continue;
             }
 
-            if (definition.ToRequest() is not { } request)
+            var request = definition.ToRequest();
+            Took($"request, {definition.Phase}", watch);
+            if (request is null)
             {
                 continue;
             }
 
             var defined = await define.Handle(request, CancellationToken.None);
+            Took($"define, {definition.Phase}", watch);
             if (definition is { Phase: SessionDefinitionPhase.Declare, Referenced: null })
             {
                 compiled.Dead.AddRange(defined.DeadBranches);
@@ -147,7 +158,6 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
             }
         }
 
-        Times = (Times.Compose + composing, Times.Define + (watch.Elapsed - composing));
         return compiled;
     }
 

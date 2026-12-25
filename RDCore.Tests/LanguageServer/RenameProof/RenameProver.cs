@@ -78,7 +78,7 @@ internal sealed partial class RenameProver : IDisposable
 
     public CompiledProgram Compiled => _compiled;
 
-    public (TimeSpan Compose, TimeSpan Define) CompileTimes => _compiler.Times;
+    public IReadOnlyDictionary<string, TimeSpan> Times => _compiler.Times;
 
     public IReadOnlyList<ProofTarget> Targets { get; private set; } = [];
 
@@ -199,6 +199,7 @@ internal sealed partial class RenameProver : IDisposable
         VBUserDefinedTypeMemberSymbol => "Type",
         VBEnumMemberSymbol => "Enum",
         VBEventMemberSymbol => "event",
+        VBUserDefinedTypeFieldSymbol => "field of a Type",
         _ => symbol.Kind.ToString(),
     };
 
@@ -233,6 +234,7 @@ internal sealed partial class RenameProver : IDisposable
     private async Task ProveAsync(ProofTarget target, bool whole, string? chosen, ProofResult result)
     {
         var newName = chosen ?? Fresh;
+        var watch = Stopwatch.StartNew();
         var (file, offset) = target.Places[0];
         var asked = _before.Texts[file].Source[offset] == '[' ? offset + 1 : offset;
         var (named, refusal) = _server.Prepare(file, asked);
@@ -265,7 +267,9 @@ internal sealed partial class RenameProver : IDisposable
             return;
         }
 
+        _compiler.Took("rename", watch);
         CompareUses(target, certain, result);
+        _compiler.Took("compare the uses", watch);
         await CompareProgramsAsync(target, certain, whole, chosen, chosen is null ? string.Empty : " (chosen name)", result);
         if (certain.Edits.Any(each => each.Confirmation != EditConfirmation.None))
         {
@@ -569,7 +573,9 @@ internal sealed partial class RenameProver : IDisposable
                     || _before.Texts[file.Id].Names.Any(name => name.Name.Equals(target.Name, StringComparison.OrdinalIgnoreCase)))
                 .Select(file => file.Id).ToHashSet();
         using var compiled = await _compiler.CompileAsync(renamed.Program, codeOf);
+        var watch = Stopwatch.StartNew();
         var after = new CompiledNames(compiled);
+        _compiler.Took("read what names mean", watch);
         var old = target.Name.ToLowerInvariant();
         var fresh = (chosen ?? Fresh).ToLowerInvariant();
 

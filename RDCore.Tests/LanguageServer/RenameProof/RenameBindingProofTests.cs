@@ -14,7 +14,7 @@ namespace RDCore.Tests.LanguageServer.RenameProof;
 /// <remarks>
 /// <c>RDCORE_RENAME_PROOF_PROGRAMS</c> names the small programs to run, separated by commas; every one when it is not set.
 /// <c>RDCORE_RENAME_PROOF_PROJECT</c> is the folder of a project, which is read and never written. <c>RDCORE_RENAME_PROOF_FROM</c> and
-/// <c>RDCORE_RENAME_PROOF_COUNT</c> are the slice of its names, <c>RDCORE_RENAME_PROOF_SPREAD</c> takes that many names evenly over the whole project instead,
+/// <c>RDCORE_RENAME_PROOF_COUNT</c> are the slice of its names, <c>RDCORE_RENAME_PROOF_NAMES</c> is a file of the numbers of the names to take, from that one on, <c>RDCORE_RENAME_PROOF_SPREAD</c> takes that many names evenly over the whole project instead,
 /// and <c>RDCORE_RENAME_PROOF_MINUTES</c> is when it stops by itself. <c>RDCORE_RENAME_PROOF_WAY</c> is <c>short</c>, <c>whole</c>, or <c>both</c>, which
 /// says where the two differ. <c>RDCORE_RENAME_PROOF_LIBRARIES</c> is a folder of library descriptions that are not the platform's.
 /// </remarks>
@@ -213,7 +213,11 @@ public sealed class RenameBindingProofTests
                 $"{program.Name}: files {program.Files.Count}, names declared {targets.Count}, {Coverage(prover.Before)}, like a declared name and without a meaning {unbound}, started in {watch.Elapsed.TotalSeconds:F1} s")
             .AppendLine("errors before: " + string.Join(", ", prover.Before.Errors.GroupBy(error => error.Id).Select(group => $"{group.Key} x{group.Count()}")))
             .AppendLine("modules not loaded: " + string.Join("; ", prover.Compiled.Problems));
-        var indexes = Setting("SPREAD") is null
+        File.WriteAllLines($"{path}.targets.tsv", targets.Select((target, index)
+            => string.Join('\t', index, target.Kind, target.Name, target.Places.Count, prover.PlaceOf(target.Places[0].File, target.Places[0].Offset), target.Key)));
+        var indexes = Setting("NAMES") is { } chosen
+            ? File.ReadAllLines(chosen).Select(line => int.Parse(line, CultureInfo.InvariantCulture)).Where(index => index >= from)
+            : Setting("SPREAD") is null
             ? Enumerable.Range(from, Math.Max(0, Math.Min(Number("COUNT", int.MaxValue), targets.Count - from)))
             : Enumerable.Range(0, Number("SPREAD", 20)).Select(index => (int)((long)index * targets.Count / Number("SPREAD", 20))).Distinct();
         var way = Setting("WAY") ?? "whole";
@@ -250,7 +254,11 @@ public sealed class RenameBindingProofTests
             _ = head.AppendLine(CultureInfo.InvariantCulture, $"the whole way took {whole.TotalSeconds:F1} s, the short way {quick.TotalSeconds:F1} s; unlike answers {unlike}");
         }
 
-        _ = head.AppendLine(CultureInfo.InvariantCulture, $"compiling: composing {prover.CompileTimes.Compose.TotalSeconds:F1} s, defining {prover.CompileTimes.Define.TotalSeconds:F1} s");
+        foreach (var (step, time) in prover.Times.OrderByDescending(each => each.Value))
+        {
+            _ = head.AppendLine(CultureInfo.InvariantCulture, $"time: {time.TotalSeconds,7:F1} s  {step}");
+        }
+
         report.Write($"{head}{(next < 0 ? "finished" : $"stopped before {next}")} after {watch.Elapsed.TotalSeconds:F0} s");
         Assert.AreEqual(0, report.Differences, $"the differences are in {path}.differences.tsv");
     }
