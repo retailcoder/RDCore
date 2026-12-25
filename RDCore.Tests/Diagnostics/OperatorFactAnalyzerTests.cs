@@ -100,6 +100,7 @@ public sealed class OperatorFactAnalyzerTests
     [DataRow("r = Split(text, \",\")(0) + text", DisplayName = "an element of a Split")]
     [DataRow("v = Split(text, \",\") ;; r = v(i) + text", DisplayName = "an element of a variable given a Split")]
     [DataRow("ReDim v(2) ;; v(0) = \"a\" ;; r = v(0) + text", DisplayName = "an element of an array a variable holds")]
+    [DataRow("For i = 1 To 3 ;; ReDim v(2) ;; v(0) = \"a\" ;; r = v(0) + text ;; Next", DisplayName = "an element of an array a loop makes again")]
     [DataRow("v = Array(\"a\", 5) ;; r = v(0) + text", DisplayName = "an element of an Array that is a text")]
     public async Task AVariantThatCanOnlyHoldAStringOrEmpty_PlusAString_IsAConcatenation(string statements)
     {
