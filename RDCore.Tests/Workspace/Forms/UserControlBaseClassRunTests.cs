@@ -51,6 +51,7 @@ public sealed class UserControlBaseClassRunTests
         DisplayName = "a property the control declares a Let of")]
     [DataRow("Set UserControl.Font = Nothing|With UserControl|Set .Font = Nothing|End With|Debug.Print UserControl.Log", new[] { "Font Font" },
         DisplayName = "Set")]
+    [DataRow("ForeColor = 6|Set Font = Nothing|Debug.Print UserControl.Log", new[] { "ForeColor:6 Font" }, DisplayName = "Let and Set by the bare name")]
     [DataRow("UserControl.Line (1, 2)-(3, 4)|With UserControl|.Line (1, 2)-(3, 4)|End With|Debug.Print UserControl.Log", new[] { "Line Line" },
         DisplayName = "a graphics statement")]
     [DataRow("On Error Resume Next|With UserControl|.Ambient = 1|End With|Debug.Print Err.Number", new[] { "424" },
@@ -98,6 +99,9 @@ public sealed class UserControlBaseClassRunTests
                         new MemberDescription { Name = "BackColor", Kind = MemberKind.PropertyGet, Type = "Long" },
                         new MemberDescription { Name = "BackColor", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "Long")] },
                         new MemberDescription { Name = "Tag", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "Long")] },
+                        new MemberDescription { Name = "ForeColor", Kind = MemberKind.PropertyGet, Type = "Long" },
+                        new MemberDescription { Name = "ForeColor", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "Long")] },
+                        new MemberDescription { Name = "Font", Kind = MemberKind.PropertyGet, Type = "Object" },
                         new MemberDescription { Name = "Font", Kind = MemberKind.PropertySet, Parameters = [Value("Value", "Object")] },
                         // a value and an object that are assigned through, with no Let: Ambient holds no object, and Items holds Nothing.
                         new MemberDescription { Name = "Ambient", Kind = MemberKind.PropertyGet, Type = "Variant" },

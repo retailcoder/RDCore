@@ -514,9 +514,13 @@ public sealed class LetAssignmentEvaluator(
             ? property
             : null;
 
-    // the accessor of the module that declares the property which an assignment invokes: for a Let or, with isSet, a Set assignment.
+    // the accessor of the module that declares the property which an assignment invokes: for a Let or, with isSet, a Set assignment. The members of a library's
+    // class, which code names alone or through the class where it is its module's base class, are on the class: the session defines none by itself.
     internal static VBTypeMemberSymbol? AccessorOf(IRuntimeSession session, VBTypeMemberSymbol property, bool isSet)
-        => PropertyBinding.Bind(session.Symbols.MembersOf(property.ParentUri)
+        => PropertyBinding.Bind((session.Symbols.TryGetModule(property.ParentUri, out var module) && module is VBClassModuleSymbol declaring
+                && SymbolProperties.IsOfALibraryProject(declaring)
+                    ? declaring.DefaultInterfaceMembers
+                    : session.Symbols.MembersOf(property.ParentUri))
             .Where(candidate => candidate is IVBPropertyMemberSymbol && string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase))
             .Prepend(property),
                 isSet ? PropertyUse.SetTarget : PropertyUse.LetTarget) is (VBPropertyLetMemberSymbol or VBPropertySetMemberSymbol) and var accessor

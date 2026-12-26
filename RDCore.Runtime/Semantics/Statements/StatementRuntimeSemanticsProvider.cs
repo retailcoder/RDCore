@@ -637,9 +637,7 @@ public sealed class StatementRuntimeSemanticsProvider : IStatementRuntimeSemanti
 
     // the Property Set of the property an accessor belongs to, which a Set statement of the property calls (MS-VBAL §5.4.3.9); none when it declares none.
     private static VBPropertySetMemberSymbol? SetAccessorOf(IRuntimeSession session, VBTypeMemberSymbol accessor)
-        => PropertyBinding.Bind(session.Symbols.MembersOf(accessor.ParentUri)
-            .Where(candidate => candidate is IVBPropertyMemberSymbol && string.Equals(candidate.Name, accessor.Name, StringComparison.OrdinalIgnoreCase))
-            .Prepend(accessor), PropertyUse.SetTarget) as VBPropertySetMemberSymbol;
+        => LetAssignmentEvaluator.AccessorOf(session, accessor, isSet: true) as VBPropertySetMemberSymbol;
 
     // the Property Set invoked with the value, which it Set-coerces to its value parameter's type: on the object whose code this is when it is a class's, and
     // on nothing when it is a standard module's.
