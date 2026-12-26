@@ -22,6 +22,8 @@ For a predeclared class `Widget`, `Widget.Size` is a member access on a variable
 
 In the code of a Visual Basic 6.0 UserControl, `UserControl.BackColor` is the member of the control's
 [base class](rd-vbal.2.3.1.3.name-resolution.md#the-base-class-of-a-usercontrol), whatever the control declares by that name.
+Where the base class has no member of the name, it is a control of the designer, as in Visual Basic 6.0: `UserControl.Text1` is
+the control that `Text1` is. No other member that the module declares is found this way.
 
 ## Runtime Semantics
 

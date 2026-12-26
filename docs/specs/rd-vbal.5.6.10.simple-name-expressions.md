@@ -124,8 +124,9 @@ a project, a module or an Enum type as what they require of it instead:
 |What a `For Each` loop iterates|`For Each v In VBA`|[VBC09379](../diagnostics/vbc09379.md) ([**RD-VBAL §5.4.2.4**](rd-vbal.5.4.2.4.for-each-statement.md))|
 
 Excel has no base class. `VBC09394` is Visual Basic 6.0's error, measured there for the value a `Set` statement assigns
-(`Set o = UserControl`, `Set o = PropertyPage`) and for the object given to `CallByName`. RDCore reports it wherever the name
-is used as a value.
+(`Set o = UserControl`, `Set o = PropertyPage`), for the object given to `CallByName` and for the argument of `TypeName`. RDCore
+reports it wherever the name is used as a value, a `Let` to a `String` (`s = UserControl`) included, which is a _Type mismatch_
+in Visual Basic 6.0. An operand of `Is` is no such use: `UserControl Is Nothing` compiles, as it does there.
 
 A user-defined type, or a class that is not the module's base class, is no candidate of `ResolveValue` at all: its name is an
 undefined variable (`x = Pair`), and _Method or data member not found_ qualified by its module (`Program.Pair`).
