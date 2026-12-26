@@ -91,7 +91,7 @@ public sealed record class ParameterRemovalPlan(ImmutableArray<RenameEdit> Edits
 // would change what the code does is refused: a use of the parameter, an argument whose evaluation does something, a call the edit cannot find.
 public static class ParameterRemoval
 {
-    // the document names the part of a module of parts (RD-VBAL §5.1) the position is in; null for the first part at the address.
+    // the document names the module the position is in; null for the first module at the address.
     public static (ParameterRemovalTarget? Target, ParameterRemovalRefusal? Refusal) Prepare(
         RenameContext context, Uri module, SourcePosition position, Uri? document = null)
     {

@@ -18,7 +18,7 @@ public sealed record class HierarchyItem(Symbol Symbol, Uri Module, SourceRange 
 public sealed record class HierarchyCall(HierarchyItem Item, IReadOnlyList<SourceRange> Ranges);
 
 // MS-VBAL §5.2.4.2
-// the document of a position names the part of a module of parts (RD-VBAL §5.1) it is in; null for the first part at the address.
+// the document of a position names the module it is in; null for the first module at the address.
 public static class SymbolHierarchy
 {
     public static HierarchyItem? PrepareCalls(RenameContext context, Uri module, SourcePosition position, Uri? document = null)

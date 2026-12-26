@@ -40,7 +40,7 @@ public sealed record class SymbolNavigationTarget(SourceRange Origin, Symbol Sym
 
 // a name is bound the way a rename binds it, so a navigation finds what a rename renames.
 // an #If branch whose state is not known counts as compiled; a late-bound member refers to no known symbol, and leads nowhere.
-// the document of each method names the part of a module of parts (RD-VBAL §5.1) the position is in; null for the first part at the address.
+// the document of each method names the module the position is in; null for the first module at the address.
 public static class SymbolNavigation
 {
     public static SymbolNavigationTarget? DefinitionsAt(RenameContext context, Uri module, SourcePosition position, Uri? document = null)

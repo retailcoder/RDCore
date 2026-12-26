@@ -614,7 +614,7 @@ internal sealed class CompletionService(
         }
 
         // a project's names are bound among what it references, libraries and projects of the workspace, as the host's analysis of it binds them: of the
-        // modules its parts assemble, the document's among them (RD-VBAL §5.1), each symbol written in its part's document.
+        // modules assembled, the document's among them, each symbol written in its module's document.
         IReadOnlyList<ModulePart> mine = [.. ParsedModules.PartsOf(address, parse, moduleName, kind)];
         var (assembled, _) = ParsedModule.Assemble(workspaceRoot, [.. isOwnProject ? [] : OtherParts(root, address, mine), .. mine]);
         var composition = referencedProjects.Compose(workspaceRoot, root, assembled, _compositions, token);
@@ -661,9 +661,8 @@ internal sealed class CompletionService(
         }
     }
 
-    // the parts the workspace's other documents are the text of, each block of a document one of them, as the symbol sync assembles them. A part named as
-    // one of the completed document's is a part of its module when one of the two is a Partial block (RD-VBAL §5.1); two that are not are two modules of
-    // one name, and the completed document's is the one completed.
+    // the modules the workspace's other documents are the text of, each block of a document one of them, as the symbol sync assembles them. One named as one of
+    // the completed document's is a second module of that name, and the completed document's is the one completed.
     private IEnumerable<ModulePart> OtherParts(string root, Uri completed, IReadOnlyList<ModulePart> mine)
     {
         foreach (var document in documents.GetProjectDocuments(root))
@@ -676,7 +675,7 @@ internal sealed class CompletionService(
 
             foreach (var part in ParsedModules.PartsOf(uri, parse.First ?? parse, document.Name, ParsingClientService.ModuleTypeOf(document)))
             {
-                if (mine.Where(own => string.Equals(own.Name, part.Name, StringComparison.OrdinalIgnoreCase)).All(own => own.IsPartial || part.IsPartial))
+                if (!mine.Any(own => string.Equals(own.Name, part.Name, StringComparison.OrdinalIgnoreCase)))
                 {
                     yield return part;
                 }

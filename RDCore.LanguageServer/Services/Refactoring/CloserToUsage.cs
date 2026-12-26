@@ -165,7 +165,7 @@ internal sealed record class CloserToUsageTarget(
     public bool IsOfTheModule => Variable is VBModuleFieldVariableMemberSymbol or VBInstanceFieldVariableMemberSymbol;
 
     /// <summary>
-    /// Whether the procedure is of another module than the variable, or of another part of its module (<strong>RD-VBAL §5.1</strong>), whose edits are of
+    /// Whether the procedure is of another module than the variable, whose edits are of
     /// another document.
     /// </summary>
     public bool MovesToAnotherModule => Into.Key != Declaring.Key;
@@ -199,7 +199,7 @@ internal static class CloserToUsage
 
         ModuleParseResult? ParseOf(RenameModule module) => module.Key == source.Key ? parse : parseOf?.Invoke(module);
 
-        // a variable of a procedure, or a Private one of a module, is used in its module only, in each of its parts (RD-VBAL §5.1); another is looked for
+        // a variable of a procedure, or a Private one of a module, is used in its module only; another is looked for
         // in the project.
         var isOfTheModule = symbol is not VBLocalVariableSymbol;
         IEnumerable<RenameModule> searched = isOfTheModule ? [.. context.Modules.Where(candidate => candidate.Is(source.Module, null))] : [source];

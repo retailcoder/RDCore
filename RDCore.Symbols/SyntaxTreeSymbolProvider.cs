@@ -52,7 +52,7 @@ public sealed class SyntaxTreeSymbolProvider(
         => LargeStackThread.Run(() => ProvideDeclaredSymbols().Select(WithUserMemId).Select(WithDescription).ToList());
 
     // what a member's or a module variable's own module says it is (its VB_Description or VB_VarDescription attribute, else its '@Description or
-    // '@VariableDescription annotation, in its own part's file): what a hover, a completion list and a signature help show of it.
+    // '@VariableDescription annotation, in its own file): what a hover, a completion list and a signature help show of it.
     private Symbol WithDescription(Symbol member)
         => member is VBTypeMemberSymbol typeMember && parseResult.GetMemberDescription(typeMember.Name) is { } description
             ? typeMember.With(SymbolProperties.DocString, description)
@@ -225,7 +225,7 @@ public sealed class SyntaxTreeSymbolProvider(
         moduleScopeNames.UnionWith(scriptSymbols.Where(symbol => symbol is VBModuleFieldVariableMemberSymbol or VBConstantMemberSymbol)
             .Select(symbol => symbol.Name));
 
-        // a symbol is written in the file of the node that declares it, with what it holds (WorkspaceSymbol.DocumentUri): a module of parts has several.
+        // a symbol is written in the file of the node that declares it, with what it holds (WorkspaceSymbol.DocumentUri).
         foreach (var child in module.Children)
         {
             var document = child.SourceLocation.Uri;

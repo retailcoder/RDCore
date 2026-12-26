@@ -262,7 +262,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
             Is64Bit = session.Environment.Is64Bit,
             // a language that has no such directive has no fact to state about it.
             OptionExplicit = session.Environment.Language is { HasOptionExplicit: false } ? null : module is VBModuleSymbol { Directives.Explicit: true },
-            // the module's, as its parts make them (ModuleAssembly): an option that one part states holds in the code of every part.
+            // the module's, as ModuleAssembly gave them to its symbol.
             Directives = module is VBModuleSymbol { Directives: var directives } ? directives : null,
             Declarations = DeclarationUsage.Of(
                 declared, procedureModels,

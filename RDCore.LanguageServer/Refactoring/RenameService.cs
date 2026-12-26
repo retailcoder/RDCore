@@ -237,8 +237,8 @@ internal sealed class RenameService(
                 continue;
             }
 
-            // the document's modules: its own, then each block's, each with its part of the parse and the document's text, whose positions they have. A
-            // module of parts (RD-VBAL §5.1) is one of these for each part, at the module's address; the parts are what the module is assembled from.
+            // the document's modules: its own, then each block's, each with its part of the parse and the document's text, whose positions they have. The
+            // parts are what the modules of the project are assembled from.
             var source = ParsingClientService.ModuleSourceOf(document);
             var file = document.Id.Uri.ToUri();
             var type = ParsingClientService.ModuleTypeOf(document);
@@ -258,7 +258,7 @@ internal sealed class RenameService(
             }
         }
 
-        // the project is composed of the modules its parts assemble, as the host composes it: one module at each address, each symbol written in its part's
+        // the project is composed of the modules assembled, as the host composes it: one module at each address, each symbol written in its module's
         // document (WorkspaceSymbol.DocumentUri), its names bound among what it references.
         var (assembled, _) = ParsedModule.Assemble(workspaceRoot, parts);
         var composition = referencedProjects.Compose(workspaceRoot, root, assembled, _compositions, token);
@@ -1146,7 +1146,7 @@ internal sealed class RenameWorkspace
     // a position is named the way the document names it: its file, and the line of its text - for a program of the BASIC, the number it labels the line with.
     private static string Say(ProjectPart part, RenameRefusal refusal) => refusal.ToMessage(Locator(part));
 
-    // a place is named by its module's address, or by the document of the part of a module of parts it is in (RD-VBAL §5.1): the document is that part's.
+    // a place is named by its module's address, or by the document it is in.
     internal static Func<Uri, SourcePosition, string> Locator(ProjectPart part) => (module, position) =>
         (part.Modules.FirstOrDefault(candidate => candidate.Is(module, null))
             ?? part.Modules.FirstOrDefault(candidate => candidate.Parse.SyntaxTree?.SourceLocation.Uri.AbsoluteUri == module.AbsoluteUri)) is { } document
@@ -1162,7 +1162,7 @@ internal sealed class RenameWorkspace
         // where a block's header writes its module's name; null for the document's own module, and for a header whose name is not found.
         public SourceRange? NameRange { get; init; }
 
-        // the part of its module it is, which the module is assembled from (RD-VBAL §5.1); none for a module composed of no project's documents.
+        // what the module is assembled from; none for a module composed of no project's documents.
         public ModulePart? Part { get; init; }
 
         // whether the program reads it from its live lines, other than the editor does (ModuleParseResult.First): what a refactoring refuses on

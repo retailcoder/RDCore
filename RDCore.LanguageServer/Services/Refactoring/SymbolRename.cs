@@ -72,7 +72,7 @@ public sealed record class RenamePlan(ImmutableArray<RenameEdit> Edits, RenameRe
 // MS-VBAL §5.6.10, §5.6.12
 public static class SymbolRename
 {
-    // the document names the part of a module of parts (RD-VBAL §5.1) the position is in; null for the first part at the address. The target is of that part.
+    // the document names the module the position is in; null for the first module at the address. The target is of that module.
     public static RenamePreparation Prepare(RenameContext context, Uri module, SourcePosition position, Uri? document = null)
     {
         var source = context.Modules.FirstOrDefault(candidate => candidate.Is(module, document));
@@ -211,7 +211,7 @@ public static class SymbolRename
     // a Type and an Enum are module members; a module is the type of its class (MS-VBAL §5.2.3.3, §5.2.3.4, §5.2.4.1).
     private static bool IsType(Symbol symbol) => symbol is VBModuleSymbol or VBUserDefinedTypeMemberSymbol or VBEnumMemberSymbol;
 
-    // the document names the part of a module of parts the range is in (RD-VBAL §5.1), as for Prepare.
+    // the document names the module the range is in, as for Prepare.
     public static IReadOnlyList<RenameTarget> TargetsIn(RenameContext context, Uri module, SourceRange range, Uri? document = null)
     {
         if (range.IsEmpty)

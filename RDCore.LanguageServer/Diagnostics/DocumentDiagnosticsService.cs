@@ -536,7 +536,7 @@ internal sealed class DocumentDiagnosticsService(
             ? ProjectModules.Refused(documents, parsing, document.WorkspaceRoot, token)
             : new Dictionary<string, IReadOnlyList<(string ModuleName, VBCompileErrorInfo Error)>>();
 
-    // VBC09386, VBC09388 and VBC09389 written in the document, which the language server reports itself: a refused module is not the host's, so no analysis
+    // VBC09386 written in the document, which the language server reports itself: a refused module is not the host's, so no analysis
     // of it has them. The static phase says them.
     private static IEnumerable<Diagnostic> RefusalsOf(
         IReadOnlyDictionary<string, IReadOnlyList<(string ModuleName, VBCompileErrorInfo Error)>> refused, WorkspaceDocument document, AnalysisPhase phase)

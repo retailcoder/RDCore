@@ -11,7 +11,6 @@ using RDCore.Runtime.LanguageCore.Static.Abstract;
 namespace RDCore.Runtime.LanguageCore.Refactoring;
 
 // the designer of a form's module names the class whose events the form handles, as its own (MS-VBAL §5.3.1.8).
-// each part of a module of parts (RD-VBAL §5.1) is a module of its own here, at the module's address, with its own tree and the text of its document.
 public sealed record class RenameModule(Uri Module, ModuleNode Syntax, string Source, FormDescriptor? Designer = null)
 {
     // the document the part is written in, as its nodes name it (WorkspaceSymbol.DocumentUri): what tells the parts of one address apart.
@@ -56,8 +55,8 @@ public sealed record class RenameContext(
     // StaticSemanticsOptions.Language takes, the one source. null states none, and applies no language's rules.
     public SDK.Workspace.SupportedLanguage? Language { get; init; }
 
-    // the lower bound Option Base gives the arrays of a module (MS-VBAL §5.2.1.2): a module of parts has one, which any of its parts states (RD-VBAL §5.1),
-    // and each part is one of the modules of its address here, with its own tree.
+    // the lower bound Option Base gives the arrays of a module (MS-VBAL §5.2.1.2): two modules of one address each have their own tree here, and
+    // either states it.
     public int OptionBaseOf(Uri module)
         => Modules.Any(part => part.Module.AbsoluteUri == module.AbsoluteUri && part.Syntax.GetOptionBase() != 0) ? 1 : 0;
 }
