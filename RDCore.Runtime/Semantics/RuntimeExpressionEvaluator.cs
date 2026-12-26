@@ -3502,6 +3502,10 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VBParameterSymbol, VBParameterSymbol> ByRefVariants = [];
 
+    // the param array the Array keyword's arguments are tried as variables for (EvaluateBoundArray): the keyword declares none.
+    private static readonly VBParameterSymbol ArrayKeywordArguments = new(new Uri("rdcore://array-keyword/"), new Uri("rdcore://array-keyword/"), "arglist",
+        SourceRange.Empty, SourceRange.Empty, ParameterKind.ExplicitByRef, VBVariantType.TypeInfo);
+
     private sealed class ArgumentMapResult(
         ExpressionNode?[]? mapped, ImmutableArray<ExpressionNode> paramArrayArguments, RuntimeSemanticsEvaluationResult? error)
     {
