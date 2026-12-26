@@ -6,7 +6,7 @@ namespace RDCore.Tests.Cli;
 /// <strong>RD-VBAL §6.1.2.13</strong>: where an argument of the <c>Array</c> keyword is read when a later one calls a procedure that changes it. The array
 /// holds copies.
 /// </summary>
-/// <remarks>Each outcome is what Excel printed for the same code (rows AQ1 to AQ12 of the 2026-12-23 audit), unless the test says otherwise.</remarks>
+/// <remarks>Each outcome is what Excel printed for the same code (64-bit), unless the test says otherwise.</remarks>
 [TestClass]
 [TestCategory("MS-VBAL 6.1.2.13 Hidden Module")]
 public sealed class ArrayArgumentOrderTests
@@ -75,7 +75,7 @@ public sealed class ArrayArgumentOrderTests
         }
     }
 
-    // the element is Excel's; the variable is not: Excel puts the old value back in it, and RD-VBA keeps what the call did (RD-VBAL §6.1.2.13).
+    // the element is Excel's; the variable is not: Excel puts the old value back in it, and RD-VBA keeps what the call did (RD-VBAL §5.3.1.5).
     [TestMethod]
     [DataRow("Dim f As String * 3 ;; f = \"one\" ;; w = Array(f, ChangeS(f)) ;; Debug.Print w(0) & \" \" & f", "one two", DisplayName = "a fixed-length String")]
     [DataRow("Dim c As Collection ;; Set c = New Collection ;; w = Array(c, Swap(c)) ;; Debug.Print w(0).Count & \" \" & c.Count & \" \" & (w(0) Is c)",

@@ -495,8 +495,8 @@ public sealed partial class RuntimeExpressionEvaluator
 
     // RD-VBAL §6.1.2.13, the Array keyword: its elements evaluated through their nodes, left to right. Before an element that runs code, as MS-VBA has it
     // (observed in Excel): a variable is read once every argument is evaluated - its element refers to it until then, as a param array's does - and so is a
-    // whole array named by itself; a variable declared as a class (not As Object), a fixed-length String and what is no variable are read where they are
-    // written. The array holds copies only.
+    // whole array named by itself; a variable declared as a class (not As Object), a fixed-length String and anything that is not a variable are read where
+    // they are written. The array holds copies only.
     private RuntimeSemanticsEvaluationResult EvaluateBoundArray(IRuntimeSession session, BoundArray array, RuntimeEvaluationContext context)
     {
         var lower = session.CallStack.Current?.Directives.Base ?? 0;

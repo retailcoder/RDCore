@@ -47,7 +47,7 @@ typed, or a member called that, is an ordinary name; arguments that are named or
 
   |The argument|Is read|
   |---|---|
-  |A variable, a parameter, an element of an array, a field of a record|Once every argument is evaluated. An element's subscripts are evaluated where they are written.|
+  |A variable, a parameter, an element of an array or a field of a record that is not itself an array|Once every argument is evaluated. An element's subscripts are evaluated where they are written.|
   |A whole array named by itself|Once every argument is evaluated.|
   |A variable declared as a class, a fixed-length `String`|Where it is written. A variable declared `As Object` or `Variant` is read as any other, whatever it holds.|
   |A public variable of an object named through it (`b.X`, `.X`, `Me.X`)|Where it is written. Named by itself in its own class, `X` is a variable.|
@@ -55,7 +55,7 @@ typed, or a member called that, is an ordinary name; arguments that are named or
 
   The array holds copies, so a later change of the variable does not change the element.
 
-  When a later argument changes a variable declared as a class or a fixed-length `String` variable given before it, RD-VBA keeps the change, which MS-VBA does not: see [**RD-VBAL §5.3.1.5**](rd-vbal.5.3.1.5.parameter-lists.md#a-variable-a-later-argument-changes). The element holds what the variable held where it was written.
+  The element for a variable declared as a class, or for a fixed-length `String`, holds what the variable held where it was written. For what that variable holds afterwards, see [**RD-VBAL §5.3.1.5**](rd-vbal.5.3.1.5.parameter-lists.md#a-variable-a-later-argument-changes).
 
 ## VarPtr
 
