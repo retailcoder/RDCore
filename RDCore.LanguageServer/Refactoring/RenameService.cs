@@ -29,6 +29,7 @@ using RDCore.SDK.Workspace.Forms;
 using RDCore.SDK.Model.Symbols;
 using RDCore.Symbols;
 using RDCore.Runtime.LanguageCore.Refactoring;
+using System.Text.RegularExpressions;
 using LspRange = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 
 namespace RDCore.LanguageServer.Refactoring;
@@ -177,7 +178,7 @@ internal sealed class RenameService(
         return new RenameWorkspace(parts)
         {
             IsOpen = documents.IsOpen, ProjectFileEdit = ProjectFileEditOf, Stage = stagedFiles is null ? null : stagedFiles.Stage,
-            Libraries = librarySource,
+            Libraries = librarySource, WorkspaceOptions = options.Value.Workspace,
             Described = library => referencedLibraries.DescribedSymbolsOf(described, library),
         };
     }
@@ -392,6 +393,9 @@ internal sealed class RenameWorkspace
     // that writes no file, which renames no UserForm control.
     internal StageFile? Stage { get; init; }
 
+    // the options of the workspace, which say what files declare modules in blocks.
+    internal SdkWorkspaceOptions WorkspaceOptions { get; init; } = new();
+
     internal delegate StagedFile? StageFile(DocumentUri target, ReadOnlySpan<byte> original, ReadOnlySpan<byte> content);
 
     // the project a module of a document is in, which its names resolve in.
@@ -477,6 +481,11 @@ internal sealed class RenameWorkspace
         if (!plan.IsValid)
         {
             return new(null, Say(part, plan.Refusal!));
+        }
+
+        if (PartialBlockRefusal(part, target.Name) is { } partial)
+        {
+            return new(null, partial.ToMessage(Locator()));
         }
 
         // a UserForm's control is named in its form's .frx, which the edit replaces before it edits any text: the file is set aside, the new one staged beside
@@ -587,6 +596,29 @@ internal sealed class RenameWorkspace
             ChangeAnnotations = annotations.Count == 0 ? null : annotations,
         };
         return new(workspaceEdit, null, questions.Count == 0 ? null : questions);
+    }
+
+    // a `Partial` block is no module of its project, so what it writes is in none of the occurrences: a name it writes is not renamed.
+    private RenameRefusal? PartialBlockRefusal(ProjectPart part, string name)
+    {
+        var written = new Regex($@"(?<!\w){Regex.Escape(name)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        foreach (var module in ReferencingPartsOf(part).Prepend(part).SelectMany(each => each.Modules).Where(each => each.Range is null))
+        {
+            var lines = module.Source.Split('\n');
+            foreach (var block in ModuleKinds.BlocksOf(module.Document.Id.Uri.ToUri().AbsolutePath, module.Source, WorkspaceOptions, module.Document.LanguageId)
+                .Where(block => block.IsPartial))
+            {
+                for (var line = block.HeaderLine; line <= block.EndLine; line++)
+                {
+                    if (written.Match(lines[line]) is { Success: true } use)
+                    {
+                        return new(RenameRefusalKind.Unresolved, name, Module: module.Module, Position: new(line, use.Index));
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     // the file of that name in the folder of a document, as the client spells the document's URI (its drive letter, its escapes).
@@ -1169,13 +1201,13 @@ internal sealed class RenameWorkspace
         // (SplitRefusal).
         public bool Split { get; init; }
 
-        // the document the part is written in, as its nodes name it (RenameModule.Document).
+        // the document the module is written in, as its nodes name it (RenameModule.Document).
         public Uri WrittenIn => Parse.SyntaxTree!.SourceLocation.Uri;
 
-        // what names it among the parts of every address (RenameModule.Key).
+        // what names it among all the modules (RenameModule.Key).
         public string Key => RenameModule.KeyOf(Module, WrittenIn);
 
-        // whether it is the part at the module's address that the document writes; with no document, any part at the address (RenameModule.Is).
+        // whether it is the module at the address that the document writes; with no document, the module at the address (RenameModule.Is).
         public bool Is(Uri module, Uri? document)
             => Module.AbsoluteUri == module.AbsoluteUri && (document is null || Parse.SyntaxTree?.SourceLocation.Uri.AbsoluteUri == document.AbsoluteUri);
 
