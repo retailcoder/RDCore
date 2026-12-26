@@ -153,7 +153,7 @@ public enum RDCoreDiagnosticId
     SuspiciousValueAssignment,
     TypeCastConversion,
     BitwiseOperator = 11005, // a logical operator over numbers works on their bits
-    AmbiguousConcatenation = 11006, // + of two String values concatenates them, which & says
+    AmbiguousConcatenation = 11006, // + of two String values, or of a String and Empty, concatenates them, which & says
     PreferErrRaiseOverErrorStatement,
     EnumerationOverArray,
     LateBoundMemberAccess,

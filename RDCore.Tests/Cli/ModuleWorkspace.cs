@@ -336,14 +336,26 @@ internal static class ModuleWorkspace
         SemanticsPayload? payload = null;
         var errors = await RunCoreAsync(classes, program, errorsOnly: true, afterLoading: async sessionProvider =>
         {
-            var result = await new HostSemanticsHandler(sessionProvider, NSubstitute.Substitute.For<RDCore.Runtime.Support.Host.IProjectAnalysisSessions>(),
-                extensionAnnotations).Handle(new HostSemanticsParams { ModuleName = moduleName }, CancellationToken.None);
-            payload = PlatformJson.Deserialize<SemanticsPayload>(result.Json);
+            payload = await SemanticsAsync(sessionProvider, moduleName, extensionAnnotations);
         }, language: language, libraries: libraries, forms: forms, modules: modules, documents: documents, environment: environment, constants: constants,
             build: build);
 
         loadErrors?.Invoke(errors);
         return payload!;
+    }
+
+    /// <summary>
+    /// Asks the host of a loaded session for the semantics of its modules, as the language server does after an edit.
+    /// </summary>
+    /// <param name="provider">The session's provider, as a test that inspects a session is given it.</param>
+    /// <param name="moduleName">The module asked about; every module when empty.</param>
+    /// <param name="extensionAnnotations">The annotations the installed extensions declare; none when omitted.</param>
+    public static async Task<SemanticsPayload> SemanticsAsync(EnvironmentSessionProvider provider, string moduleName = "",
+        RDCore.SDK.Extensibility.Annotations.AnnotationCatalogue? extensionAnnotations = null)
+    {
+        var result = await new HostSemanticsHandler(provider, NSubstitute.Substitute.For<RDCore.Runtime.Support.Host.IProjectAnalysisSessions>(),
+            extensionAnnotations).Handle(new HostSemanticsParams { ModuleName = moduleName }, CancellationToken.None);
+        return PlatformJson.Deserialize<SemanticsPayload>(result.Json)!;
     }
 
     /// <summary>

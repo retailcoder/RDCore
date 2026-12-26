@@ -61,7 +61,7 @@ namespace RDCore.Diagnostics.Model {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Both operands are `String` values; the `&amp;` string concatenation operator would make the intent explicit..
+        ///   Looks up a localized string similar to This `+` concatenates: its operands are two `String` values, or a `String` and `Empty`. The `&amp;` string concatenation operator would make the intent explicit..
         /// </summary>
         public static string AmbiguousConcatenation_Message {
             get {
