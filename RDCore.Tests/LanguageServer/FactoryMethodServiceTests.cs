@@ -230,7 +230,7 @@ public sealed class FactoryMethodServiceTests
     [DataRow("Badge", "Public Function Create(ByVal LabelValue As String) As ISized", DisplayName = "one live and one dead")]
     public async Task TheFactory_ReturnsTheOneInterfaceTheClassImplements_OrTheClass(string name, string signature)
     {
-        var source = name == "Ticket" ? Ticket : Parcel;
+        var source = name switch { "Ticket" => Ticket, "Badge" => Badge, _ => Parcel };
 
         var answer = await _service.AddAsync(Document(name + ".cls"), At(4, 0), CancellationToken.None);
 

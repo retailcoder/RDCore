@@ -42,7 +42,7 @@ public sealed class AttributeValueRunTests
             "Public Property Get Value() As Long|Attribute Value.VB_UserMemId = &H0|Value = 42|End Property", "Dim d As New Deft, v As Variant|v = d|Debug.Print v");
 
     [TestMethod]
-    [Ignore("not implemented: a public variable marked VB_VarUserMemId = 0 is not read or written as its class's default member")]
+    [Ignore("not implemented: a public variable marked VB_VarUserMemId = 0 is written as its class's default member but not read (v = b raises error 450)")]
     [DataRow(VBExecutionEngine.Interpreter)]
     [DataRow(VBExecutionEngine.Compiled)]
     public Task AVarUserMemIdOfZero_MakesThePublicVariableTheDefaultMember(VBExecutionEngine engine)
