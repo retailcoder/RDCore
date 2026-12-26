@@ -1299,9 +1299,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return (objectValue.RuntimeValue, implementation);
         }
 
-        // With UserControl: the member is the base class's, and not the one of its name the control's class declares.
-        var baseClass = instance.ClassModule.BaseClass is null ? null : DeclaredLibraryClassOf(session, context, ownerExpression, instance.ClassModule);
-        if (InvocableMemberOf(session, context, baseClass ?? instance.ClassModule, memberName, reachedThrough ?? ownerExpression) is { } member)
+        var reachedAs = ClassReachedThrough(session, context, ownerExpression, instance.ClassModule);
+        if (InvocableMemberOf(session, context, reachedAs, memberName, reachedThrough ?? ownerExpression) is { } member)
         {
             return (objectValue.RuntimeValue, member);
         }
@@ -1562,6 +1561,12 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             : null;
     }
 
+    // the class whose members the names of an access are: the object's own, and the base class where the object is reached by the base class's name (With
+    // UserControl), whether that class has the member, or the accessor, or not. Every lookup of a member by its name in an object's class asks this.
+    internal static VBClassModuleSymbol ClassReachedThrough(
+        IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? reachedThrough, VBClassModuleSymbol actual)
+        => actual.BaseClass is null ? actual : DeclaredLibraryClassOf(session, context, reachedThrough, actual) ?? actual;
+
     // the library class an expression is declared as, where the object it holds is reached through that class's own members, as MS-VBA binds them early
     // (IsReachedThroughLibraryClass): an assignment and a default member, as a read is.
     private static VBClassModuleSymbol? DeclaredLibraryClassOf(
@@ -1670,8 +1675,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             var declaredAccessor = PropertyBinding.Assigned(
                 declaredClass.Members.Where(candidate => string.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase)).ToArray(),
                 isSet ? PropertyUse.SetTarget : PropertyUse.LetTarget);
-            // the base class's name (With UserControl) never reaches the accessor the control declares, where the base class has none.
-            if (declaredAccessor is not null || actual.BaseClass is not null)
+            if (declaredAccessor is not null)
             {
                 return (declaredAccessor, declaredAccessor is VBPropertyLetMemberSymbol or VBPropertySetMemberSymbol);
             }
@@ -1697,7 +1701,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             }
         }
 
-        var candidates = MembersReached(session, context, actual, memberName, ReachedThrough(memberAccess, context));
+        var reachedThrough = ReachedThrough(memberAccess, context);
+        var candidates = MembersReached(session, context, ClassReachedThrough(session, context, reachedThrough, actual), memberName, reachedThrough);
 
         var assigned = PropertyBinding.Assigned(candidates, isSet ? PropertyUse.SetTarget : PropertyUse.LetTarget);
         return (assigned, assigned is VBPropertyLetMemberSymbol or VBPropertySetMemberSymbol);
@@ -1879,7 +1884,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return RuntimeSemanticsEvaluationResult.InternalError();
         }
 
-        var member = InterfaceSeenFrom(session, context, instance.ClassModule)
+        var member = InterfaceSeenFrom(session, context, ClassReachedThrough(session, context, ReachedThrough(memberAccess, context), instance.ClassModule))
             .FirstOrDefault(candidate => string.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase));
 
         // an object whose class has no member of the name - late-bound, or reached through a Variant - does not support it: error 438 (MS-VBA).

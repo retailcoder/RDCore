@@ -16,6 +16,7 @@ namespace RDCore.Tests.Workspace.Forms;
 /// <summary>
 /// What a UserControl's code calls by the name of its base class (<c>UserControl.BackColor</c>, <c>With UserControl</c>): the base class's member, on the
 /// control, whatever the control declares by that name. The platform hosts no UserControl: a <c>VB</c> library of the tests answers its base class's members.
+/// The interpreter runs a <c>With UserControl</c> block in a compiled run too.
 /// </summary>
 [TestClass]
 [TestCategory(TestCategories.Slow)]
@@ -23,12 +24,14 @@ public sealed class UserControlBaseClassRunTests
 {
     private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
 
-    // Ctl declares a BackColor, a Cls and a Property Let Tag of its own. `|` ends a line of the statements.
+    // Ctl declares a BackColor, a Cls, a Property Let of Tag and of Ambient, and a Property Get Items of its own. `|` ends a line of the statements.
     private static string Control(string statements)
         => Lines(["VERSION 5.00", "Begin VB.UserControl Ctl ", "   ClientHeight    =   500", "End", "Attribute VB_Name = \"Ctl\"", "Option Explicit",
             "Private BackColor As Long",
             "Public Sub Cls()", "Debug.Print \"own Cls\"", "End Sub",
             "Public Property Let Tag(ByVal Value As Long)", "Debug.Print \"own Tag\"", "End Property",
+            "Public Property Let Ambient(ByVal Value As Long)", "Debug.Print \"own Ambient\"", "End Property",
+            "Public Property Get Items() As Object", "Debug.Print \"own Items\"", "End Property",
             "Public Sub Probe()", .. statements.Split('|'), "End Sub"]);
 
     [TestMethod]
@@ -44,6 +47,10 @@ public sealed class UserControlBaseClassRunTests
         DisplayName = "Set")]
     [DataRow("UserControl.Line (1, 2)-(3, 4)|With UserControl|.Line (1, 2)-(3, 4)|End With|Debug.Print UserControl.Log", new[] { "Line Line" },
         DisplayName = "a graphics statement")]
+    [DataRow("On Error Resume Next|With UserControl|.Ambient = 1|End With|Debug.Print Err.Number", new[] { "424" },
+        DisplayName = "a Let of a property the base class has no Let of, and the control has")]
+    [DataRow("On Error Resume Next|With UserControl|.Items(1) = 5|End With|Debug.Print Err.Number", new[] { "91" },
+        DisplayName = "a Let through what a property returns, which the control declares too")]
     [DataRow("With Me|.Cls|End With|Debug.Print UserControl.Log", new[] { "own Cls", "" }, DisplayName = "a With block of Me")]
     public async Task AMemberOfTheBaseClass_IsCalledOnTheControl_AndTheControlsOwnIsNot(string statements, string[] expected)
     {
@@ -79,6 +86,9 @@ public sealed class UserControlBaseClassRunTests
                         new MemberDescription { Name = "BackColor", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "Long")] },
                         new MemberDescription { Name = "Tag", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "Long")] },
                         new MemberDescription { Name = "Font", Kind = MemberKind.PropertySet, Parameters = [Value("Value", "Object")] },
+                        // a value and an object that are assigned through, with no Let: Ambient holds no object, and Items holds Nothing.
+                        new MemberDescription { Name = "Ambient", Kind = MemberKind.PropertyGet, Type = "Variant" },
+                        new MemberDescription { Name = "Items", Kind = MemberKind.PropertyGet, Type = "Object" },
                         new MemberDescription { Name = "Log", Kind = MemberKind.PropertyGet, Type = "String" },
                         new MemberDescription { Name = "Cls", Kind = MemberKind.Method },
                         new MemberDescription
@@ -126,6 +136,12 @@ public sealed class UserControlBaseClassRunTests
                 {
                     case VBPropertyGetMemberSymbol { Name: "BackColor" }:
                         return RuntimeSemanticsEvaluationResult.Success(new VBLongValue(_backColor));
+
+                    case VBPropertyGetMemberSymbol { Name: "Ambient" }:
+                        return RuntimeSemanticsEvaluationResult.Success(new VBLongValue(1));
+
+                    case VBPropertyGetMemberSymbol { Name: "Items" }:
+                        return RuntimeSemanticsEvaluationResult.Success(VBObjectValue.Nothing);
 
                     case VBPropertyGetMemberSymbol { Name: "Log" }:
                         return RuntimeSemanticsEvaluationResult.Success(new VBStringValue(string.Join(" ", _log)));
