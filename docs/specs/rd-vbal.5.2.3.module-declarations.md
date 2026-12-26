@@ -278,6 +278,8 @@ An `Alias` that starts with `#` names the function by its ordinal, from 0 to 327
 A `String` variable given to a `ByVal String` parameter takes what the function writes in it
 ([**RD-VBAL §5.3.1.11** Procedure Invocation Argument Processing](rd-vbal.5.3.1.11.procedure-invocation-argument-processing.md)).
 
+**RD-VBA differs from MS-VBA:** a `Declare` without `PtrSafe` is accepted where pointers are 64 bits. 64-bit MS-VBA refuses it.
+
 **RD-VBA differs from MS-VBAL:** the variable takes it in parentheses too, however many. **MS-VBAL §5.6.6** makes `(s)` a value, which nothing writes to;
 **MS-VBA** gives `s` what the function wrote (observed in Excel), and so does RD-VBA. [RDC11059](../diagnostics/rdc11059.md) is reported on the parentheses,
 and [RDC11060](../diagnostics/rdc11060.md) on the parameter.

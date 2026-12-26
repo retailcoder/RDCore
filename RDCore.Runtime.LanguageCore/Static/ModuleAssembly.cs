@@ -247,12 +247,12 @@ public static class ModuleAssembly
             {
                 if (AttributeDirectiveOf(attribute.Name) is { } directive)
                 {
-                    var value = string.Equals(attribute.Value.Trim(), "True", StringComparison.OrdinalIgnoreCase);
+                    var value = attribute.SaysTrue();
                     yield return new Statement(directive, value, attribute.SourceLocation, attribute.Name);
                 }
             }
 
-            foreach (var option in tree.Children.OfType<ModuleOptionDirectiveNode>().Where(option => option.ModuleOption is ModuleOptions.OptionPrivateModule))
+            foreach (var option in tree.Children.OfType<ModuleOptionDirectiveNode>().Where(option => option.ModuleOption is ModuleOptions.OptionPrivateModule && !option.IsExcluded))
             {
                 yield return new Statement(Directive.PrivateModule, true, option.SourceLocation, "Option Private Module");
             }
