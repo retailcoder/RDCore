@@ -154,6 +154,8 @@ public sealed class FactoryMethodServiceTests
         _documents.GetAllDocuments().Returns(documents);
         // the client has them open, so their edits name the version it has.
         _documents.IsOpen(Arg.Any<TextDocumentIdentifier>()).Returns(true);
+        var liveBranches = new ModuleLiveBranches(_documents, _parsing);
+        (ModuleParseResult Parse, IReadOnlyList<SourceLocation> Dead) badge = default;
         foreach (var document in documents)
         {
             var uri = document.Id.Uri.ToUri();
@@ -161,7 +163,9 @@ public sealed class FactoryMethodServiceTests
             if (document.Text == Badge)
             {
                 // as the parsing service keeps it once the host has said which branch is dead.
-                parse = parse.WithExcludedDirectives(TestDeadBranches.HoldingLine(parse, document.Text, "Implements IPrintable"));
+                var dead = TestDeadBranches.HoldingLine(parse, document.Text, "Implements IPrintable");
+                parse = parse.WithExcludedDirectives(dead);
+                badge = (parse, dead);
             }
 
             _documents.TryGetDocument(uri, out Arg.Any<WorkspaceDocument>()).Returns(call => { call[1] = document; return true; });
@@ -178,7 +182,9 @@ public sealed class FactoryMethodServiceTests
         _rename = new RenameService(
             _documents, _parsing, OneProject.Composer(_documents, _parsing, libraries, _options), libraries, _options, NullLogger<RenameService>.Instance,
             OneProject.Registry(),
-            liveBranches: new ModuleLiveBranches(_documents, _parsing));
+            liveBranches: liveBranches);
+        // as the symbol sync records what the host said of the parse it defined.
+        liveBranches.Record(badge.Parse, badge.Dead);
         _service = new FactoryMethodService(_rename, _parsing, _options);
     }
 

@@ -11,6 +11,7 @@ using RDCore.LanguageServer.Symbols;
 using RDCore.LanguageServer.Workspace;
 using RDCore.LanguageServer.Workspace.Services;
 using RDCore.SDK.Model;
+using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Declarations;
 using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols.Abstract;
@@ -252,6 +253,7 @@ internal sealed class RenameService(
                     modules.Add(new(document, module.Uri, module.Kind, module.Parse, source)
                     {
                         Range = module.Range, NameRange = nameRange, Part = part, Split = chosen.First is not null,
+                        DeadTestOf = reparse => liveBranches?.DeadTestFor(reparse),
                     });
                     parts.Add(part);
                 }
@@ -1179,13 +1181,29 @@ internal sealed class RenameWorkspace
         public bool Is(Uri module, Uri? document)
             => Module.AbsoluteUri == module.AbsoluteUri && (document is null || Parse.SyntaxTree?.SourceLocation.Uri.AbsoluteUri == document.AbsoluteUri);
 
+        // the branches that are not live of a parse of an edit of the document; none are known when it is omitted (ModuleLiveBranches.DeadTestFor).
+        public Func<SDK.Model.AST.ModuleParseResult, Func<SourceLocation, bool>?>? DeadTestOf { get; init; }
+
         // the part of a parse of the document's whole text that the module is: a block's module its block, the document's own module the rest
-        // (RDCoreDocument.ParseOf), as the module's own parse is.
+        // (RDCoreDocument.ParseOf), as the module's own parse is, its dead directives marked as that one's are.
         public SDK.Model.AST.ModuleParseResult PartOf(SDK.Model.AST.ModuleParseResult reparse)
         {
             var file = Document.Id.Uri.ToUri();
-            var document = new RDCoreDocument(file, reparse);
+            var document = new RDCoreDocument(file, Marked(reparse));
             return document.ParseOf(Range is null ? file : RDCoreDocument.BlockUri(file, SymbolUri.ModuleNameOf(Module))) ?? reparse;
+        }
+
+        // MS-VBAL §3.4: an edit is checked against the module as it was composed, where a directive of a dead branch is excluded.
+        private SDK.Model.AST.ModuleParseResult Marked(SDK.Model.AST.ModuleParseResult reparse)
+        {
+            if (DeadTestOf?.Invoke(reparse) is not { } isDead)
+            {
+                return reparse;
+            }
+
+            var trees = reparse.BlockModules.Select(block => block.SyntaxTree).Prepend(reparse.SyntaxTree!);
+            return reparse.WithExcludedDirectives(
+                [.. trees.SelectMany(tree => tree?.Children.OfType<DirectiveNode>() ?? []).Select(directive => directive.SourceLocation).Where(isDead)]);
         }
 
         public bool Holds(SourcePosition position) => Range is { } range && position.Line >= range.Start.Line && position.Line <= range.End.Line;

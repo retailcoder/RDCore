@@ -180,7 +180,7 @@ public sealed class ModuleAssemblyTests
     [DataRow("0", false, DisplayName = "0")]
     public void APredeclaredIdAttribute_IsTrue_ForANumberOtherThanZero(string value, bool isPredeclared)
     {
-        var module = Single(ModuleAssembly.Of(PartsOf(First, "First", ModuleType.ClassModule,
+        var module = Single(ModuleAssembly.Of(PartsOf(First, "Account", ModuleType.ClassModule,
             "VERSION 1.0 CLASS|BEGIN|  MultiUse = -1  'True|END|Attribute VB_Name = \"Account\"|Attribute VB_PredeclaredId = " + value)).Modules, "Account");
 
         Assert.AreEqual(isPredeclared, module.Directives.PredeclaredId);
