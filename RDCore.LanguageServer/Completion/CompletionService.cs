@@ -826,7 +826,7 @@ internal sealed class CompletionService(
     private static VBType? TypeOf(MemberSite site, ExpressionNode expression, VBType? with)
     {
         var context = new StaticEvaluationContext(site.Composition.Resolver, site.Scope, EnclosingWithTargetType: with, Environment: site.Environment);
-        var result = ExpressionStaticSemanticsEvaluator.Evaluate(context, expression);
+        var result = ExpressionStaticSemanticsEvaluator.EvaluateReceiver(context, expression);
         return result.IsSuccess ? result.Result : null;
     }
 }

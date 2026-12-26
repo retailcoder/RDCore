@@ -1,0 +1,150 @@
+using RDCore.Runtime.Compiled;
+using RDCore.Runtime.Support.Host;
+using RDCore.SDK.Extensibility.Libraries;
+using RDCore.SDK.Model.Symbols.Abstract;
+using RDCore.SDK.Model.Symbols.VBProject;
+using RDCore.SDK.Model.Values.Intrinsic;
+using RDCore.SDK.Runtime.Abstract.Execution;
+using RDCore.SDK.Runtime.Libraries;
+using RDCore.SDK.Runtime.Shared;
+using RDCore.SDK.Workspace.Forms;
+using RDCore.Tests.Cli;
+using RDCore.Tests.Runtime.Libraries;
+
+namespace RDCore.Tests.Workspace.Forms;
+
+/// <summary>
+/// What a UserControl's code calls by the name of its base class (<c>UserControl.BackColor</c>, <c>With UserControl</c>): the base class's member, on the
+/// control, whatever the control declares by that name. The platform hosts no UserControl: a <c>VB</c> library of the tests answers its base class's members.
+/// </summary>
+[TestClass]
+[TestCategory(TestCategories.Slow)]
+public sealed class UserControlBaseClassRunTests
+{
+    private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
+
+    // Ctl declares a BackColor, a Cls and a Property Let Tag of its own. `|` ends a line of the statements.
+    private static string Control(string statements)
+        => Lines(["VERSION 5.00", "Begin VB.UserControl Ctl ", "   ClientHeight    =   500", "End", "Attribute VB_Name = \"Ctl\"", "Option Explicit",
+            "Private BackColor As Long",
+            "Public Sub Cls()", "Debug.Print \"own Cls\"", "End Sub",
+            "Public Property Let Tag(ByVal Value As Long)", "Debug.Print \"own Tag\"", "End Property",
+            "Public Sub Probe()", .. statements.Split('|'), "End Sub"]);
+
+    [TestMethod]
+    [DataRow("BackColor = 5|UserControl.BackColor = 255|Debug.Print BackColor|Debug.Print UserControl.BackColor", new[] { "5", "255" },
+        DisplayName = "let and read")]
+    [DataRow("With UserControl|.BackColor = 7|Debug.Print .BackColor|End With|Debug.Print BackColor|Debug.Print UserControl.BackColor",
+        new[] { "7", "0", "7" }, DisplayName = "let and read in a With block")]
+    [DataRow("Cls|UserControl.Cls|UserControl.Size 3, 4|Debug.Print UserControl.Log", new[] { "own Cls", "Cls Size:3:4" }, DisplayName = "called")]
+    [DataRow("With UserControl|.Cls|.Size 3, 4|Debug.Print .Log|End With", new[] { "Cls Size:3:4" }, DisplayName = "called in a With block")]
+    [DataRow("Tag = 1|UserControl.Tag = 2|With UserControl|.Tag = 3|End With|Debug.Print UserControl.Log", new[] { "own Tag", "Tag:2 Tag:3" },
+        DisplayName = "a property the control declares a Let of")]
+    [DataRow("Set UserControl.Font = Nothing|With UserControl|Set .Font = Nothing|End With|Debug.Print UserControl.Log", new[] { "Font Font" },
+        DisplayName = "Set")]
+    [DataRow("UserControl.Line (1, 2)-(3, 4)|With UserControl|.Line (1, 2)-(3, 4)|End With|Debug.Print UserControl.Log", new[] { "Line Line" },
+        DisplayName = "a graphics statement")]
+    [DataRow("With Me|.Cls|End With|Debug.Print UserControl.Log", new[] { "own Cls", "" }, DisplayName = "a With block of Me")]
+    public async Task AMemberOfTheBaseClass_IsCalledOnTheControl_AndTheControlsOwnIsNot(string statements, string[] expected)
+    {
+        foreach (var engine in new[] { VBExecutionEngine.Interpreter, VBExecutionEngine.Compiled })
+        {
+            using var running = CompiledExecution.Running(engine);
+            var source = Control(statements);
+
+            var printed = await ModuleWorkspace.RunAsync(
+                [], Lines("Attribute VB_Name = \"Program\"", "Public Sub Main()", "Dim c As New Ctl", "c.Probe", "End Sub"),
+                BaseClassLibrary.Libraries, [("Ctl", source, FormDesigner.Read(source)!)]);
+
+            CollectionAssert.AreEqual(expected, printed, $"{engine}: {string.Join(" | ", printed)}");
+        }
+    }
+
+    // the VB library, whose UserControl keeps its BackColor and a Log of its other calls, for each session.
+    private sealed class BaseClassLibrary : IExtensionLibraryFactory
+    {
+        private const string Name = "VB";
+
+        private static readonly LibraryDescription Description = new()
+        {
+            Name = Name,
+            Classes =
+            [
+                new ClassDescription
+                {
+                    Name = "UserControl",
+                    Members =
+                    [
+                        new MemberDescription { Name = "BackColor", Kind = MemberKind.PropertyGet, Type = "Long" },
+                        new MemberDescription { Name = "BackColor", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "Long")] },
+                        new MemberDescription { Name = "Tag", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "Long")] },
+                        new MemberDescription { Name = "Font", Kind = MemberKind.PropertySet, Parameters = [Value("Value", "Object")] },
+                        new MemberDescription { Name = "Log", Kind = MemberKind.PropertyGet, Type = "String" },
+                        new MemberDescription { Name = "Cls", Kind = MemberKind.Method },
+                        new MemberDescription
+                        {
+                            Name = "Line",
+                            Kind = MemberKind.Method,
+                            Parameters =
+                            [
+                                Value("Flags", "Integer"), Value("X1", "Single"), Value("Y1", "Single"), Value("X2", "Single"), Value("Y2", "Single"),
+                                Value("Color", "Long"),
+                            ],
+                        },
+                        new MemberDescription { Name = "Size", Kind = MemberKind.Method, Parameters = [Value("Width", "Long"), Value("Height", "Long")] },
+                    ],
+                },
+            ],
+        };
+
+        public static ModuleWorkspace.WorkspaceLibraries Libraries => new(
+            [Name], new InMemoryLibrarySource(Description), Outside: MachineExternal.World with
+            {
+                ExtensionLibraries =
+                [
+                    new LoadedExtensionLibrary(
+                        "Tests", new ExtensionLibrary(Name, "A library of the tests.", "RDCore.Tests.dll", nameof(BaseClassLibrary)), new BaseClassLibrary()),
+                ],
+            });
+
+        private static ParameterDescription Value(string name, string type) => new() { Name = name, Type = type, IsByVal = true };
+
+        public IExternalCallProvider Create(IRuntimeSession session, IExtensionRuntime runtime) => new Provider();
+
+        private sealed class Provider : IExternalCallProvider
+        {
+            private readonly List<string> _log = [];
+            private int _backColor;
+
+            public bool CanDispatch(ExternalCallRequest request)
+                => request.Member.GetProperty(SymbolProperties.ExternalTarget)?.StartsWith($"{Name}.UserControl.", StringComparison.Ordinal) == true;
+
+            // the first argument is the object the member is called on.
+            public RuntimeSemanticsEvaluationResult Dispatch(ExternalCallRequest request, IRuntimeSymbolResolver resolver)
+            {
+                switch (request.Member)
+                {
+                    case VBPropertyGetMemberSymbol { Name: "BackColor" }:
+                        return RuntimeSemanticsEvaluationResult.Success(new VBLongValue(_backColor));
+
+                    case VBPropertyGetMemberSymbol { Name: "Log" }:
+                        return RuntimeSemanticsEvaluationResult.Success(new VBStringValue(string.Join(" ", _log)));
+
+                    case VBPropertyLetMemberSymbol { Name: "BackColor" }:
+                        _backColor = Convert.ToInt32(request.Arguments[1].BoxedValue);
+                        break;
+
+                    case VBPropertySetMemberSymbol or { Name: "Line" }:
+                        _log.Add(request.Member.Name);
+                        break;
+
+                    default:
+                        _log.Add(string.Join(":", request.Arguments.Skip(1).Select(argument => argument.BoxedValue).Prepend(request.Member.Name)));
+                        break;
+                }
+
+                return RuntimeSemanticsEvaluationResult.Success(new VBEmptyValue());
+            }
+        }
+    }
+}

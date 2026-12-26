@@ -92,7 +92,7 @@ public sealed partial class RuntimeExpressionEvaluator
 
         var inBlocks = withTargets.Aggregate(StaticContextOf(session, scope, context), (outer, with) => outer with
         {
-            EnclosingWithTargetType = ExpressionStaticSemanticsEvaluator.Evaluate(outer with { Facts = null, Bindings = null }, with).Result,
+            EnclosingWithTargetType = ExpressionStaticSemanticsEvaluator.EvaluateReceiver(outer with { Facts = null, Bindings = null }, with).Result,
         });
         return ExpressionBinder.Bind(inBlocks, expression, FrameLayout.For(procedure)).NodeOf(expression) ?? new BoundLate(expression);
     }
@@ -107,7 +107,7 @@ public sealed partial class RuntimeExpressionEvaluator
             ? staticContext with
             {
                 EnclosingWithTargetType = RecordBlockTypeOf(context)
-                    ?? ExpressionStaticSemanticsEvaluator.Evaluate(staticContext with { Facts = null, Bindings = null }, withTarget).Result,
+                    ?? ExpressionStaticSemanticsEvaluator.EvaluateReceiver(staticContext with { Facts = null, Bindings = null }, withTarget).Result,
             }
             : staticContext;
     }
@@ -118,7 +118,8 @@ public sealed partial class RuntimeExpressionEvaluator
     /// <returns><see langword="null"/> when the session defines no scope there, or the expression has no declared type.</returns>
     internal VBType? DeclaredTypeOf(IRuntimeSession session, ExpressionNode expression, RuntimeEvaluationContext context)
         => session.Symbols.Scopes.TryGetScope(context.Scope, out var scope)
-            ? ExpressionStaticSemanticsEvaluator.Evaluate(StaticContextOf(session, scope, context) with { Facts = null, Bindings = null }, expression).Result
+            ? ExpressionStaticSemanticsEvaluator.EvaluateReceiver(
+                StaticContextOf(session, scope, context) with { Facts = null, Bindings = null }, expression).Result
             : null;
 
     // a variable of the current activation is read through its slot; any other - a Static variable, a field, a variable of an activation the slot is not
@@ -681,7 +682,7 @@ public sealed partial class RuntimeExpressionEvaluator
         // only a member of an object declared as a class is resolved here (EvaluateBoundMember asks of no other).
         var name = bound.Access.Member.IdentifierName;
         var declared = bound.DeclaredClass!.Uri.AbsoluteUri;
-        var member = ReferenceEquals(actual, bound.DeclaredClass) || IsLateBoundAsLibraryClass(actual, bound.DeclaredClass)
+        var member = ReferenceEquals(actual, bound.DeclaredClass) || IsReachedThroughLibraryClass(actual, bound.DeclaredClass)
             ? bound.Member
             : (actual.ImplementedInterfaces.FirstOrDefault(implemented => implemented.Uri.AbsoluteUri == declared) is { } implementedInterface
                 ? ImplementationIn(actual, implementedInterface, name)
@@ -691,9 +692,13 @@ public sealed partial class RuntimeExpressionEvaluator
         return member;
     }
 
-    internal static bool IsLateBoundAsLibraryClass(VBClassModuleSymbol actual, VBClassModuleSymbol declared)
-        => Execution.External.Automation.LateBinding.IsLateBound(actual) && !Execution.External.Automation.LateBinding.IsLateBound(declared)
-            && SymbolProperties.IsOfALibraryProject(declared);
+    // whether an object of `actual`, reached through an expression declared as `declared`, is reached through the members of that class, and not those its own
+    // class has by their names: a late-bound object's library class, and the base class of the module (With UserControl), which its class is no instance of.
+    internal static bool IsReachedThroughLibraryClass(VBClassModuleSymbol actual, VBClassModuleSymbol declared)
+        => SymbolProperties.IsOfALibraryProject(declared) && (Execution.External.Automation.LateBinding.IsLateBound(actual)
+            ? !Execution.External.Automation.LateBinding.IsLateBound(declared)
+            : actual.BaseClass is { } baseClass && string.Equals(baseClass.Name, declared.Name, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(baseClass.Library, declared.GetProperty(SymbolProperties.Library), StringComparison.OrdinalIgnoreCase));
 
     private RuntimeSemanticsEvaluationResult EvaluateBoundBinary(IRuntimeSession session, BoundBinary binary, RuntimeEvaluationContext context)
     {

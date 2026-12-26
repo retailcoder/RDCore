@@ -219,6 +219,12 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
                     : InvokeProcedure(session, context, returningMember, [], call: call);
         }
 
+        // the base class's name, the object of a With, a Print or a graphics statement (ExpressionStaticSemanticsEvaluator.EvaluateReceiver): the instance.
+        if (symbol is VBClassModuleSymbol && call is ExpressionNode name)
+        {
+            return EvaluateInstance(session, context, name);
+        }
+
         // MS-VBAL 5.4.3.2 / 5.2.3.3: a Const statically evaluates to a value and is substituted at each
         // of its use sites, so the session allocates it no storage at all - reading one through
         // GetValue below threw "no runtime binding exists yet" for a module Const, and a local Const
@@ -524,7 +530,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         }
 
         var scope = new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
-        return ExpressionStaticSemanticsEvaluator.Evaluate(new StaticEvaluationContext(session.Symbols.Resolver, scope, blockType), ownerExpression).Result;
+        return ExpressionStaticSemanticsEvaluator.EvaluateReceiver(
+            new StaticEvaluationContext(session.Symbols.Resolver, scope, blockType), ownerExpression).Result;
     }
 
     // the type of the enclosing With block when its target is a record: the record's type, which is the declared type of the block's expression. The
@@ -1292,7 +1299,9 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return (objectValue.RuntimeValue, implementation);
         }
 
-        if (InvocableMemberOf(session, context, instance.ClassModule, memberName, reachedThrough ?? ownerExpression) is { } member)
+        // With UserControl: the member is the base class's, and not the one of its name the control's class declares.
+        var baseClass = instance.ClassModule.BaseClass is null ? null : DeclaredLibraryClassOf(session, context, ownerExpression, instance.ClassModule);
+        if (InvocableMemberOf(session, context, baseClass ?? instance.ClassModule, memberName, reachedThrough ?? ownerExpression) is { } member)
         {
             return (objectValue.RuntimeValue, member);
         }
@@ -1553,20 +1562,20 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             : null;
     }
 
-    // the library class an expression is declared as, where the late-bound object it holds is reached through that class's own members, as MS-VBA binds
-    // them early (IsLateBoundAsLibraryClass): an assignment and a default member, as a read is.
+    // the library class an expression is declared as, where the object it holds is reached through that class's own members, as MS-VBA binds them early
+    // (IsReachedThroughLibraryClass): an assignment and a default member, as a read is.
     private static VBClassModuleSymbol? DeclaredLibraryClassOf(
         IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? ownerExpression, VBClassModuleSymbol actual)
     {
         ownerExpression ??= context.EnclosingWithTargetExpression;
-        if (ownerExpression is null || !Execution.External.Automation.LateBinding.IsLateBound(actual))
+        if (ownerExpression is null || actual.BaseClass is null && !Execution.External.Automation.LateBinding.IsLateBound(actual))
         {
             return null;
         }
 
         var scope = new LexicalScope(context.Scope, LexicalScopeKind.Procedure, null, []);
-        return ExpressionStaticSemanticsEvaluator.Evaluate(new StaticEvaluationContext(session.Symbols.Resolver, scope), ownerExpression).Result
-            is VBClassType { Symbol: var declared } && IsLateBoundAsLibraryClass(actual, declared) ? declared : null;
+        return ExpressionStaticSemanticsEvaluator.EvaluateReceiver(new StaticEvaluationContext(session.Symbols.Resolver, scope), ownerExpression).Result
+            is VBClassType { Symbol: var declared } && IsReachedThroughLibraryClass(actual, declared) ? declared : null;
     }
 
     /// <summary>

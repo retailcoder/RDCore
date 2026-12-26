@@ -808,10 +808,12 @@ public sealed class VisualBasicFormLanguageTests
 
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
-    public async Task TheBaseClassDot_InAUserControl_OffersTheMembersOfTheClass_AndNoEventOrMemberOfTheControl()
+    [DataRow(new[] { "    UserControl.|" }, DisplayName = "UserControl.")]
+    [DataRow(new[] { "    With UserControl", "        .|", "    End With" }, DisplayName = "a dot in With UserControl")]
+    public async Task TheBaseClass_InAUserControl_OffersTheMembersOfTheClass_AndNoEventOrMemberOfTheControl(string[] lines)
     {
         var labels = await CompletionAtAsync(
-            Designed("VB.UserControl", "Public Property Get Answer() As Long", "End Property", "Private Sub Fill()", "    UserControl.|", "End Sub"));
+            Designed("VB.UserControl", ["Public Property Get Answer() As Long", "End Property", "Private Sub Fill()", .. lines, "End Sub"]));
 
         CollectionAssert.IsSubsetOf(new[] { "BackColor", "hWnd", "Extender", "Refresh" }, labels);
         CollectionAssert.DoesNotContain(labels, "Resize", "an event");

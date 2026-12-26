@@ -53,6 +53,19 @@ public static class ExpressionStaticSemanticsEvaluator
         return result;
     }
 
+    // the object a With block is about, a Print prints on or a graphics statement draws on. The base class's name is one, where it is no value anywhere else:
+    // the object is the current instance, declared as its base class (RD-VBAL §5.4.2.21).
+    public static StaticSemanticsEvaluationResult EvaluateReceiver(StaticEvaluationContext context, ExpressionNode receiver)
+    {
+        if (receiver is not SimpleNameExpressionNode || context.NamespaceOf(receiver) is not VBClassModuleSymbol baseClass)
+        {
+            return Evaluate(context, receiver);
+        }
+
+        DescribeQualifier(context, receiver, baseClass);
+        return StaticSemanticsEvaluationResult.Success(VBClassType.Of(baseClass));
+    }
+
     private static StaticSemanticsEvaluationResult EvaluateCore(StaticEvaluationContext context, ExpressionNode expression)
         => expression switch
         {
@@ -79,7 +92,8 @@ public static class ExpressionStaticSemanticsEvaluator
             PrintOutputItemNode item => EvaluatePrintItem(context, item),
             PrintSpcClauseNode spc => EvaluateOperands(context, spc.Count),
             PrintTabClauseNode tab => EvaluateOperands(context, tab.Column),
-            ObjectPrintExpressionNode print => EvaluateOperands(context, [print.Owner, .. print.Items]),
+            ObjectPrintExpressionNode print => EvaluateReceiver(context, print.Owner) is { IsError: true } error ? error
+                : EvaluateOperands(context, [.. print.Items]),
             // MS-VBAL §3.3.5.3: an intrinsic type is no value, wherever an expression is written with one (MS-VBA: "Syntax error", Excel-verified).
             BuiltInTypeExpressionNode builtInType => StaticSemanticsEvaluationResult.Error(VBCompileErrorInfo.For(VBCompileErrorId.SyntaxError,
                 builtInType.SourceLocation,

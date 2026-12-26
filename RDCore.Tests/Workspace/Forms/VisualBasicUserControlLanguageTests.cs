@@ -163,6 +163,42 @@ public sealed class VisualBasicUserControlLanguageTests
     public async Task TheBaseClassesName_IsNoValue(string line, string expected)
         => await AssertErrorAsync(expected, UserControlRoot, line);
 
+    // the statements about an object, whose object the base class's name is: `|` ends a line.
+    [TestMethod]
+    [DataRow(UserControlRoot, "With UserControl|    .BackColor = 5|    s = .hWnd|    .Cls|End With", DisplayName = "With UserControl")]
+    [DataRow(UserControlRoot, "With UserControl|    With .Font|        .Bold = True|    End With|End With", DisplayName = "a With in it")]
+    [DataRow(PropertyPageRoot, "With PropertyPage|    .Changed = True|End With", DisplayName = "With PropertyPage")]
+    [DataRow(UserControlRoot, "UserControl.Print \"a\"", DisplayName = "UserControl.Print")]
+    [DataRow(UserControlRoot, "UserControl.Line (0, 0)-(1, 1)", DisplayName = "UserControl.Line")]
+    [DataRow(UserControlRoot, "With UserControl|    .Line (0, 0)-(1, 1)|End With", DisplayName = ".Line in With UserControl")]
+    public async Task TheBaseClassesName_IsTheObjectOfAStatement(string root, string lines)
+    {
+        var errors = await ErrorsOfAsync(root, Root(root, lines.Split('|')));
+
+        Assert.IsEmpty(errors, string.Join(" | ", errors));
+    }
+
+    [TestMethod]
+    [DataRow("s = .Left", DisplayName = "Left, which its container gives a control")]
+    [DataRow("s = .Answer", DisplayName = "a member of the control's own")]
+    public async Task InAWithBlockOfTheBaseClass_WhatItDoesNotHave_IsNoMember(string line)
+    {
+        var errors = await ErrorsOfAsync(UserControlRoot, Root(UserControlRoot, "With UserControl", line, "End With"));
+
+        StringAssert.StartsWith(Assert.ContainsSingle(errors, string.Join(" | ", errors)), nameof(VBCompileErrorId.MethodOrDataMemberNotFound));
+    }
+
+    [TestMethod]
+    [DataRow("With UserControl|    s = .hWnd|End With", DisplayName = "With")]
+    [DataRow("UserControl.Print \"a\"", DisplayName = "Print")]
+    [DataRow("UserControl.Line (0, 0)-(1, 1)", DisplayName = "Line")]
+    public async Task AnotherBaseClassesName_IsTheObjectOfNoStatement(string lines)
+    {
+        var errors = await ErrorsOfAsync(PropertyPageRoot, Root(PropertyPageRoot, lines.Split('|')));
+
+        StringAssert.StartsWith(Assert.ContainsSingle(errors, string.Join(" | ", errors)), nameof(VBCompileErrorId.VariableNotDefined));
+    }
+
     [TestMethod]
     [DataRow(PropertyPageRoot, "s = UserControl.BackColor", DisplayName = "UserControl in a PropertyPage")]
     [DataRow(UserControlRoot, "s = PropertyPage.Caption", DisplayName = "PropertyPage in a UserControl")]

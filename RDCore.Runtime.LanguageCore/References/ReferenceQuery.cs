@@ -176,7 +176,7 @@ public static class ReferenceQuery
         }
 
         var evaluation = WithBlocksOf(index, expression).Aggregate(new StaticEvaluationContext(context.Resolver, occurrence.Scope, Environment: context.Environment),
-            (outer, with) => outer with { EnclosingWithTargetType = ExpressionStaticSemanticsEvaluator.Evaluate(outer, with.WithExpression).Result });
+            (outer, with) => outer with { EnclosingWithTargetType = ExpressionStaticSemanticsEvaluator.EvaluateReceiver(outer, with.WithExpression).Result });
         if (ObjectVariableArgumentStaticSemantics.IsPassedAsACopy(evaluation, argument.Callee, argument.Position, argument.Name, expression))
         {
             return false;
