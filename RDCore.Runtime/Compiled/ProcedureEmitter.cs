@@ -2129,7 +2129,13 @@ internal sealed partial class ProcedureEmitter
             case TemporaryNode temporary:
                 return EmitPayload(temporary.Value, failure);
             case TextArgumentNode text:
-                return new Operand(EmitTextInto(text.Value, failure), 0, 0);
+                var evaluated = EmitTextInto(text.Value, failure);
+                if (text.Syntax >= 0)
+                {
+                    _known.Add(new KnownLocal(text.Syntax, default, evaluated, IsText: true));
+                }
+
+                return new Operand(evaluated, 0, 0);
             case TextReferenceNode reference:
                 EmitWriteAppended(reference.Slot);
                 _il.Emit(OpCodes.Ldloc, _texts[reference.Slot]);

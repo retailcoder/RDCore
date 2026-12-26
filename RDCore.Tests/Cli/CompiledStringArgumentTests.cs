@@ -577,4 +577,58 @@ public sealed class CompiledStringArgumentTests
             Assert.AreEqual((1L, 1L), (passed.DirectCalls, passed.IndirectCalls), "Passed's calls made directly, and through the invoker");
         }
     }
+
+    // a String given by value left of a call that changes what it was read from, when the interpreter is handed the instruction after that call: Change
+    // returns a String in a Variant, which compiled code does not go on with. It was read before the call (MS-VBAL §5.3.1.11).
+    [TestMethod]
+    [DataRow("r = Show(B.Name, Change(B, s))", "| old5 |", DisplayName = "a public variable of an object")]
+    [DataRow("r = Show(TypeName(o), Change(B, s))", "| Box5 |", DisplayName = "the type name of an object")]
+    [DataRow("Err.Raise 5 : r = Show(Err.Description, Change(B, s))", "| Invalid procedure call or argument5 |", DisplayName = "the description of an error")]
+    [DataRow("r = Show(s, Change(B, s))", "| old!5 |", DisplayName = "a variable given by reference to the call")]
+    [DataRow("r = Show(s & \"?\", Change(B, s))", "| old!?5 |", DisplayName = "strings joined")]
+    [DataRow("s = vbNullString : r = Show(s, Change(B, s))", "| 5 |", DisplayName = "a null string")]
+    [DataRow("T.Take s & \"?\", Change(B, s) : r = T.Got", "| old!?5 |", DisplayName = "strings joined, given to a late-bound call")]
+    public async Task AStringGivenByValueBeforeACall_IsWhatItWasRead(string statement, string printed)
+    {
+        var compiled = await AssertAlikeAsync(Program(
+            "Private o As Box",
+            "Public Sub Main()",
+            "    Debug.Print Outer()",
+            "End Sub",
+            "Private Function Outer() As String",
+            "    Dim B As Box, s As String, r As String, T As Object",
+            "    Set B = New Box",
+            "    Set o = B",
+            "    Set T = New Box",
+            "    B.Name = \"old\"",
+            "    s = \"old!\"",
+            "    On Error Resume Next",
+            $"    {statement}",
+            "    Outer = r",
+            "End Function",
+            "Private Function Change(ByVal B As Box, ByRef s As String) As Variant",
+            "    B.Name = \"new\"",
+            "    Set o = Nothing",
+            "    Err.Clear",
+            "    s = \"new!\"",
+            "    Change = \"5\"",
+            "End Function",
+            "Private Function Show(ByVal a As String, ByVal n As Long) As String",
+            "    Show = a & n",
+            "End Function"),
+            [("Box", ModuleWorkspace.ClassModule("Box", "Option Explicit",
+                "Public Name As String",
+                "Public Got As String",
+                "Public Sub Take(ByVal a As String, ByVal n As Long)",
+                "    Got = a & n",
+                "End Sub"))],
+            expected: printed);
+
+        var body = compiled["Outer"].Body;
+        Assert.IsNotNull(body, string.Join("; ", compiled["Outer"].Reasons.Select(reason => $"{reason.Kind} {reason.Detail}")));
+        if (!CompiledExecution.HandsOverAtRandom)
+        {
+            Assert.IsGreaterThan(0L, body.DirectCalls + body.IndirectCalls, "Outer made its call in compiled code");
+        }
+    }
 }

@@ -388,8 +388,9 @@ internal sealed record class TextCompareNode(ComparisonOperator Operator, TextNo
 
 // the argument of a String parameter (CompiledCallee.Parameters, null): the text of an expression of Strings, given to a parameter passed by value, or to
 // one passed by reference that is given no variable, of which the callee makes a cell of its own (MS-VBAL §5.3.1.11). Only an argument of a call; its
-// Kind is not read.
-internal sealed record class TextArgumentNode(TextNode Value) : PayloadNode(default(ScalarKind));
+// Kind is not read. Inside an instruction that calls inside an expression, Syntax names the argument in its statement: the interpreter handed the instruction
+// after a call is given the text, which the call may have changed where it was read. It is -1 otherwise.
+internal sealed record class TextArgumentNode(TextNode Value, int Syntax = -1) : PayloadNode(default(ScalarKind));
 
 // the argument of a String parameter passed by reference that is a String variable of the activation (MS-VBAL §5.3.1.11), which the parameter is a second
 // name for: the variable's cell, for a call made directly (CompiledActivation.TakeTextReference), or its address, as the interpreter gives it. Only an

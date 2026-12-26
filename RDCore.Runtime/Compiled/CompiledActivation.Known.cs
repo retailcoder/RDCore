@@ -36,6 +36,15 @@ public sealed partial class CompiledActivation
     public void KnowPayload(int syntax, VariantPayload value) => (_knowns ??= []).Add((syntax, value.Value));
 
     /// <summary>
+    /// Keeps the text of a <c>String</c> argument compiled code evaluated in an instruction that calls inside an expression, for the interpreter it hands the
+    /// activation to after a call, which may have changed what the text was read from.
+    /// </summary>
+    /// <param name="syntax">Where the argument is in the instruction's statement (<c>KnownOperands.IndexOf</c>).</param>
+    /// <param name="text">The text; <see langword="null"/> for <c>vbNullString</c>.</param>
+    public void KnowText(int syntax, string? text)
+        => (_knownObjects ??= []).Add((syntax, text is null ? VBStringValue.VBNullString : new VBStringValue(text)));
+
+    /// <summary>
     /// Keeps the object a call of an instruction returned (<see cref="TakeReturnedObject"/>), or the <c>String</c> (<see cref="TakeReturnedText"/>), for the
     /// interpreter it hands the activation to after the call, as <see cref="Know"/> keeps a payload: the interpreter does not make the call again. The
     /// statement's temporaries hold an object until the instruction is over.

@@ -16,7 +16,7 @@ internal sealed partial class ProcedureEmitter
     // a payload of its kind, or the object or the String a call returned (IsObject: CompiledActivation.KnowObject); or what a call returned of the Variant
     // type, with the payload taken of it (Payload: CompiledActivation.KnowReturned).
     private sealed record class KnownLocal(int Syntax, ScalarKind Kind, LocalBuilder Local, bool IsObject = false, LocalBuilder? Payload = null,
-        bool? Typed = null);
+        bool? Typed = null, bool IsText = false);
 
     private void BeginKnowing(int offset)
     {
@@ -64,6 +64,16 @@ internal sealed partial class ProcedureEmitter
 
                 _il.Emit(OpCodes.Ldloc, each.Local);
                 _il.Emit(OpCodes.Call, Activation.GetMethod(typed ? nameof(CompiledActivation.KnowPayload) : nameof(CompiledActivation.KnowReturned))!);
+                continue;
+            }
+
+            // a String given to a call by value, its text in Local.
+            if (each.IsText)
+            {
+                _il.Emit(OpCodes.Ldarg_0);
+                _il.Emit(OpCodes.Ldc_I4, each.Syntax);
+                _il.Emit(OpCodes.Ldloc, each.Local);
+                _il.Emit(OpCodes.Call, Activation.GetMethod(nameof(CompiledActivation.KnowText))!);
                 continue;
             }
 

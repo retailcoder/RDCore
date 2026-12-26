@@ -313,7 +313,7 @@ internal sealed partial class ProcedureAnalysis
     private PayloadNode? TextArgumentOf(BoundArgument argument) => argument switch
     {
         { Passing: ArgumentPassing.Reference, Value: BoundVariable variable } when TextSlotOf(variable) is { } slot => new TextReferenceNode(slot),
-        { Passing: ArgumentPassing.Value, Value: { } given } => Text(given) is { } text ? new TextArgumentNode(text) : null,
+        { Passing: ArgumentPassing.Value, Value: { } given } => Text(given) is { } text ? new TextArgumentNode(text, KnownAt(given)) : null,
         { Passing: ArgumentPassing.Omitted, Parameter: var parameter }
             when _evaluator.OmittedArgument(_session, parameter) is { IsSuccess: true, Result: VBStringValue { TrailingByte: null } omitted }
             => new TextArgumentNode(new TextConstantNode(omitted.IsNullString ? null : omitted.Value)),
