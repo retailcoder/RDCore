@@ -114,6 +114,12 @@ namespace RDCore.Parsing {
         /// projects see it (Public Creatable Class), and its annotations state a default instance and a description
         /// (&apos;@PredeclaredId, &apos;@ModuleDescription).
         /// </summary>
+        internal static string VBCompileError_PartialNotSupported_Verbose {
+            get {
+                return ResourceManager.GetString("VBCompileError_PartialNotSupported_Verbose", resourceCulture);
+            }
+        }
+
         internal static string VBCompileError_AttributeInABlock_Verbose {
             get {
                 return ResourceManager.GetString("VBCompileError_AttributeInABlock_Verbose", resourceCulture);
