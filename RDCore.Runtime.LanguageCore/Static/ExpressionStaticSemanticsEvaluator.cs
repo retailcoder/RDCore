@@ -19,6 +19,7 @@ using RDCore.Runtime.LanguageCore.Services;
 using RDCore.SDK.Semantics;
 using RDCore.SDK;
 using RDCore.Runtime.LanguageCore.Errors;
+using RDCore.Runtime.LanguageCore.Binding;
 
 namespace RDCore.Runtime.LanguageCore.Static;
 
@@ -389,6 +390,10 @@ public static class ExpressionStaticSemanticsEvaluator
             if (parameter is not null)
             {
                 context.ArgumentFacts?.Record(ArgumentFactOf(context, passed, parameter, isExternal, isLibrary));
+                if (isExternal && FilledBuffer(facts, parameter, passed) is { } filled)
+                {
+                    context.Arguments?.FilledByDeclares.Add(filled.SourceLocation.Range);
+                }
             }
 
             if (passed is ByValArgumentExpressionNode or AddressOfExpressionNode)
@@ -418,6 +423,16 @@ public static class ExpressionStaticSemanticsEvaluator
                 }
             }
         }
+    }
+
+    // RD-VBAL §5.2.3.5: the fixed-length String (or the array of the element) a Declare fills though it is given it by value: for a ByVal String, in parentheses
+    // or not, or written ByVal for As Any. Null for any other argument.
+    private static ExpressionNode? FilledBuffer(IExpressionFactSink facts, VBParameterSymbol parameter, ExpressionNode passed)
+    {
+        var given = passed is ByValArgumentExpressionNode byVal ? parameter.ResolvedType is VBUnknownType ? byVal.Operand : null
+            : DeclareStringArgument.IsGivenBack(parameter) ? passed : null;
+        return given?.WithoutParentheses() is { } buffer && facts.TryGet(buffer.Identity, out var fact) && fact.DeclaredType is VBFixedStringType
+            ? buffer is IndexExpressionNode { Callee: var array } ? array : buffer : null;
     }
 
     // what the procedure called declares of the parameter an argument is mapped to. A library's procedure takes an argument by reference where its type

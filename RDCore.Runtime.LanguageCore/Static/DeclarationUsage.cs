@@ -147,7 +147,7 @@ public static class DeclarationUsage
         var assigned = bound.Where(fact => fact.Flags.HasFlag(ValueExpressionSemanticFlags.AssignmentTarget) && parameters.Contains(fact.Binding!.Value))
             .Select(fact => fact.Binding!.Value)
             .ToHashSet();
-        var flow = new ByRefFlow(parameters, assigned, passed, models.All(procedure => procedure.IsFullyAnalyzed));
+        var flow = new ByRefFlow(parameters, assigned, passed, models.All(procedure => procedure.IsFullyAnalyzed), arguments.FilledByDeclares);
         return Followed([flow], argument => argument.CallsItsOwnProcedure)[0] with { Flow = flow };
     }
 
@@ -189,7 +189,7 @@ public static class DeclarationUsage
             flow.Arguments.Where(argument => IsFollowed(argument) && known.Contains(argument.Parameter!.Value))
                 .Select(argument => argument.Range).ToHashSet(),
             flow.Arguments.Where(argument => IsFollowed(argument) && !possible.Contains(argument.Parameter!.Value))
-                .Select(argument => argument.Range).ToHashSet()))];
+                .Select(argument => argument.Range).ToHashSet(), flow.FilledByDeclares))];
     }
 
     // MS-VBAL §5.3.1.1, §5.2.1.4: a Friend procedure, and a Public variable or constant of a procedural module that is Option Private Module, are accessible
@@ -461,18 +461,21 @@ public static class DeclarationUsage
     private static Dictionary<string, References> Tally(IEnumerable<Code> code)
     {
         var references = new Dictionary<string, References>(StringComparer.Ordinal);
+        // a declaration's key is its whole address written again: made once, however many references it has.
+        var keys = new Dictionary<SemanticId, string>();
+        string KeyOf(SemanticId symbol) => keys.TryGetValue(symbol, out var key) ? key : keys[symbol] = Key(symbol);
         foreach (var (procedure, all, byRef) in code)
         {
             var expressions = all as IReadOnlyCollection<ExpressionFact> ?? [.. all];
             var bound = Bound(expressions)
-                .GroupBy(fact => (Key: Key(fact.Binding!.Value), fact.Location.Range.Start))
+                .GroupBy(fact => (Key: KeyOf(fact.Binding!.Value), fact.Location.Range.Start))
                 .SelectMany(group => group.Any(fact => fact.Flags.HasFlag(ValueExpressionSemanticFlags.ProcedureCall))
                     ? Call(procedure, [.. group], expressions)
                     : group.Select(fact => (Fact: fact, Kind: KindOf(fact, byRef), fact.Flags)))
                 .OrderBy(reference => reference.Fact.Location.Range.Start);
             foreach (var (fact, kind, flags) in bound)
             {
-                var key = Key(fact.Binding!.Value);
+                var key = KeyOf(fact.Binding!.Value);
                 if (!references.TryGetValue(key, out var found))
                 {
                     references[key] = found = new References();
@@ -501,6 +504,7 @@ public static class DeclarationUsage
         var flags when flags.HasFlag(ValueExpressionSemanticFlags.AssignmentTarget) => DeclarationReferenceKind.Write,
         var flags when flags.HasFlag(ValueExpressionSemanticFlags.PassedAsArgument) && byRef?.Read.Contains(fact.Location.Range) != true
             => DeclarationReferenceKind.PassedAsArgument,
+        _ when byRef?.FilledByDeclares.Contains(fact.Location.Range) == true => DeclarationReferenceKind.PassedAsArgument,
         _ => DeclarationReferenceKind.Read,
     };
 
