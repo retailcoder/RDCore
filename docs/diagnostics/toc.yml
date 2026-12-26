@@ -526,6 +526,8 @@
   href: rdc00220.md
 - name: "RDC00221: VBA.Array ignores Option Base"
   href: rdc00221.md
+- name: "RDC00222: Unhandled error in an event handler"
+  href: rdc00222.md
 - name: "RDC00302: Obsolete Call statement"
   href: rdc00302.md
 - name: "RDC00303: Obsolete comment syntax"

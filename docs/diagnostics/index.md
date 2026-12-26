@@ -309,6 +309,7 @@ token, which literal, which type) are carried in the diagnostic's verbose detail
 |[RDC00219](rdc00219.md)|Unreachable Case|A `Case` or `Case Else` block that no value of the selector reaches|
 |[RDC00220](rdc00220.md)|ParamArray ignores Option Base|A `ParamArray` parameter in a module that states `Option Base 1`|
 |[RDC00221](rdc00221.md)|VBA.Array ignores Option Base|A call of `VBA.Array` in a module that states `Option Base 1`|
+|[RDC00222](rdc00222.md)|Unhandled error in an event handler|An event handler with no `On Error` statement that handles errors|
 |[RDC00302](rdc00302.md)|Obsolete Call statement|A call statement written with the Call keyword|
 |[RDC00303](rdc00303.md)|Obsolete comment syntax|A comment written with the Rem keyword|
 |[RDC00304](rdc00304.md)|Obsolete error syntax|An Error statement|

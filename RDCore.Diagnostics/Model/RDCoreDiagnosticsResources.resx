@@ -1037,4 +1037,7 @@
   <data name="AnnotationArgumentKind_Expression" xml:space="preserve">
     <value>a constant expression</value>
   </data>
+  <data name="UnhandledErrorInEventHandler_Message" xml:space="preserve">
+    <value>Nothing in &apos;{0}&apos; handles errors: an error raised in this event handler, or in what it calls and not handled there, ends the program.</value>
+  </data>
 </root>
