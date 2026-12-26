@@ -13,6 +13,7 @@ using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.StdLib;
 using RDCore.SDK.Semantics.Flags;
 using RDCore.SDK.Semantics.Refactoring;
+using RDCore.SDK.Runtime.Shared;
 using RDCore.Runtime.LanguageCore.Static.Abstract;
 using RDCore.Runtime.LanguageCore.Static;
 using System.Collections.Immutable;
@@ -133,6 +134,10 @@ public static class RenameBinding
             .ToList();
         return accessors.Count > 0 ? accessors : [symbol];
     }
+
+    // MS-VBAL §5.6.10: what a lookup finds by a name: the one declaration, or each of those that claim it (an ambiguous name, a duplicate declaration).
+    internal static IEnumerable<Symbol> DeclarationsOf(SymbolResolutionResult result)
+        => result.Symbol is { } found ? [found] : result.Candidates.IsDefaultOrEmpty ? [] : result.Candidates;
 
     // whether the type a name names where it is written is the symbol.
     internal static bool IsTheType(RenameContext context, Symbol type, Uri scope)
