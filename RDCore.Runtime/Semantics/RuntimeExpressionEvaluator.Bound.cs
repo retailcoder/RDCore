@@ -494,24 +494,123 @@ public sealed partial class RuntimeExpressionEvaluator
         return ArrayBoundOf(session, arrayBound.ArrayBound, array.Result!, dimension);
     }
 
-    // what EvaluateArray does, its elements evaluated through their nodes.
+    // RD-VBAL §6.1.2.13, the Array keyword: its elements evaluated through their nodes, left to right. Before an element that runs code, as MS-VBA has it
+    // (observed in Excel): a variable that is not an array is read once every argument is evaluated - its element refers to it until then, as a param array's
+    // does - and so is a whole array named by itself; a variable declared as a class (not As Object), a fixed-length String and anything that is not a variable
+    // are read where they are written. So is an element whose subscripts and array both make calls: the subscripts' are made first. The array holds copies
+    // only.
     private RuntimeSemanticsEvaluationResult EvaluateBoundArray(IRuntimeSession session, BoundArray array, RuntimeEvaluationContext context)
     {
         var lower = session.CallStack.Current?.Directives.Base ?? 0;
         var value = new VBResizableArrayValue([(lower, lower + array.Elements.Length - 1)], VBVariantType.TypeInfo);
-        for (var index = 0; index < array.Elements.Length; index++)
+        var lastToRunCode = AssumesVariables ? -1 : array.LastToRunCode;
+
+        // the addresses an element of an array or a field is given (TryReferenceVariable): the list the last call left, as a call borrows it.
+        var borrowed = lastToRunCode > 0 ? Interlocked.Exchange(ref _spareBorrowed, null) ?? [] : null;
+        try
         {
-            var element = EvaluateBoundNode(session, array.Elements[index], context);
-            if (!element.IsSuccess)
+            var anyReferred = false;
+            var anyWholeArray = false;
+            for (var index = 0; index < array.Elements.Length; index++)
             {
-                return element;
+                var node = array.Elements[index];
+                RuntimeSemanticsEvaluationResult? evaluated = null;
+                if (index < lastToRunCode)
+                {
+                    if (IsWholeArrayByName(node))
+                    {
+                        anyWholeArray = true;
+                        continue;
+                    }
+
+                    if (!SubscriptsAndArrayMayCall(session, context, node.Expression)
+                        && TryReferenceVariable(session, context, node.Expression, node, ArrayKeywordArguments, borrowed!, out var variable, out evaluated))
+                    {
+                        value.TrySetElement(variable, lower + index);
+                        if (variable is VariantReferenceBindingHandle { DeclaredType: VBClassType })
+                        {
+                            // the later call can let go of every other reference to the object: the statement holds it until the array is assigned. What is
+                            // held is the element's copy, which the call does not change: held as a view of the variable, it would let go of another.
+                            SetArrayElement(value, lower + index, value.ElementAt(index)!);
+                            Execution.ObjectReferences.HoldTemporarily(session, value.ElementAt(index)!);
+                        }
+                        else
+                        {
+                            anyReferred = true;
+                        }
+
+                        continue;
+                    }
+                }
+
+                var element = evaluated ?? EvaluateBoundNode(session, node, context);
+                if (!element.IsSuccess)
+                {
+                    return element;
+                }
+
+                SetArrayElement(value, lower + index, element.Result!);
             }
 
-            SetArrayElement(value, lower + index, element.Result!);
+            if (anyWholeArray)
+            {
+                for (var index = 0; index < lastToRunCode; index++)
+                {
+                    if (!IsWholeArrayByName(array.Elements[index]))
+                    {
+                        continue;
+                    }
+
+                    var element = EvaluateBoundNode(session, array.Elements[index], context);
+                    if (!element.IsSuccess)
+                    {
+                        return element;
+                    }
+
+                    SetArrayElement(value, lower + index, element.Result!);
+                }
+            }
+
+            // each element that refers to a variable is given a copy of what the variable holds now.
+            if (anyReferred)
+            {
+                foreach (var (flatIndex, cell) in value.MadeCells)
+                {
+                    if (cell is VariantReferenceBindingHandle)
+                    {
+                        SetArrayElement(value, lower + flatIndex, value.ElementAt(flatIndex)!);
+                    }
+                }
+            }
+
+            return RuntimeSemanticsEvaluationResult.Success(new VBVariantValue(value));
+        }
+        finally
+        {
+            if (borrowed is not null)
+            {
+                GiveBack(session, borrowed, returned: true);
+                Volatile.Write(ref _spareBorrowed, borrowed);
+            }
+        }
+    }
+
+    // whether an element on the way to what the expression reads makes a call among its subscripts, and another to reach the array: f().Items(g()).
+    private bool SubscriptsAndArrayMayCall(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode expression)
+    {
+        for (var at = expression; at is not null; at = ReachedThrough(at))
+        {
+            if (at is IndexExpressionNode element && SubscriptsMayCall(session, context, element) && MayCall(session, context, element.Callee))
+            {
+                return true;
+            }
         }
 
-        return RuntimeSemanticsEvaluationResult.Success(new VBVariantValue(value));
+        return false;
     }
+
+    // a name that is an array variable or parameter, with nothing to evaluate to reach it.
+    private static bool IsWholeArrayByName(BoundNode node) => node is BoundVariable { Variable: ITypedSymbol { ResolvedType: VBArrayType } };
 
     // what EvaluateDictionaryAccess does, its owner evaluated through its node - or the target of the enclosing With block, for one written with none.
     private RuntimeSemanticsEvaluationResult EvaluateBoundDictionaryAccess(IRuntimeSession session, BoundDictionaryAccess dictionary, RuntimeEvaluationContext context)
@@ -570,12 +669,13 @@ public sealed partial class RuntimeExpressionEvaluator
     }
 
     // first: what the arguments made, evaluated ahead of the target, which is settled once the target is evaluated. place: the block the member is in and the
-    // arrays it subscripts, when it is a place (EvaluatePlace).
+    // arrays it subscripts, when it is a place (EvaluatePlace). owner: what its owner evaluated to, when it was evaluated already.
     private RuntimeSemanticsEvaluationResult EvaluateBoundMemberOf(IRuntimeSession session, BoundMember bound, RuntimeEvaluationContext context,
-        ArgumentCalls? first = null, PlaceTrace? place = null)
+        ArgumentCalls? first = null, PlaceTrace? place = null, RuntimeSemanticsEvaluationResult? owner = null)
     {
         // no owner: the object is the target of the enclosing With block, and a record there is in the block the With block found it in.
-        var ownerResult = bound.Owner is { } ownerNode
+        var ownerResult = owner is { } known ? known
+            : bound.Owner is { } ownerNode
             ? place is null ? EvaluateBoundNode(session, ownerNode, context) : EvaluateBoundPlace(session, ownerNode, context, place)
             : EvaluateOwner(session, context, bound.Access);
         if (place is not null && bound.Owner is null)
@@ -594,14 +694,14 @@ public sealed partial class RuntimeExpressionEvaluator
             return ownerResult;
         }
 
-        var owner = ownerResult.Result!;
+        var target = ownerResult.Result!;
         var memberName = bound.Access.Member.IdentifierName;
         var assumedBefore = AssumedSoFar;
 
         RuntimeSemanticsEvaluationResult result;
         var isCall = true;
         if (bound.DeclaredClass is not null
-            && UnwrappedOwner(owner) is VBObjectValue objectValue && !objectValue.IsNothing()
+            && UnwrappedOwner(target) is VBObjectValue objectValue && !objectValue.IsNothing()
             && session.Symbols.TryGetInstance(objectValue.Value, out var instance)
             && ImplementationOf(bound, instance.ClassModule) is { } member)
         {
@@ -620,19 +720,19 @@ public sealed partial class RuntimeExpressionEvaluator
         }
         else if (bound.Arguments is { } call)
         {
-            (result, isCall) = CallMember(session, context, call, bound.Access, owner);
+            (result, isCall) = CallMember(session, context, call, bound.Access, target);
         }
         else
         {
-            result = AccessMember(session, context, bound.Access, owner, memberName);
+            result = AccessMember(session, context, bound.Access, target, memberName);
         }
 
-        ObserveMemberAccess(session, context, bound.Access, Tokens.MemberAccess, bound.Access.Owner, owner, memberName,
+        ObserveMemberAccess(session, context, bound.Access, Tokens.MemberAccess, bound.Access.Owner, target, memberName,
             MemberAccessOperationSemanticFlags.Explicit | (isCall && bound.Arguments is not null ? MemberAccessOperationSemanticFlags.ArgumentList : 0), assumedBefore, result);
 
         // a field of a record is in the block the record is in, and an element of an array field in the array's, when it is resizable; what a member of an
         // object is, no variable holds.
-        if (place is not null && UnwrappedOwner(owner) is not VBUserDefinedTypeValue)
+        if (place is not null && UnwrappedOwner(target) is not VBUserDefinedTypeValue)
         {
             place.Leaves();
         }
