@@ -4258,13 +4258,6 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return false;
         }
 
-        // a fixed-length String given to a String is passed by TryPassFixedString, which evaluates what it is in itself.
-        if (parameter.ResolvedType is VBStringType and not VBFixedStringType && access.Owner is not (null or SimpleNameExpressionNode)
-            && PlaceTypeOf(session, context, BoundTreeOf(session, access, context)) is VBFixedStringType)
-        {
-            return false;
-        }
-
         if (access.Owner is { } owner)
         {
             if (TryAddressOfRecord(session, context, owner, out var where, out var addressed, out var failed, out ownerResult, out var addressedIn, borrowed))
@@ -4836,7 +4829,48 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // whether evaluating the expression can call something, as its bound tree, which is kept, tells: a plain name, and a field or an element reached without
     // a call, do not.
     private bool MayCall(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode expression)
-        => expression is not SimpleNameExpressionNode && ArgumentOrder.ContainsCall(BoundTreeOf(session, expression, context));
+    {
+        if (expression is SimpleNameExpressionNode)
+        {
+            return false;
+        }
+
+        if (ArgumentOrder.ContainsCall(BoundTreeOf(session, expression, context)))
+        {
+            return true;
+        }
+
+        // the subscripts of a record's array field are no nodes of the tree.
+        for (var at = expression; at is not null; at = ReachedThrough(at))
+        {
+            if (at is IndexExpressionNode { Callee: MemberAccessExpressionNode } element && SubscriptsMayCall(session, context, element))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool SubscriptsMayCall(IRuntimeSession session, RuntimeEvaluationContext context, IndexExpressionNode element)
+    {
+        foreach (var subscript in element.Arguments)
+        {
+            if (ArgumentOrder.ContainsCall(BoundTreeOf(session, subscript, context)) || MayCall(session, context, subscript))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static ExpressionNode? ReachedThrough(ExpressionNode expression) => expression switch
+    {
+        IndexExpressionNode element => element.Callee,
+        MemberAccessExpressionNode access => access.Owner,
+        _ => null,
+    };
 
     // what the declared types say of the field `owner.name` names, read without evaluating any of it. type: the field's, as the record's type is now
     // (CurrentTypes: the one a declaration was bound with may not have its fields' types yet), or null when the owner is declared as no record. False when

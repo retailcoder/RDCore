@@ -521,7 +521,7 @@ public sealed partial class RuntimeExpressionEvaluator
                         continue;
                     }
 
-                    if (!CallsForSubscriptsAndArray(session, context, node)
+                    if (!SubscriptsAndArrayMayCall(session, context, node.Expression)
                         && TryReferenceVariable(session, context, node.Expression, node, ArrayKeywordArguments, borrowed!, out var variable, out evaluated))
                     {
                         value.TrySetElement(variable, lower + index);
@@ -593,32 +593,19 @@ public sealed partial class RuntimeExpressionEvaluator
         }
     }
 
-    // whether an element on the way to what the node reads makes a call among its subscripts, and another to reach the array: f().Items(g()).
-    private bool CallsForSubscriptsAndArray(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode node)
-        => InnerOf(node) is { } inner
-            && (SubscriptsMakeACall(session, context, node) && MakesACall(session, context, inner) || CallsForSubscriptsAndArray(session, context, inner));
-
-    // ArgumentOrder.ContainsCall, and the calls among the subscripts of a record's array field, which it does not look at.
-    private bool MakesACall(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode node)
-        => ArgumentOrder.ContainsCall(node) || SubscriptsMakeACall(session, context, node)
-            || InnerOf(node) is { } inner && MakesACall(session, context, inner);
-
-    private bool SubscriptsMakeACall(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode node) => node switch
+    // whether an element on the way to what the expression reads makes a call among its subscripts, and another to reach the array: f().Items(g()).
+    private bool SubscriptsAndArrayMayCall(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode expression)
     {
-        BoundIndex index => index.Arguments.Any(ArgumentOrder.ContainsCall),
-        BoundMember { Arguments: { } written } => AnyMakesACall(session, context, written.Arguments),
-        _ => false,
-    };
+        for (var at = expression; at is not null; at = ReachedThrough(at))
+        {
+            if (at is IndexExpressionNode element && SubscriptsMayCall(session, context, element) && MayCall(session, context, element.Callee))
+            {
+                return true;
+            }
+        }
 
-    private bool AnyMakesACall(IRuntimeSession session, RuntimeEvaluationContext context, ImmutableArray<ExpressionNode> subscripts)
-        => subscripts.Any(subscript => ArgumentOrder.ContainsCall(BoundTreeOf(session, subscript, context)));
-
-    private static BoundNode? InnerOf(BoundNode node) => node switch
-    {
-        BoundIndex index => index.Callee,
-        BoundMember member => member.Owner,
-        _ => null,
-    };
+        return false;
+    }
 
     // a name that is an array variable or parameter, with nothing to evaluate to reach it.
     private static bool IsWholeArrayByName(BoundNode node) => node is BoundVariable { Variable: ITypedSymbol { ResolvedType: VBArrayType } };

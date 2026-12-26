@@ -148,7 +148,7 @@ public sealed class ArrayArgumentOrderTests
     // the calls among an element's subscripts come first, then those that reach the array, once each (observed in Excel for such an element given ByRef).
     [TestMethod]
     [DataRow("w = Array(MakeRec().L(NextIndex()), ChangeG()) ;; Debug.Print w(0) & Trail", "7 N R", DisplayName = "of a record a function returns")]
-    [DataRow("Dim r(1 To 2) As TList ;; r(1).L(1) = 7 ;; w = Array(r(First()).L(NextIndex()), ChangeG()) ;; Debug.Print w(0) & Trail", "7 N F",
+    [DataRow("Dim r(1 To 2) As TList ;; r(1).L(1) = 7 ;; w = Array(r(First).L(NextIndex), ChangeG()) ;; Debug.Print w(0) & Trail", "7 N F",
         DisplayName = "of a record in an array")]
     public async Task AnElement_BeforeALaterCall_CallsForItsSubscriptsThenItsArray(string body, string expected)
     {
