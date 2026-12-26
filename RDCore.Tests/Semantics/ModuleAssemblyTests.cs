@@ -125,6 +125,7 @@ public sealed class ModuleAssemblyTests
     [DataRow("Attribute VB_Name = \"Account\"|Option Explicit|Option Private Module|Option Base 1", ModuleType.StdModule, DisplayName = "a standard module")]
     [DataRow("VERSION 1.0 CLASS|BEGIN|  MultiUse = -1  'True|END|Attribute VB_Name = \"Account\"|Attribute VB_Creatable = False"
         + "|Attribute VB_PredeclaredId = True|Attribute VB_Exposed = True|Option Compare Text", ModuleType.ClassModule, DisplayName = "a class module")]
+    [DataRow("Attribute VB_Name = \"Account\"|Attribute VB_PredeclaredId = -1", ModuleType.ClassModule, DisplayName = "an attribute written as a number")]
     public void AFilesModule_KeepsItsParse_AndTheDirectivesOfItsTree(string lines, ModuleType kind)
     {
         var part = PartsOf(First, "Account", kind, lines).Single();
@@ -133,6 +134,7 @@ public sealed class ModuleAssemblyTests
 
         Assert.AreSame(part.Parse, account.Parse);
         Assert.AreEqual(part.Parse.SyntaxTree.GetModuleDirectives(), account.Directives);
+        Assert.AreEqual(lines.Contains("VB_PredeclaredId", StringComparison.Ordinal), account.Directives.PredeclaredId);
         Assert.IsEmpty(account.Redundant);
     }
 }

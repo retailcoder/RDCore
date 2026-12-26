@@ -4,7 +4,6 @@ using RDCore.SDK.Model;
 using RDCore.SDK.Model.AST;
 using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Declarations;
-using RDCore.SDK.Model.AST.Directives;
 using RDCore.SDK.Model.Errors;
 using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols;
@@ -78,18 +77,6 @@ public sealed record class RefusedModule(string Name, ImmutableArray<VBCompileEr
 // references its project cannot New it, and its own project can.
 public static class ModuleAssembly
 {
-    private enum Directive
-    {
-        Exposed,
-        Creatable,
-        PrivateModule,
-        PredeclaredId,
-        Extensible,
-    }
-
-    // a directive as a module states it, and where.
-    private readonly record struct Statement(Directive Directive, bool Value, SourceLocation Location);
-
     // the modules declared, and those that are invalid, in the order of each name's first declaration, which is the order the project lists its files, and the
     // order each file writes its blocks.
     public static (ImmutableArray<AssembledModule> Modules, ImmutableArray<RefusedModule> Refused) Of(IEnumerable<ModulePart> parts)
@@ -107,19 +94,15 @@ public static class ModuleAssembly
                 continue;
             }
 
-            var statements = StatementsOf(part, part.Kind).DistinctBy(statement => statement.Directive).ToArray();
-            var stated = statements.ToDictionary(statement => statement.Directive, statement => statement.Value);
             var parse = part.Parse;
-            // what is not stated is what the tree reads of a module that states nothing (a block states none of its directives with an attribute).
-            bool Value(Directive directive, bool otherwise) => stated.TryGetValue(directive, out var value) ? value : otherwise;
+            // a file states its directives in its tree; a block has what its header and its '@PredeclaredId state too.
             var read = parse.SyntaxTree.GetModuleDirectives();
-            var directives = read with
+            var directives = !part.IsBlock ? read : read with
             {
-                Exposed = Value(Directive.Exposed, read.Exposed),
-                Creatable = Value(Directive.Creatable, !part.IsBlock && read.Creatable),
-                PrivateModule = Value(Directive.PrivateModule, read.PrivateModule),
-                PredeclaredId = Value(Directive.PredeclaredId, read.PredeclaredId),
-                Extensible = Value(Directive.Extensible, read.Extensible),
+                Exposed = part.Kind.IsClass() && part.Visibility is not null ? part.Visibility is AccessModifier.Public : read.Exposed,
+                PrivateModule = !part.Kind.IsClass() && part.Visibility is not null ? part.Visibility is AccessModifier.Private : read.PrivateModule,
+                Creatable = part.IsCreatable,
+                PredeclaredId = read.PredeclaredId || AnnotationsOf(part, PredeclaredId).Any(),
             };
 
             // what no other project sees, no other project creates.
@@ -151,64 +134,12 @@ public static class ModuleAssembly
                 string.Format(Exceptions.VBCompileError_ModuleNameTaken_Verbose, name))
             : ModuleNameStaticSemantics.NameTaken(part.Parse.SyntaxTree!, name));
 
-    // what a module states of its directives, in the order it writes them. Of two statements of one directive, the first is the module's,
-    // as the module's tree reads its attributes.
-    private static IEnumerable<Statement> StatementsOf(ModulePart part, ModuleType kind)
-    {
-        var tree = part.Parse.SyntaxTree!;
-        if (!part.IsBlock)
-        {
-            foreach (var attribute in tree.Children.OfType<AttributeDirectiveNode>().Where(attribute => attribute.Binding is null))
-            {
-                if (AttributeDirectiveOf(attribute.Name) is { } directive)
-                {
-                    var value = string.Equals(attribute.Value.Trim(), "True", StringComparison.OrdinalIgnoreCase);
-                    yield return new Statement(directive, value, attribute.SourceLocation);
-                }
-            }
-
-            foreach (var option in tree.Children.OfType<ModuleOptionDirectiveNode>().Where(option => option.ModuleOption is ModuleOptions.OptionPrivateModule))
-            {
-                yield return new Statement(Directive.PrivateModule, true, option.SourceLocation);
-            }
-
-            yield break;
-        }
-
-        if (part.Visibility is { } visibility)
-        {
-            var at = HeaderLocationOf(part, part.Block?.VisibilityRange);
-            yield return kind.IsClass()
-                ? new Statement(Directive.Exposed, visibility is AccessModifier.Public, at)
-                : new Statement(Directive.PrivateModule, visibility is AccessModifier.Private, at);
-        }
-
-        if (part.IsCreatable)
-        {
-            yield return new Statement(Directive.Creatable, true, HeaderLocationOf(part, part.Block?.CreatableRange));
-        }
-
-        foreach (var annotation in AnnotationsOf(part, PredeclaredId))
-        {
-            yield return new Statement(Directive.PredeclaredId, true, annotation.SourceLocation);
-        }
-    }
-
     // the annotations that state a directive (RD-VBAL §3.0.1.1), which take no argument. One with text left over after it states nothing.
     private static readonly AnnotationDeclaration Exposed = new() { Name = "Exposed", Targets = AnnotationTargets.Module };
     private static readonly AnnotationDeclaration PredeclaredId = new() { Name = "PredeclaredId", Targets = AnnotationTargets.Module };
 
     private static IEnumerable<AnnotationTriviaNode> AnnotationsOf(ModulePart part, AnnotationDeclaration declaration)
         => part.Parse.Trivia.OfType<AnnotationTriviaNode>().Where(annotation => declaration.Declares(annotation) && declaration.Bind(annotation).IsValid);
-
-    private static Directive? AttributeDirectiveOf(string name) => name switch
-    {
-        _ when string.Equals(name, Tokens.VB_Exposed, StringComparison.OrdinalIgnoreCase) => Directive.Exposed,
-        _ when string.Equals(name, Tokens.VB_Creatable, StringComparison.OrdinalIgnoreCase) => Directive.Creatable,
-        _ when string.Equals(name, Tokens.VB_PredeclaredId, StringComparison.OrdinalIgnoreCase) => Directive.PredeclaredId,
-        _ when string.Equals(name, Tokens.VB_Extensible, StringComparison.OrdinalIgnoreCase) => Directive.Extensible,
-        _ => null,
-    };
 
     // where the header writes a word (BlockModule.NameRange and the others), in the module's file; the start of the block when the parse does not say.
     private static SourceLocation HeaderLocationOf(ModulePart part, SourceRange? word)

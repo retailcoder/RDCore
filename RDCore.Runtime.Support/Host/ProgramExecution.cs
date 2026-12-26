@@ -672,7 +672,7 @@ public sealed class ProgramExecution(IEnvironmentSessionProvider provider, ILogg
 
         // the lines are of the one document the module is written in, however the request writes its address.
         var bodies = provider.Image.BodiesOf(module.Uri);
-        var document = DocumentsOf(module, bodies)[0];
+        var document = DocumentOf(module, bodies);
 
         var refused = new string?[breakpoints.Count];
         var waited = new List<RuntimeBreakpoint>(breakpoints.Count);
@@ -717,20 +717,12 @@ public sealed class ProgramExecution(IEnvironmentSessionProvider provider, ILogg
         }
     }
 
-    // the documents a module is written in: those its members name (WorkspaceSymbol.DocumentUri). A module no file
-    // holds, as a session's, is written where its loaded code is (the location its instructions carry), or else at its own address before it is loaded.
-    private static Uri[] DocumentsOf(VBModuleSymbol module, IReadOnlyList<InstructionList> bodies)
-    {
-        Uri[] named = [.. module.Members.OfType<WorkspaceSymbol>().Select(member => member.DocumentUri).OfType<Uri>().Distinct()];
-        if (named.Length > 0)
-        {
-            return named;
-        }
-
-        Uri[] loaded = [.. bodies.SelectMany(body => body.Items).Select(BreakpointTable.LocationOf).OfType<SourceLocation>().Select(location => location.Uri)
-            .Distinct()];
-        return loaded.Length > 0 ? loaded : [module.Uri];
-    }
+    // the document a module is written in: the one its members name (WorkspaceSymbol.DocumentUri). A module no file holds, as a session's, is written where
+    // its loaded code is (the location its instructions carry), or else at its own address before it is loaded.
+    private static Uri DocumentOf(VBModuleSymbol module, IReadOnlyList<InstructionList> bodies)
+        => module.Members.OfType<WorkspaceSymbol>().Select(member => member.DocumentUri).OfType<Uri>().FirstOrDefault()
+            ?? bodies.SelectMany(body => body.Items).Select(BreakpointTable.LocationOf).OfType<SourceLocation>().Select(location => location.Uri).FirstOrDefault()
+            ?? module.Uri;
 
     // a breakpoint without a condition has none to read; one with a condition that is not an expression's tree is refused.
     private static bool TryReadCondition(string? json, out ExpressionNode? condition)
