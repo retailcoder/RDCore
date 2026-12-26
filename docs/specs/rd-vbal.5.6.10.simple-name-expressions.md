@@ -110,9 +110,6 @@ is, as **MS-VBA** reports it (recorded in Excel), with a verbose message that sa
 |A procedural module, of the project or of a library (`Globals`, `Strings`), or the [base class](rd-vbal.2.3.1.3.name-resolution.md#the-base-class-of-a-usercontrol) of the module (`UserControl`)|[VBC09363](../diagnostics/vbc09363.md) _Expected variable or procedure, not module_|
 |An Enum type (`Color`)|[VBC09377](../diagnostics/vbc09377.md) _Expected variable or procedure, not enum type_|
 
-Excel has no base class. Visual Basic 6.0 refuses its name as a value too, and the error that RDCore reports for it is the one of
-a module's name.
-
 That is the error wherever the name is: a value, an argument, the target of a `Let` or a `Set`, the operand of `Not`,
 of a negation or of parentheses, a condition, a statement by itself. A few places report it as what they require of the
 name instead:
@@ -125,8 +122,11 @@ name instead:
 |What a `With` block is about, other than the base class|`With Strings`|[VBC09378](../diagnostics/vbc09378.md) ([**RD-VBAL §5.4.2.21**](rd-vbal.5.4.2.21.with-statement.md))|
 |What a `For Each` loop iterates|`For Each v In VBA`|[VBC09379](../diagnostics/vbc09379.md) ([**RD-VBAL §5.4.2.4**](rd-vbal.5.4.2.4.for-each-statement.md))|
 
-A user-defined type, or a class that is not the module's base class, is no candidate of `ResolveValue` at all: its name is an undefined variable
-(`x = Pair`), and _Method or data member not found_ qualified by its module (`Program.Pair`).
+Excel has no base class. Visual Basic 6.0 refuses the name of one as a value too, and the errors that this section gives for
+it are RDCore's: those of a module's name.
+
+A user-defined type, or a class that is not the module's base class, is no candidate of `ResolveValue` at all: its name is an
+undefined variable (`x = Pair`), and _Method or data member not found_ qualified by its module (`Program.Pair`).
 
 ### Unresolved Names
 
