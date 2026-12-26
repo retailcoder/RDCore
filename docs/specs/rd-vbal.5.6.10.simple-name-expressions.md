@@ -29,7 +29,7 @@ bound by `ResolveValue`:
 
 |`ResolveValue` binds|`ResolveValue` never binds|
 |---|---|
-|A variable, constant, Enum type or Enum member, property, function, subroutine, procedural module or project.|A user-defined type or a class module.|
+|A variable, constant, Enum type or Enum member, property, function, subroutine, procedural module or project.|A user-defined type or a class module, other than the [base class](rd-vbal.2.3.1.3.name-resolution.md#the-base-class-of-a-usercontrol) of the module.|
 
 The name of a class that is not predeclared, used in an expression, is an undefined variable. See
 [**RD-VBAL §3.1.1.6** `VB_PredeclaredId`](rd-vbal.3.1.1.attributes.md#3116-vb_predeclaredid) and
@@ -107,7 +107,7 @@ is, as **MS-VBA** reports it (recorded in Excel), with a verbose message that sa
 |The name is|Error|
 |---|---|
 |A project or a library (`VBA`)|[VBC09376](../diagnostics/vbc09376.md) _Expected variable or procedure, not project_|
-|A procedural module, of the project or of a library (`Globals`, `Strings`)|[VBC09363](../diagnostics/vbc09363.md) _Expected variable or procedure, not module_|
+|A procedural module, of the project or of a library (`Globals`, `Strings`), or the [base class](rd-vbal.2.3.1.3.name-resolution.md#the-base-class-of-a-usercontrol) of the module (`UserControl`)|[VBC09363](../diagnostics/vbc09363.md) _Expected variable or procedure, not module_|
 |An Enum type (`Color`)|[VBC09377](../diagnostics/vbc09377.md) _Expected variable or procedure, not enum type_|
 
 That is the error wherever the name is: a value, an argument, the target of a `Let` or a `Set`, the operand of `Not`,
@@ -119,10 +119,10 @@ name instead:
 |The operand of a binary operator|`Strings + 1`, `VBA & "x"`, `Color = 1`, `Strings Is Nothing`|[VBC09310](../diagnostics/vbc09310.md) _Type mismatch_|
 |The value a `Set` statement assigns|`Set o = Strings`, `Set o = Color`|`VBC09310` _Type mismatch_|
 |What `Len` and `LenB` measure|`Len(Globals)`, `LenB(Strings)`|[VBC09333](../diagnostics/vbc09333.md) _Variable required_|
-|What a `With` block is about|`With Strings`|[VBC09378](../diagnostics/vbc09378.md) ([**RD-VBAL §5.4.2.21**](rd-vbal.5.4.2.21.with-statement.md))|
+|What a `With` block is about, other than the base class|`With Strings`|[VBC09378](../diagnostics/vbc09378.md) ([**RD-VBAL §5.4.2.21**](rd-vbal.5.4.2.21.with-statement.md))|
 |What a `For Each` loop iterates|`For Each v In VBA`|[VBC09379](../diagnostics/vbc09379.md) ([**RD-VBAL §5.4.2.4**](rd-vbal.5.4.2.4.for-each-statement.md))|
 
-A user-defined type or a class is no candidate of `ResolveValue` at all: its name is an undefined variable
+A user-defined type, or a class that is not the module's base class, is no candidate of `ResolveValue` at all: its name is an undefined variable
 (`x = Pair`), and _Method or data member not found_ qualified by its module (`Program.Pair`).
 
 ### Unresolved Names
