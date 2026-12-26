@@ -133,7 +133,7 @@ code of a module [built on that class](#the-base-class-of-a-usercontrol). A loca
 ### The base class of a UserControl
 
 The class of a Visual Basic 6.0 `UserControl`, `PropertyPage` or `UserDocument` is built on the `VB` library's class that its
-designer block names, its _base class_. The base class's members are names in the module's code, and none of them is a
+designer block names, its _base class_. **MS-VBAL** has no base class: what this says of one is Visual Basic 6.0's, and RD-VBA's. The base class's members are names in the module's code, and none of them is a
 member of the module's own class: `Me` has no `BackColor`. In the code of a UserControl, as in Visual Basic 6.0:
 
 |Written|Means|
@@ -144,8 +144,8 @@ member of the module's own class: `Me` has no `BackColor`. In the code of a User
 |`UserControl` before a dot, or as the object of a `With` block, a `Print` or a graphics statement|The control, through the members of its base class.|
 |`UserControl` anywhere else, such as `Set o = UserControl`|A compile error: the name is no value ([**RD-VBAL §5.6.10**](rd-vbal.5.6.10.simple-name-expressions.md#a-name-that-is-no-value)).|
 
-The name of the base class ranks with its members: a variable that the procedure or the module declares by that name hides
-it. The base class's events are not among its members, and neither are the members that a container gives a control, such as
+In RDCore, the name of the base class ranks with its members: a variable that the procedure or the module declares by that name hides
+it, which is not measured in Visual Basic 6.0. The base class's events are not among its members, and neither are the members that a container gives a control, such as
 `Left`. In any other module, the name is not defined.
 
 ## Resolution results
