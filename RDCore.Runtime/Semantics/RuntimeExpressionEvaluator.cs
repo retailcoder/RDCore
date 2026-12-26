@@ -3622,7 +3622,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // before this is asked (TryPassObject). Anything else (an expression, a literal, a mismatched-type argument, a
     // read-only target) falls through to the same Let-coerced copy every ByVal argument already gets - MS-VBAL's own
     // "otherwise" case, never an error.
-    // evaluated: what the argument is, when finding that it is no such variable evaluated what it is in or its subscripts, for no caller to evaluate them
+    // evaluated: what the argument is, when finding that it is not such a variable evaluated what it is in or its subscripts, for no caller to evaluate them
     // again: a call in them is made once. An analysis evaluates the argument again, and observes it then.
     private bool TryResolveByRefArgument(
         IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode argument, VBParameterSymbol parameter, List<MemoryAddress> borrowed,
@@ -3634,7 +3634,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         // `f()` is the array itself (MS-VBAL §5.6.13.1), passed by reference as `f` is.
         argument = TheArrayItself(session, context, argument);
 
-        // a call made ahead of the arguments is no variable, and nothing it is made on is evaluated again.
+        // a call made ahead of the arguments is not a variable, and nothing it is made on is evaluated again.
         if (TryCallMadeAhead(session, context, argument, out evaluated))
         {
             return false;
@@ -3877,8 +3877,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             : EvaluateBoundMemberOf(session, member, context, owner: evaluated);
     }
 
-    // what an index expression is, what it indexes evaluated already; null where its subscripts come first - those of a variable declared as an array, and
-    // those that can run code before the error of what they index - and for an analysis: it is evaluated whole.
+    // what an index expression is, what it indexes evaluated already; null where its subscripts come first - subscripts that can run code, when they index a
+    // variable declared as an array or what they index is an error - and for an analysis: it is evaluated whole.
     private RuntimeSemanticsEvaluationResult? ElementOfEvaluated(
         IRuntimeSession session, RuntimeEvaluationContext context, IndexExpressionNode element, RuntimeSemanticsEvaluationResult? indexed)
         => indexed is { } callee && IsUnobserved && !MayResizeTheArray(session, context, element.Callee, element.Arguments, default)
@@ -3911,7 +3911,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     // where a record is in the session's memory, and the record: a variable of a user-defined type, an element of an array of one, or a field of a record
     // that is one itself. lend: an element is lent to the call a place in it is passed to, as an element passed itself is (borrowed). block: the block
     // the record is in (EvaluatePlace). failed: the error of the subscripts of such an element, which is the argument's. itself: what the expression is, a
-    // value or an error, when finding that it is no such record evaluated it: not what the argument is, which is read through it (MemberOfEvaluated).
+    // value or an error, when finding that it is not such a record evaluated it: not what the argument is, which is read through it (MemberOfEvaluated).
     private bool TryAddressOfRecord(IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode expression, out MemoryAddress address,
         [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out VBUserDefinedTypeValue? record, out RuntimeSemanticsEvaluationResult? failed,
         out RuntimeSemanticsEvaluationResult? itself, out object? block, List<MemoryAddress>? lend = null)
@@ -4840,7 +4840,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return true;
         }
 
-        // the subscripts of a record's array field are no nodes of the tree.
+        // the subscripts of a record's array field are not nodes of the tree.
         for (var at = expression; at is not null; at = ReachedThrough(at))
         {
             if (at is IndexExpressionNode { Callee: MemberAccessExpressionNode } element && SubscriptsMayCall(session, context, element))
