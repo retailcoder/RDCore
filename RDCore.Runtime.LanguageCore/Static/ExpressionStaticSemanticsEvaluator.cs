@@ -435,12 +435,12 @@ public static class ExpressionStaticSemanticsEvaluator
         var given = passed is ByValArgumentExpressionNode byVal
             ? parameter.ResolvedType is VBUnknownType ? byVal.Operand : null
             : DeclareStringArgument.IsGivenBack(parameter) ? passed : null;
-        if (given?.WithoutParentheses() is not { } variable || !facts.TryGet(variable.Identity, out var fact)
-            || fact.Classification is not ExpressionClassification.Variable)
+        if (given?.WithoutParentheses() is not { } variable || !facts.TryGet(variable.Identity, out var fact))
         {
             return null;
         }
 
+        // only a variable is of a fixed-length String, an element of an array of them too, though the element is not classified as one.
         return fact.DeclaredType is VBFixedStringType
             || variable is SimpleNameExpressionNode name
                 && context.Resolver.ResolveValue(name, ScopeKind.Local, context.Scope.Uri).Symbol is VBParameterSymbol { ResolvedType: VBStringType }

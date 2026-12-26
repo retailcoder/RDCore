@@ -391,7 +391,7 @@ public sealed class VariableFlowAnalyzerTests
     [DataRow("    CopyText ByVal buffer, \"duck\", 5", DisplayName = "written ByVal for As Any")]
     public async Task AFixedLengthStringADeclareFills_IsNotReadUnassigned(string call)
         => Assert.IsEmpty(await ProgramAsync(new UnassignedVariableUsageAnalyzer(),
-            [.. Declares, "Public Sub Main()", "    Dim buffer As String * 260, n As Long", call, "    Debug.Print Left$(buffer, n)", "End Sub"]));
+            [.. Declares, "Public Sub Main()", "    Dim buffer As String * 260, n As Long", "    n = 4", call, "    Debug.Print Left$(buffer, n)", "End Sub"]));
 
     [TestMethod]
     public async Task AStringNothingAssigns_GivenToADeclare_IsReadUnassigned()
