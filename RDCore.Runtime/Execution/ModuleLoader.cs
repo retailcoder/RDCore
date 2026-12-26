@@ -256,6 +256,13 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
         var declared = DeclarationUsage.DeclaredBy(members).ToList();
         var document = module is VBClassModuleSymbol documentClass ? DocumentModuleFact.Of(documentClass, session.Symbols.Resolver) : null;
         var excludedBranchNames = ExcludedBranchNames.Of(asWritten, deadRanges);
+        // MS-VBAL §3.4, §5.2.4.2: the classes named by an Implements directive of a branch that is not compiled: interfaces still, whose members are not
+        // taken for those of a class nothing implements.
+        var implementedInExcludedBranches = asWritten.GetExcludedImplementedInterfaceNames()
+            .Select(name => VBProjectSymbol.ResolveWrittenType(session.Symbols.Resolver, name, module.Uri).Symbol)
+            .OfType<VBClassModuleSymbol>()
+            .Select(found => found.Uri.AbsoluteUri)
+            .ToHashSet(StringComparer.Ordinal);
         var byRefArguments = DeclarationUsage.ArgumentsOf(declared, procedureModels, arguments);
         var moduleModel = new ModuleSemanticModel(module.Uri, declarationErrors, procedureModels.ToImmutable())
         {
@@ -295,7 +302,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
         // (SemanticModelStore.AcrossProject).
         image.Semantics.Store(moduleModel, sweep is null ? null : sweep.Evaluate, declarationFacts, excludedBranchNames, platforms,
             LateBoundNames.Of(syntaxTree, moduleModel.Procedures), unanalyzedNames, byRefArguments,
-            AnnotatedMembersOf(parseResult.First ?? parseResult, asWritten, members));
+            AnnotatedMembersOf(parseResult.First ?? parseResult, asWritten, members), implementedInExcludedBranches);
 
         return Loaded(module, procedures, moduleModel.CompileErrors, parseResult, deadRanges);
     }
