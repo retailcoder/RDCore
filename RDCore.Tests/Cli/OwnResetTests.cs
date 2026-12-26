@@ -29,6 +29,12 @@ public sealed class OwnResetTests
     private static string[] Opening(params string[] statements)
         => ["Public Sub Main()", "    Open \"a.txt\" For Output As #1", .. statements, "    Debug.Print FreeFile", "End Sub"];
 
+    // two files are open when the statement runs, in a procedure of its own that compiles: Main does not, for its Open. The next free number is 2 once
+    // #1 is open again: it is 3 where #2 was left open, and the Open is an error where #1 was.
+    private static string Closing(string statement)
+        => Program(["Public Sub Main()", "    Open \"a.txt\" For Output As #1", "    Open \"b.txt\" For Output As #2", "    CloseThem",
+            "    Open \"c.txt\" For Output As #1", "    Debug.Print FreeFile", "End Sub", "Private Sub CloseThem()", "    " + statement, "End Sub"]);
+
     [TestMethod]
     [DataRow("Reset", DisplayName = "bare")]
     [DataRow("If True Then Reset", DisplayName = "after Then")]
@@ -48,8 +54,8 @@ public sealed class OwnResetTests
 
     [TestMethod]
     public async Task APrivateSubOfAnotherModule_IsNotInScope_TheFilesAreClosed()
-        => await AssertPrintsAsync("1", Program(Opening("    Reset")),
-            modules: [("Helpers", ModuleWorkspace.StandardModule("Helpers", OwnSub))]);
+        => await AssertPrintsAsync("2", Closing("Reset"),
+            modules: [("Helpers", ModuleWorkspace.StandardModule("Helpers", OwnSub))], compiles: "CloseThem");
 
     [TestMethod]
     public async Task ASubWithAParameter_IsGivenTheArgument()
@@ -61,7 +67,7 @@ public sealed class OwnResetTests
     [DataRow("VBA.Reset", DisplayName = "qualified by the library")]
     [DataRow("Call Reset", DisplayName = "after Call")]
     public async Task WithNoSubOfTheName_EveryFileIsClosed(string statement)
-        => await AssertPrintsAsync("1", Program(Opening("    " + statement)));
+        => await AssertPrintsAsync("2", Closing(statement), compiles: "CloseThem");
 
     [TestMethod]
     public void TheCallAfterThen_IsRenamedWithItsSub_AndIsAReferenceToIt()
@@ -90,11 +96,11 @@ public sealed class OwnResetTests
     }
 
     private static async Task AssertPrintsAsync(string expected, string program, (string Name, string Source)[]? modules = null,
-        (string Name, string Source)[]? classes = null)
+        (string Name, string Source)[]? classes = null, string? compiles = null)
     {
         var interpreted = await RunAsync(program, VBExecutionEngine.Interpreter, modules, classes);
         CompiledExecutionTests.RequirePayloads();
-        var compiled = await RunAsync(program, VBExecutionEngine.Compiled, modules, classes);
+        var compiled = await RunAsync(program, VBExecutionEngine.Compiled, modules, classes, compiles);
 
         var message = $"interpreter: {interpreted}; compiled: {compiled}";
         StringAssert.Contains(interpreted, $"Completed | {expected} |", message);
@@ -102,15 +108,20 @@ public sealed class OwnResetTests
     }
 
     private static async Task<string> RunAsync(string program, VBExecutionEngine engine, (string Name, string Source)[]? modules,
-        (string Name, string Source)[]? classes)
+        (string Name, string Source)[]? classes, string? compiles = null)
     {
         var observed = string.Empty;
         using var running = CompiledExecution.Running(engine);
         // the programs' files are in memory, in a directory of its own that is the session's current one.
         var disk = new MockFileSystem(new Dictionary<string, MockFileData>(), OperatingSystem.IsWindows() ? @"C:\" : "/");
-        await ModuleWorkspace.InspectAsync(classes ?? [], program, (_, run, _) =>
+        await ModuleWorkspace.InspectAsync(classes ?? [], program, (provider, run, _) =>
         {
             observed = Observed(run);
+            if (compiles is not null)
+            {
+                Assert.IsNotNull(BodyOf(provider, compiles));
+            }
+
             return Task.CompletedTask;
         }, engine: engine, modules: modules, sessionFileSystem: disk);
         return observed;
