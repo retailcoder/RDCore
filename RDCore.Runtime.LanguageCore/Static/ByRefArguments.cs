@@ -21,5 +21,7 @@ public sealed record class ByRefFlow(
 
 // an argument passed by reference, written at Range, that names Binding. Parameter: the parameter it is given, where the procedure called is known and is
 // neither a Declare nor a library's, and the parameter is not a ParamArray. CallsItsOwnProcedure: the procedure called is one of the module's own, called
-// by its name or through Me (ArgumentParameters).
-public readonly record struct ByRefArgument(SourceRange Range, SemanticId Binding, SemanticId? Parameter, bool CallsItsOwnProcedure);
+// by its name or through Me (ArgumentParameters). IsBuffer: a Declare writes in it, given by value (ArgumentParameters). HasRoom: it is a fixed-length
+// String, or an array of them, which has room for what is written.
+public readonly record struct ByRefArgument(
+    SourceRange Range, SemanticId Binding, SemanticId? Parameter, bool CallsItsOwnProcedure, bool IsBuffer, bool HasRoom);

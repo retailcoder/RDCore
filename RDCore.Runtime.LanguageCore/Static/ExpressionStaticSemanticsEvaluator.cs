@@ -396,6 +396,7 @@ public static class ExpressionStaticSemanticsEvaluator
             if (isExternal && parameter is not null && WrittenBuffer(context, facts, parameter, passed) is { } buffer)
             {
                 passed = buffer;
+                context.Arguments?.RecordBuffer(buffer.Identity);
             }
             else if (passed is ByValArgumentExpressionNode or AddressOfExpressionNode || parameter is { ParameterKind: ParameterKind.ExplicitByVal })
             {

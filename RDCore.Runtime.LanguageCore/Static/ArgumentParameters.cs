@@ -12,4 +12,11 @@ public sealed class ArgumentParameters
     public void Record(SyntaxNodeId argument, SemanticId parameter) => _parameters[argument] = parameter;
 
     public bool TryGet(SyntaxNodeId argument, out SemanticId parameter) => _parameters.TryGetValue(argument, out parameter);
+
+    // the arguments that are buffers a Declare writes in, though it is given them by value: the call assigns one only where it has room for what is written.
+    private readonly HashSet<SyntaxNodeId> _buffers = [];
+
+    public void RecordBuffer(SyntaxNodeId argument) => _buffers.Add(argument);
+
+    public bool IsBuffer(SyntaxNodeId argument) => _buffers.Contains(argument);
 }

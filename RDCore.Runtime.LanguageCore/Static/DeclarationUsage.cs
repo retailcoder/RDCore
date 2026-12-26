@@ -141,7 +141,8 @@ public static class DeclarationUsage
         {
             var own = arguments.TryGet(fact.Node, out var parameter) && parameters.Contains(parameter);
             passed.Add(new ByRefArgument(
-                fact.Location.Range, fact.Binding!.Value, own ? parameter : given.TryGetValue(fact.Node, out var other) ? other : null, own));
+                fact.Location.Range, fact.Binding!.Value, own ? parameter : given.TryGetValue(fact.Node, out var other) ? other : null, own,
+                arguments.IsBuffer(fact.Node), fact.DeclaredType is VBFixedStringType or VBArrayType { ItemType: VBFixedStringType }));
         }
 
         var assigned = bound.Where(fact => fact.Flags.HasFlag(ValueExpressionSemanticFlags.AssignmentTarget) && parameters.Contains(fact.Binding!.Value))
@@ -155,6 +156,8 @@ public static class DeclarationUsage
     // one that does. The parameters that the calls followed give arguments to are followed to a fixed point, which a procedure that calls itself does not
     // change. A parameter passed on to a call that is not followed (through a variable of a class, to a library, a Declare, a call bound late, or one of a
     // module that has no flow), or one of a module whose code was not fully analyzed, may be assigned: it is a possible assignment, and not a known one.
+    // A parameter that may only be assigned as the buffer of a Declare (ByRefArgument.IsBuffer) assigns what has room for the text: a String of variable
+    // length that is given to it, and is no parameter, is only read. One passed on to such a parameter is one as well.
     private static List<ByRefArguments> Followed(IReadOnlyList<ByRefFlow> flows, Func<ByRefArgument, bool> follows)
     {
         var parameters = flows.SelectMany(flow => flow.Parameters).ToHashSet();
@@ -162,6 +165,7 @@ public static class DeclarationUsage
         var possible = flows.SelectMany(flow => flow.IsFullyAnalyzed ? flow.Assigned : flow.Parameters).ToHashSet();
         bool IsFollowed(ByRefArgument argument) => argument.Parameter is { } to && parameters.Contains(to) && follows(argument);
 
+        var buffers = new HashSet<SemanticId>();
         var passedOn = new List<(SemanticId From, SemanticId To)>();
         foreach (var argument in flows.SelectMany(flow => flow.Arguments.Where(argument => flow.Parameters.Contains(argument.Binding))))
         {
@@ -171,7 +175,7 @@ public static class DeclarationUsage
             }
             else
             {
-                possible.Add(argument.Binding);
+                (argument.IsBuffer ? buffers : possible).Add(argument.Binding);
             }
         }
 
@@ -182,13 +186,15 @@ public static class DeclarationUsage
             {
                 changed |= known.Contains(to) && known.Add(from);
                 changed |= possible.Contains(to) && possible.Add(from);
+                changed |= buffers.Contains(to) && buffers.Add(from);
             }
         }
 
         return [.. flows.Select(flow => new ByRefArguments(
             flow.Arguments.Where(argument => IsFollowed(argument) && known.Contains(argument.Parameter!.Value))
                 .Select(argument => argument.Range).ToHashSet(),
-            flow.Arguments.Where(argument => IsFollowed(argument) && !possible.Contains(argument.Parameter!.Value))
+            flow.Arguments.Where(argument => IsFollowed(argument) && !possible.Contains(argument.Parameter!.Value)
+                    && !(buffers.Contains(argument.Parameter.Value) && (argument.HasRoom || parameters.Contains(argument.Binding))))
                 .Select(argument => argument.Range).ToHashSet()))];
     }
 

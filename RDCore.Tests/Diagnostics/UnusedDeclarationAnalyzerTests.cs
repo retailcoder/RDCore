@@ -475,6 +475,7 @@ public sealed class UnusedDeclarationAnalyzerTests
         "Option Explicit",
         "Private Declare PtrSafe Function GetText Lib \"lib\" (ByVal Buffer As String, ByVal Size As Long) As Long",
         "Private Declare PtrSafe Sub CopyText Lib \"lib\" (Target As Any, ByVal Source As String, ByVal Size As Long)",
+        "Private Declare PtrSafe Sub Change Lib \"lib\" (Text As String)",
         "Private Const SIZE As Long = 1000",
         "Private Sub Show(ByVal Text As String)",
         "    Debug.Print Text",
@@ -514,6 +515,53 @@ public sealed class UnusedDeclarationAnalyzerTests
             [.. BufferProcedures, declaration, call, "    Debug.Print buffer", "End Sub"]));
 
         Assert.AreEqual(RDCoreDiagnosticId.VariableNotAssigned, finding.Id);
+    }
+
+    // a String given to a procedure of the project that only hands it to a Declare's buffer.
+    private static string[] Filled(string declaration, string body) =>
+    [
+        .. BufferProcedures,
+        declaration, "    Fill buffer", "    Debug.Print buffer", "End Sub",
+        "Private Sub Fill(ByRef Text As String)", body, "End Sub",
+        "Private Sub Relay(ByRef Passed As String)", "    GetText Passed, 10", "End Sub",
+    ];
+
+    // a String of variable length that nothing assigned has no room, whoever hands it to the Declare.
+    [TestMethod]
+    [DataRow("    GetText Text, 10", DisplayName = "to a ByVal String")]
+    [DataRow("    GetText (Text), 10", DisplayName = "in parentheses")]
+    [DataRow("    CopyText ByVal Text, \"duck\", 5", DisplayName = "written ByVal for As Any")]
+    [DataRow("    Relay Text", DisplayName = "through another procedure")]
+    public async Task AStringNothingAssigns_HandedToADeclareByAProcedure_IsNotAssigned(string body)
+    {
+        var finding = Assert.ContainsSingle(await ProgramAsync(new VariableNotAssignedAnalyzer(), Filled("    Dim buffer As String", body)));
+
+        Assert.AreEqual(RDCoreDiagnosticId.VariableNotAssigned, finding.Id);
+    }
+
+    [TestMethod]
+    [DataRow("    Dim buffer As String * 10", "    GetText Text, 10", DisplayName = "a fixed-length String, which has room")]
+    [DataRow("    Dim buffer As String * 10", "    Relay Text", DisplayName = "a fixed-length String, through another procedure")]
+    [DataRow("    Dim buffer As String", "    GetText Text, 10\r\n    Text = \"duck\"", DisplayName = "the procedure assigns it too")]
+    [DataRow("    Dim buffer As String", "    GetText Text, 10\r\n    Change Text", DisplayName = "the procedure passes it ByRef to a Declare too")]
+    public async Task AStringAProcedureHandsToADeclare_ThatMayBeAssigned_IsNotReported(string declaration, string body)
+        => Assert.IsEmpty(await ProgramAsync(new VariableNotAssignedAnalyzer(), Filled(declaration, body)));
+
+    [TestMethod]
+    public async Task AStringNothingAssigns_HandedToADeclareByAProcedureOfAnotherModule_IsNotAssigned()
+    {
+        var source = ModuleWorkspace.StandardModule("Program",
+            "Option Explicit", "Public Sub Main()", "    Dim buffer As String", "    Helpers.Fill buffer", "    Debug.Print buffer", "End Sub");
+        var helpers = ModuleWorkspace.StandardModule("Helpers",
+            "Option Explicit",
+            "Private Declare PtrSafe Sub SetText Lib \"lib\" (ByVal Buffer As String)",
+            "Public Sub Fill(ByRef Text As String)", "    SetText Text", "End Sub");
+        var payload = await ModuleWorkspace.SemanticsAsync([], source, modules: [("Helpers", helpers)]);
+        var model = payload.Modules.Single(module => module.Module.Fragment.TrimStart('#') == "Program");
+
+        var findings = Run(new VariableNotAssignedAnalyzer(), source, model, new Uri(Path.Combine(ModuleWorkspace.Root, "Program.bas")));
+
+        Assert.AreEqual(RDCoreDiagnosticId.VariableNotAssigned, Assert.ContainsSingle(findings).Id);
     }
 
     // the handlers of an event are not followed: one may assign what RaiseEvent gives it by reference.
