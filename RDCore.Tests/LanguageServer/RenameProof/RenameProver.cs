@@ -552,14 +552,17 @@ internal sealed partial class RenameProver : IDisposable
     private PossibleClasses? KnownOfReceiver(WrittenName name)
     {
         if (name.LateObject is null || name.LateScope is null || _server.ContextOf(name.File) is not { } context
-            || context.Modules.FirstOrDefault(module => module.Module.AbsoluteUri == ModuleOf(name.LateScope).AbsoluteUri) is not { } module)
+            || context.Modules.Where(module => module.Module.AbsoluteUri == ModuleOf(name.LateScope).AbsoluteUri).ToList() is not { Count: > 0 } parts)
         {
             return null;
         }
 
-        return AssignedClasses.Instance.ClassesOf(new PossibleClassesQuery(
+        // each part of a module has its own tree, and any of them can assign the object.
+        var known = parts.Select(part => AssignedClasses.Instance.ClassesOf(new PossibleClassesQuery(
             new StaticEvaluationContext(context.Resolver, context.ScopeTree.ScopeFor(name.LateScope), Environment: context.Environment),
-            name.LateObject, context.ScopeTree, module.Module, module.Syntax));
+            name.LateObject, context.ScopeTree, part.Module, part.Syntax))).ToList();
+        return known.Any(each => each is null) ? null
+            : new([.. known.SelectMany(each => each!.Classes).Distinct()], known.All(each => each!.IsComplete));
     }
 
     private static string Described(PossibleClasses? known)

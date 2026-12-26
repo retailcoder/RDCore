@@ -550,8 +550,7 @@ internal sealed class CompiledNames
 
     // the object of the innermost With that an access with nothing before its '.' is in the body of.
     private ExpressionNode? ObjectOfWith(ExpressionNode access)
-        => _trees.Where(tree => tree.SourceLocation.Uri == access.SourceLocation.Uri)
-            .Select(tree => tree.WithExpressionAround(access.SourceLocation)).FirstOrDefault(found => found is not null);
+        => _trees.Select(tree => tree.WithExpressionAround(access.SourceLocation)).FirstOrDefault(found => found is not null);
 
     private string TextOf(ExpressionNode? node)
     {
