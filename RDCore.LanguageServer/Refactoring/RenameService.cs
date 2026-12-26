@@ -228,6 +228,7 @@ internal sealed class RenameService(
     {
         var modules = new List<RenameWorkspace.DocumentModule>();
         var parts = new List<ModulePart>();
+        var unread = new List<ParsedModule>();
         foreach (var document in projectDocuments)
         {
             var chosen = await parsing.ParseDocumentAsync(document.Id.Uri.ToUri(), token);
@@ -236,6 +237,7 @@ internal sealed class RenameService(
             var parse = chosen.First ?? chosen;
             if (parse.SyntaxTree is null)
             {
+                unread.Add(new ParsedModule(SymbolUri.Module(workspaceRoot, document.Name), document.Name, ParsingClientService.ModuleTypeOf(document), parse));
                 continue;
             }
 
@@ -293,6 +295,7 @@ internal sealed class RenameService(
         {
             Project = referencedProjects.NameOf(root),
             References = [.. referencedProjects.ProjectsReferencedBy(root).Select(each => each.Name)],
+            Composed = new(composition, [.. assembled, .. unread]),
         };
     }
 }
@@ -326,7 +329,17 @@ internal sealed class RenameWorkspace
         /// The names of the projects of the workspace it references (<see cref="IReferencedProjectService.ProjectsReferencedBy"/>).
         /// </summary>
         public IReadOnlyList<string> References { get; init; } = [];
+
+        /// <summary>
+        /// What the project's names are bound in; none for a project that is composed of no documents.
+        /// </summary>
+        public ComposedProject? Composed { get; init; }
     }
+
+    /// <summary>
+    /// A project's composition, and the modules it was made of, with those that have no tree and that it leaves out.
+    /// </summary>
+    internal sealed record class ComposedProject(WorkspaceComposition Composition, IReadOnlyList<ParsedModule> Modules);
 
     /// <summary>
     /// The projects of the workspace that reference a project: those whose names its code is bound among.
