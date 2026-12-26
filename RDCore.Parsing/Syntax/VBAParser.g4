@@ -232,7 +232,7 @@ unmarkedFileNumber : expression;
 
 
 // 5.4.5.2 Close Statement
-// Reset is no statement here: it is a Sub of the library (VBA.FileSystem.Reset), called by its name, which a procedure of the project hides.
+// Reset is not a statement here: it is a Sub of the library (VBA.FileSystem.Reset), called by its name, which a procedure of the project hides.
 closeStmt : CLOSE (whiteSpace fileNumberList)?;
 fileNumberList : fileNumber (whiteSpace? COMMA whiteSpace? fileNumber)*;
 

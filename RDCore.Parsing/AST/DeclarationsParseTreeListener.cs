@@ -897,7 +897,7 @@ internal class DeclarationsParseTreeListener(Uri sourceUri, ModuleNode moduleNod
         => OnKeywordStatement(Tokens.Close, context, CaptureFileNumbers(context.fileNumberList()));
 
     // End (not a MS-VBAL-numbered statement), Stop (§5.4.2.11), and Exit (§5.4.2.5/.7/.17-19) are all
-    // keyword-only, zero-argument statements — same KeywordStatementNode shape as Close, no dedicated
+    // keyword-only, zero-argument statements: same KeywordStatementNode shape as Close, no dedicated
     // node type needed.
     public override void ExitEndStmt([NotNull] VBAParser.EndStmtContext context)
         => OnKeywordStatement(Tokens.End, context);

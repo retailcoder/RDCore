@@ -224,7 +224,7 @@ public interface IStdFileSystemModule
     /// </summary>
     /// <remarks>
     /// <strong>MS-VBAL</strong> has <c>Reset</c> as a statement (<strong>§5.4.5.2</strong>). <strong>MS-VBA</strong> has it as a member of
-    /// <c>VBA.FileSystem</c>, which a procedure of the project named <c>Reset</c> hides (recorded in Excel).
+    /// <c>VBA.FileSystem</c>, which a procedure of the project named <c>Reset</c> hides where it is in scope (recorded in Excel).
     /// </remarks>
     /// <returns>A <see cref="RuntimeSemanticsEvaluationResult"/> object encapsulating the result of the successful operation, or the error metadata otherwise.</returns>
     RuntimeSemanticsEvaluationResult Reset();
