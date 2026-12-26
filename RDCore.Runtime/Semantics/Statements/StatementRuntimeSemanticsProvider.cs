@@ -89,7 +89,7 @@ public sealed class StatementRuntimeSemanticsProvider : IStatementRuntimeSemanti
             DebugAssertStatementNode assert => ExecuteAssert(session, context, assert),
             // MS-VBAL §5.4.5.1/.2: the statements that associate and disassociate a file number.
             OpenStatementNode open => OnFiles(_files.ExecuteOpen(session, context, open)),
-            KeywordStatementNode { Token: Tokens.Close or Tokens.Reset } close => OnFiles(_files.ExecuteClose(session, context, close)),
+            KeywordStatementNode { Token: Tokens.Close } close => OnFiles(_files.ExecuteClose(session, context, close)),
             // MS-VBAL §5.4.5.8: Print to a file channel. The channel exists now; writing to one does not yet,
             // and the bare object-relative form needs an enclosing form or report, which does not either.
             // MS-VBAL §5.4.5.8-9. The bare object-relative form prints on the Visual Basic 6.0 form whose code it is.
