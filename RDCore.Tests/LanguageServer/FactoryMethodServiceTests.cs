@@ -184,7 +184,7 @@ public sealed class FactoryMethodServiceTests
             OneProject.Registry(),
             liveBranches: liveBranches);
         // as the symbol sync records what the host said of the parse it defined.
-        liveBranches.Record(badge.Parse, badge.Dead);
+        liveBranches.Record(badge.Parse!, badge.Dead!);
         _service = new FactoryMethodService(_rename, _parsing, _options);
     }
 
