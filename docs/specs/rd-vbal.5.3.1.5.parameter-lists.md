@@ -84,6 +84,8 @@ How the arguments passed to a `ParamArray` parameter are collected is described 
 
 #### A variable a later argument changes
 
-This applies to `Array`, `Choose` and every procedure with a `ParamArray` parameter. A later argument of the same call can change an object variable (declared as a class) or a fixed-length `String` variable given before it, through a `ByRef` parameter. **MS-VBA** then puts the old value back in the variable, silently, so the change is lost.
+This applies to `Array`, `VBA.Array`, `Choose`, `Switch` and every procedure with a `ParamArray` parameter. A later argument of the same call can change an object variable (declared as a class) or a fixed-length `String` variable given before it.
+
+**MS-VBA** then puts the old value back in the variable, silently, so the change is lost. It does so for `Array`, `VBA.Array`, `Choose`, `Switch` and the `ParamArray` `Sub`, `Function` and `Property` of a standard module. For `Array`, this includes a module variable that the later call sets without being given it. A class's method with a `ParamArray` parameter and `CallByName` keep the change.
 
 RD-VBA deliberately diverges from MS-VBA here and keeps the change: after `w = Array(c, Swap(c))`, where `Swap` sets `c` to another object, `c` is that object.
