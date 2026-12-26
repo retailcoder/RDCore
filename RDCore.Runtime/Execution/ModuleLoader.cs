@@ -196,7 +196,8 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
                 ? new HashSet<SemanticId>()
                 : scope.Declarations.OfType<VBLocalVariableSymbol>().Where(local => local is { IsStatic: false } and not VBParameterSymbol)
                     .Select(local => local.SemanticId).ToHashSet();
-            var (initialValueReads, unreadAssignments) = VariableFlowAnalysis.Of(model, lowering.InstructionList, session.Symbols.Scopes, automaticLocals);
+            var (initialValueReads, unreadAssignments) = VariableFlowAnalysis.Of(
+                model, lowering.InstructionList, session.Symbols.Scopes, automaticLocals, arguments.FilledByDeclares);
             IReadOnlySet<SemanticId> variantLocals = scope is null
                 ? new HashSet<SemanticId>()
                 : scope.Declarations.OfType<VBLocalVariableSymbol>()
