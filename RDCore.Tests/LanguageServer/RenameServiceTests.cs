@@ -147,6 +147,7 @@ public sealed class RenameServiceTests
     // a name that a Partial block writes is not renamed there, so it is not renamed at all; a block that does not write it changes nothing.
     [TestMethod]
     [DataRow("Partial Module", "Twice(2)", 0, DisplayName = "a Partial block that writes the name")]
+    [DataRow("Partial Module", "IMath_Twice(2)", 0, DisplayName = "a Partial block that writes it in a member's name")]
     [DataRow("Partial Module", "2", 1, DisplayName = "a Partial block that does not write it")]
     [DataRow("Module", "Twice(2)", 2, DisplayName = "a Module block that writes it")]
     public async Task ARename_OfANameABlockWrites(string header, string printed, int edited)

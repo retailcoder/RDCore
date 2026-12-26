@@ -598,10 +598,11 @@ internal sealed class RenameWorkspace
         return new(workspaceEdit, null, questions.Count == 0 ? null : questions);
     }
 
-    // a `Partial` block is no module of its project, so what it writes is in none of the occurrences: a name it writes is not renamed.
+    // a `Partial` block is no module of its project, so what it writes is in none of the occurrences: a name it writes, alone or in a handler's
+    // (Name_Click, IShape_Name), is not renamed.
     private RenameRefusal? PartialBlockRefusal(ProjectPart part, string name)
     {
-        var written = new Regex($@"(?<!\w){Regex.Escape(name)}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var written = new Regex($@"(?<![^\W_]){Regex.Escape(name)}(?![^\W_])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         foreach (var module in ReferencingPartsOf(part).Prepend(part).SelectMany(each => each.Modules).Where(each => each.Range is null))
         {
             var lines = module.Source.Split('\n');
