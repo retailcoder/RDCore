@@ -152,8 +152,6 @@ token, which literal, which type) are carried in the diagnostic's verbose detail
 |[VBC09385](vbc09385.md)|Not a legal object name|A module is named with a keyword of the language, such as `Circle`|
 |[VBC09386](vbc09386.md)|Name conflicts with existing module, project, or object library|A module is named as a library or a project that the project references, such as `Excel`|
 |[VBC09387](vbc09387.md)|Duplicate Option statement|A module states an option directive more than once, such as `Option Explicit`|
-|[VBC09388](vbc09388.md)|Module part of another kind|A `Partial Class` block has the name of a standard module|
-|[VBC09389](vbc09389.md)|Module directive stated differently|Two parts of a module state its visibility differently|
 |[VBC09391](vbc09391.md)|ParamArray must be declared as an array of Variant|A parameter is declared `ParamArray values`, with neither `()` nor a type|
 |[VBC09392](vbc09392.md)|For Each control variable must be Variant or Object|A `For Each` loop over a `Collection` gives its items to a `String`|
 |[VBC09393](vbc09393.md)|Invalid use of Null|The condition of a `#If` is `Null`|

@@ -552,7 +552,7 @@ internal static class ModuleWorkspace
     /// <param name="forms">The name, the source and the designer of each form module of the workspace; none when omitted.</param>
     /// <param name="unattended">Whether the program runs unattended, with nobody to answer a dialog; attended when omitted.</param>
     /// <param name="documents">The document modules of the workspace (<see cref="LoadDocumentsAsync"/>); none when omitted.</param>
-    /// <param name="blocks">Whether a module file may hold blocks, whose parts of one name are one module (RD-VBAL §5.1); it may not when omitted.</param>
+    /// <param name="blocks">Whether a module file may hold blocks, each a module (RD-VBAL §5.1); it may not when omitted.</param>
     /// <param name="sessionFileSystem">The file system the program's file statements act on; the real disk when omitted.</param>
     /// <param name="afterLoading">Given the session before the program starts, once its code is loaded; nothing when omitted.</param>
     public static Task InspectAsync(
@@ -873,7 +873,7 @@ internal static class ModuleWorkspace
             return (Module: module, Uri: new UriBuilder(workspaceRoot) { Fragment = module.Name }.Uri, Parse: parse);
         }).ToArray();
 
-        // as the language server does in a workspace that allows blocks in a module file (RD-VBAL §5.1): the parts of one name are one module.
+        // as the language server does in a workspace that allows blocks in a module file (RD-VBAL §5.1): the modules are assembled.
         if (blocks)
         {
             var (assembled, refused) = ModuleAssembly.Of(parsed.SelectMany(file

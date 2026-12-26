@@ -290,8 +290,7 @@ internal sealed class DefineSymbolsHandler(
             : PrecompilerLiveBranchEvaluator.Evaluate(target.Session, RuntimeExecutionPipeline.CreateForLoad(target.Session, target.Image, errorDetails).Expressions,
                 new RDCore.Runtime.Semantics.RuntimeEvaluationContext(module ?? StaticSymbol.GlobalUri), trivia).DeadBranches;
 
-    // whether a declaration is in a dead branch; null when no branch is dead. A module of several files may have a dead branch of each at the same range: a
-    // dead branch is of the file it is written in.
+    // whether a declaration is in a dead branch; null when no branch is dead. A dead branch is of the file it is written in.
     private static Func<SourceLocation, bool>? DeadTestOf(ImmutableArray<SourceLocation> dead)
         => dead.IsEmpty ? null : location => dead.Any(branch => branch.Uri == location.Uri
             && location.Range.Start.CompareTo(branch.Range.Start) >= 0 && location.Range.Start.CompareTo(branch.Range.End) <= 0);

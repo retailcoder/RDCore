@@ -278,7 +278,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
             Is64Bit = session.Environment.Is64Bit,
             // a language that has no such directive has no fact to state about it.
             OptionExplicit = session.Environment.Language is { HasOptionExplicit: false } ? null : module is VBModuleSymbol { Directives.Explicit: true },
-            // the module's, as its parts make them (ModuleAssembly): an option that one part states holds in the code of every part.
+            // the module's, as ModuleAssembly gave them to its symbol.
             Directives = module is VBModuleSymbol { Directives: var directives } ? directives : null,
             Declarations = DeclarationUsage.Of(
                 declared, procedureModels,
@@ -533,7 +533,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
             : null;
     }
 
-    // what starts at a location is dead when a dead branch of its own file contains it: a module of several files may have a branch of each at one range.
+    // what starts at a location is dead when a dead branch of its own file contains it.
     private static bool IsDead(SDK.Model.Source.SourceLocation location, ImmutableArray<SDK.Model.Source.SourceLocation> deadRanges)
         => deadRanges.Any(dead => dead.Uri == location.Uri
             && location.Range.Start.CompareTo(dead.Range.Start) >= 0 && location.Range.Start.CompareTo(dead.Range.End) <= 0);

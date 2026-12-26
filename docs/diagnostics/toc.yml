@@ -232,10 +232,6 @@
   href: vbc09386.md
 - name: "VBC09387: Duplicate Option statement"
   href: vbc09387.md
-- name: "VBC09388: Module part of another kind"
-  href: vbc09388.md
-- name: "VBC09389: Module directive stated differently"
-  href: vbc09389.md
 - name: "VBC09391: ParamArray must be declared as an array of Variant"
   href: vbc09391.md
 - name: "VBC09392: For Each control variable must be Variant or Object"
