@@ -166,12 +166,12 @@
     <value>{0} n'est pas porté : l'éditeur n'a pas fait toutes les modifications. S'il en a fait une partie, annulez-les. Raison donnée par l'éditeur : {1}</value>
   </data>
   <data name="Ported" xml:space="preserve">
-    <value>{0} est porté vers RDForms. Enregistrez tous les fichiers.</value>
+    <value>{0} est porté vers RDForms. Enregistrez les fichiers qui ne le sont pas encore.</value>
   </data>
   <data name="PortedWithAWarning" xml:space="preserve">
-    <value>{0} est porté vers RDForms, avec 1 avertissement : voir la sortie RDCore. Enregistrez tous les fichiers.</value>
+    <value>{0} est porté vers RDForms, avec 1 avertissement : voir la sortie RDCore. Enregistrez les fichiers qui ne le sont pas encore.</value>
   </data>
   <data name="PortedWithWarnings" xml:space="preserve">
-    <value>{0} est porté vers RDForms, avec {1} avertissements : voir la sortie RDCore. Enregistrez tous les fichiers.</value>
+    <value>{0} est porté vers RDForms, avec {1} avertissements : voir la sortie RDCore. Enregistrez les fichiers qui ne le sont pas encore.</value>
   </data>
 </root>

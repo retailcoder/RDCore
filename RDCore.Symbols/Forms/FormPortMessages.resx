@@ -166,12 +166,12 @@
     <value>{0} is not ported: the editor did not make all the changes. If it made some of them, undo them. The editor's reason: {1}</value>
   </data>
   <data name="Ported" xml:space="preserve">
-    <value>{0} is ported to RDForms. Save all the files.</value>
+    <value>{0} is ported to RDForms. Save any file that is still unsaved.</value>
   </data>
   <data name="PortedWithAWarning" xml:space="preserve">
-    <value>{0} is ported to RDForms, with 1 warning: see the RDCore output. Save all the files.</value>
+    <value>{0} is ported to RDForms, with 1 warning: see the RDCore output. Save any file that is still unsaved.</value>
   </data>
   <data name="PortedWithWarnings" xml:space="preserve">
-    <value>{0} is ported to RDForms, with {1} warnings: see the RDCore output. Save all the files.</value>
+    <value>{0} is ported to RDForms, with {1} warnings: see the RDCore output. Save any file that is still unsaved.</value>
   </data>
 </root>

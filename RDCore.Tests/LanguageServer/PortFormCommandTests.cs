@@ -395,12 +395,12 @@ public sealed class PortFormCommandTests
     }
 
     [TestMethod]
-    [DataRow("en", 0, "Board.frm is ported to RDForms. Save all the files.")]
-    [DataRow("en", 1, "Board.frm is ported to RDForms, with 1 warning: see the RDCore output. Save all the files.")]
-    [DataRow("en", 2, "Board.frm is ported to RDForms, with 2 warnings: see the RDCore output. Save all the files.")]
-    [DataRow("fr", 0, "Board.frm est porté vers RDForms. Enregistrez tous les fichiers.")]
-    [DataRow("fr", 1, "Board.frm est porté vers RDForms, avec 1 avertissement : voir la sortie RDCore. Enregistrez tous les fichiers.")]
-    [DataRow("fr", 2, "Board.frm est porté vers RDForms, avec 2 avertissements : voir la sortie RDCore. Enregistrez tous les fichiers.")]
+    [DataRow("en", 0, "Board.frm is ported to RDForms. Save any file that is still unsaved.")]
+    [DataRow("en", 1, "Board.frm is ported to RDForms, with 1 warning: see the RDCore output. Save any file that is still unsaved.")]
+    [DataRow("en", 2, "Board.frm is ported to RDForms, with 2 warnings: see the RDCore output. Save any file that is still unsaved.")]
+    [DataRow("fr", 0, "Board.frm est porté vers RDForms. Enregistrez les fichiers qui ne le sont pas encore.")]
+    [DataRow("fr", 1, "Board.frm est porté vers RDForms, avec 1 avertissement : voir la sortie RDCore. Enregistrez les fichiers qui ne le sont pas encore.")]
+    [DataRow("fr", 2, "Board.frm est porté vers RDForms, avec 2 avertissements : voir la sortie RDCore. Enregistrez les fichiers qui ne le sont pas encore.")]
     public void TheMessage_HasTheNumberOfWarnings_InTheLanguageOfTheUser(string culture, int warnings, string message)
     {
         var before = CultureInfo.CurrentUICulture;

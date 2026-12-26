@@ -361,7 +361,7 @@ Dans un éditeur connecté à RDCore, ouvrez le `.frm` et choisissez l'action de
 `rdc port`. Enregistrez d'abord le formulaire : s'il a des modifications non enregistrées, il est refusé.
 
 Un message donne le nombre d'avertissements, et la sortie RDCore contient chacun d'eux, avec son fichier et sa ligne quand il a une ligne. Les modifications
-sont faites dans l'éditeur : enregistrez tous les fichiers pour les conserver.
+sont faites dans l'éditeur, qui peut enregistrer les fichiers lui-même : enregistrez ceux qui ne le sont pas encore.
 
 Un formulaire est aussi refusé quand son texte dans l'éditeur n'est pas celui de son fichier. Cela se produit quand l'éditeur lit le fichier dans un autre
 encodage : les lettres accentuées s'affichent mal. Rouvrez le fichier avec l'encodage que nomme le message, sans l'enregistrer, puis portez-le.
