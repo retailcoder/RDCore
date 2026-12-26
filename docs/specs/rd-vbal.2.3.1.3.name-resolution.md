@@ -149,9 +149,10 @@ RD-VBA's. The base class's members are names in the module's code, and none of t
 |`UserControl` anywhere else, such as `Set o = UserControl`|[VBC09394](../diagnostics/vbc09394.md) _Invalid use of base class name_. [**RD-VBAL §5.6.10**](rd-vbal.5.6.10.simple-name-expressions.md#a-name-that-is-no-value) says which uses are measured in Visual Basic 6.0.|
 
 The name of the base class ranks with its members: a variable that the procedure declares by that name hides it, as in Visual
-Basic 6.0. So does a variable of the module in RDCore, which is not measured in Visual Basic 6.0. Any other member that the module declares, such as a `Property` or a
-variable, is not found through the name of the base class. The base class's events are not among its members, and neither are
-the members that a container gives a control, such as `Left`. In any other module, the name is not defined.
+Basic 6.0. So does a variable of the module in RDCore, which is not measured in Visual Basic 6.0. Of what the module declares,
+the name of the base class reaches the controls of its designer only, not a `Property` or a variable. The base class's events
+are not among its members, and neither are the members that a container gives a control, such as `Left`. In any other module,
+the name is not defined.
 
 ## Resolution results
 
