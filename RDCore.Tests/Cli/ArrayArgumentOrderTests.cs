@@ -11,7 +11,8 @@ namespace RDCore.Tests.Cli;
 [TestCategory("MS-VBAL 6.1.2.13 Hidden Module")]
 public sealed class ArrayArgumentOrderTests
 {
-    private const string Declarations = "Private Type TRec ;; F As Long ;; End Type ;; Private G As Long ;; Private Calls As Long";
+    private const string Declarations = "Private Type TRec ;; F As Long ;; End Type ;; Private G As Long ;; Private Calls As Long"
+        + " ;; Private Type TList ;; L(1 To 3) As Long ;; End Type ;; Private Trail As String";
 
     private const string Procedures = "Private Function ChangeS(ByRef v As String) As String ;; v = \"two\" ;; ChangeS = \"zzz\" ;; End Function"
         + " ;; Private Function ChangeN(ByRef v As Long) As Long ;; v = 2 ;; ChangeN = 9 ;; End Function"
@@ -22,7 +23,9 @@ public sealed class ArrayArgumentOrderTests
         + " ;; Private Function SwapO(ByRef c As Object) As Long ;; Set c = New Collection ;; c.Add 1 ;; c.Add 2 ;; SwapO = 9 ;; End Function"
         + " ;; Private Function PickS(ByRef s As String) As String ;; Dim w As Variant ;; w = Array(s, ChangeS(s)) ;; PickS = w(0) & w(1) ;; End Function"
         + " ;; Private Function Fails(ByRef v As Long) As Long ;; Err.Raise 5 ;; End Function"
-        + " ;; Private Function NextIndex() As Long ;; Calls = Calls + 1 ;; NextIndex = 1 ;; End Function";
+        + " ;; Private Function NextIndex() As Long ;; Calls = Calls + 1 ;; Trail = Trail & \" N\" ;; NextIndex = 1 ;; End Function"
+        + " ;; Private Function First() As Long ;; Trail = Trail & \" F\" ;; First = 1 ;; End Function"
+        + " ;; Private Function MakeRec() As TList ;; Trail = Trail & \" R\" ;; MakeRec.L(1) = 7 ;; End Function";
 
     private static async Task<string> RunAsync(VBExecutionEngine engine, string body, string options = "Option Explicit")
     {
@@ -141,6 +144,32 @@ public sealed class ArrayArgumentOrderTests
     public async Task ASubscript_BeforeALaterCall_IsEvaluatedOnce(VBExecutionEngine engine, string declaration)
         => Assert.AreEqual("1", await RunAsync(engine,
             declaration + " ;; Dim s As Long ;; w = Array(a(NextIndex()), ChangeN(s)) ;; Debug.Print Calls"));
+
+    // the calls among an element's subscripts come first, then those that reach the array, once each (observed in Excel for such an element given ByRef).
+    [TestMethod]
+    [DataRow("w = Array(MakeRec().L(NextIndex()), ChangeG()) ;; Debug.Print w(0) & Trail", "7 N R", DisplayName = "of a record a function returns")]
+    [DataRow("Dim r(1 To 2) As TList ;; r(1).L(1) = 7 ;; w = Array(r(First()).L(NextIndex()), ChangeG()) ;; Debug.Print w(0) & Trail", "7 N F",
+        DisplayName = "of a record in an array")]
+    public async Task AnElement_BeforeALaterCall_CallsForItsSubscriptsThenItsArray(string body, string expected)
+    {
+        foreach (var engine in new[] { VBExecutionEngine.Interpreter, VBExecutionEngine.Compiled })
+        {
+            Assert.AreEqual(expected, await RunAsync(engine, body), engine.ToString());
+        }
+    }
+
+    [TestMethod]
+    [DataRow(VBExecutionEngine.Interpreter)]
+    [DataRow(VBExecutionEngine.Compiled)]
+    public async Task AVariable_BeforeANewObject_IsWhatItsClassInitializeLeft(VBExecutionEngine engine)
+    {
+        var thing = ModuleWorkspace.ClassModule("Thing", "Option Explicit", "Private Sub Class_Initialize()", "    G = 2", "End Sub");
+        var program = string.Join("\r\n",
+            "Attribute VB_Name = \"Program\"", "Option Explicit", "Public G As Long",
+            "Public Sub Main()", "    Dim w As Variant", "    G = 1", "    w = Array(G, New Thing)", "    Debug.Print w(0) & \",\" & G", "End Sub", string.Empty);
+
+        Assert.AreEqual("2,2", string.Join("|", await ModuleWorkspace.RunAsync([("Thing", thing)], program, engine)));
+    }
 
     // the array holds the object a call replaces after it was read, and lets go of it with the array: Class_Terminate runs then, and once.
     [TestMethod]

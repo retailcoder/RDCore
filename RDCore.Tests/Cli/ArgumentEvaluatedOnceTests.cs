@@ -49,6 +49,8 @@ public sealed class ArgumentEvaluatedOnceTests
         "Public Sub TakeC(ByVal x As Currency)", "End Sub",
         "Public Sub TakeL(ByVal x As Long)", "    Last = x", "End Sub",
         "Public Sub TakeV(ByVal x As Variant)", "    Last = 1", "End Sub",
+        "Public Property Get Twin() As Holder", "    Calls = Calls + 1", "    Set Twin = Me", "End Property",
+        "Friend Property Get Content() As Parcel", "    Content.Weights(2) = 7", "    Content.Weight = 7", "    Content.V = 7", "End Property",
         "Public Sub Widen()", "    Wide = 3E+38", "    Me.Last = Me.Wide * 10", "End Sub",
         "Public Sub Inside()", "    Me.Take G() * 1.5", "End Sub",
         "Public Property Get P(ByVal i As Double) As Double", "    P = mValue", "End Property",
@@ -59,7 +61,9 @@ public sealed class ArgumentEvaluatedOnceTests
     private static string ProgramOf(string statement) => string.Join("\r\n",
         "Attribute VB_Name = \"Program\"",
         "Option Explicit",
-        "Private Calls As Long",
+        "Public Calls As Long",
+        "Public Type Parcel", "    Weights(1 To 2) As Long", "    Weight As Long", "    V As Variant", "End Type",
+        "Private Grid() As Long",
         "Private Type Rec", "    S As Single", "    Held As Object", "    Text As String * 3", "    Texts(1 To 2) As String * 3", "    V As Variant", "End Type",
         "Private Type Recs", "    Rs(1 To 2) As Rec", "End Type",
         "Public Function G() As Double", "    Calls = Calls + 1", "    G = 2", "End Function",
@@ -79,6 +83,9 @@ public sealed class ArgumentEvaluatedOnceTests
         "Public Function MakeNested() As Holder", "    Calls = Calls + 1", "    Set MakeNested = New Holder", "    Set MakeNested.Items = New Holder",
         "    MakeNested.Items.Last = 7", "End Function",
         "Private Function MakeRec() As Rec", "    Calls = Calls + 1", "    Set MakeRec.V = New Holder", "    MakeRec.V(1) = 8", "End Function",
+        "Private Function FailsRec() As Rec", "    Err.Raise 5", "End Function",
+        "Public Function Marked() As Long", "    Debug.Print \"s\";", "    Marked = 1", "End Function",
+        "Public Function Grown() As Long", "    ReDim Grid(1 To 2)", "    Grid(2) = 6", "    Grown = 2", "End Function",
         "Public Function Fails() As Holder", "    Calls = Calls + 1", "    Err.Raise 5", "End Function",
         "Public Function DefaultAfterSetting(ByRef x As Double) As Holder", "    x = 10", "    Set DefaultAfterSetting = Holder", "End Function",
         "Public Function DefaultAfterSettingObject(ByRef x As Double) As Object", "    x = 10", "    Set DefaultAfterSettingObject = Holder",
@@ -87,8 +94,13 @@ public sealed class ArgumentEvaluatedOnceTests
         "Public Function Huge() As Single", "    Huge = 3E+38", "End Function",
         "Private Sub Take(ByVal x As Double)", "End Sub",
         "Private Sub ShowOwn(ByRef x As Variant)", "    Debug.Print \"[\" & x & \"]\";", "End Sub",
+        "Private Sub ShowTwo(ByRef x As Variant, ByVal y As Double)", "    Debug.Print \"[\" & x & \"]\";", "End Sub",
+        "Private Sub ShowNumber(ByRef x As Double)", "    Debug.Print \"[\" & x & \"]\";", "End Sub",
+        "Private Sub AssignText(ByRef x As Variant)", "    x = \"new\"", "End Sub",
+        "Private Sub AssignFirst(ParamArray a())", "    a(0) = 1", "End Sub",
         "Public Sub Main()",
         "    Dim h As Holder",
+        "    Dim hs(1 To 2) As Holder",
         "    Dim t As Taker",
         "    Dim n As New Holder",
         "    Dim w As New Listener",
@@ -105,6 +117,7 @@ public sealed class ArgumentEvaluatedOnceTests
         "    Set m.Rs(2).Held = New Holder",
         "    m.Rs(2).Held.Last = 9",
         "    Set h = New Holder",
+        "    Set hs(2) = h",
         "    Set o = h",
         "    Set t = h",
         "    Set w.Source = h",
@@ -206,6 +219,27 @@ public sealed class ArgumentEvaluatedOnceTests
         DisplayName = "a member of what a call that raises an error returns")]
     [DataRow("x = StrPtr(m.Rs(GL()).V): Debug.Print \"[\" & (x <> 0) & \"]\";", "[True]<1>", DisplayName = "a Variant field, given to StrPtr")]
     public Task WhatAnArgumentIsReachedThrough_IsEvaluatedOnce(string statement, string expected)
+        => AssertPrintsAsync(statement, expected);
+
+    // what a property returns is no variable, however its object is reached: an argument inside a record it returns is a copy of the element or the field.
+    [TestMethod]
+    [TestCategory("MS-VBAL 5.3.1.11 Procedure Invocation Argument Processing")]
+    [DataRow("ShowOwn hs(2).Content.Weights(2)", "[7]", DisplayName = "an element of its fixed-size array")]
+    [DataRow("AssignText hs(2).Content.Weight: Debug.Print \"[ok]\";", "[ok]", DisplayName = "a field, assigned a value of another type")]
+    [DataRow("AssignFirst hs(2).Content.V: Debug.Print \"[ok]\";", "[ok]", DisplayName = "a field given to a ParamArray, assigned")]
+    [DataRow("ShowTwo hs(2).Twin.Content.Weight, G()", "[7]<2>", DisplayName = "a field whose calls are made ahead of the next argument's")]
+    public Task AnArgumentInARecordAPropertyReturns_IsPassedAsACopy(string statement, string expected)
+        => AssertPrintsAsync(statement, expected);
+
+    // Marked prints s, and Grown resizes the array its result selects an element of.
+    [TestMethod]
+    [TestCategory("MS-VBAL 5.6.13 Index Expressions")]
+    [DataRow("On Error Resume Next: ShowOwn FailsRec().V(Marked()): Debug.Print \"[\" & Err.Number & \"]\";", "s[5]",
+        DisplayName = "of what a call that raises an error returns")]
+    [DataRow("On Error Resume Next: ShowOwn hs(9).Content.Weights(Marked()): Debug.Print \"[\" & Err.Number & \"]\";", "s[9]",
+        DisplayName = "of a member of an element outside its array")]
+    [DataRow("ReDim Grid(1 To 1): ShowNumber Grid(Grown())", "[6]", DisplayName = "of an array it resizes, given to a parameter of another type")]
+    public Task ASubscriptThatMakesACall_IsEvaluatedBeforeWhatItIndexes(string statement, string expected)
         => AssertPrintsAsync(statement, expected);
 
     // Excel evaluates a fixed-length String argument again when the call returned, to write it back: twice, and no more.

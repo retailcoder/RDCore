@@ -496,7 +496,7 @@ public sealed partial class RuntimeExpressionEvaluator
     // RD-VBAL §6.1.2.13, the Array keyword: its elements evaluated through their nodes, left to right. Before an element that runs code, as MS-VBA has it
     // (observed in Excel): a variable is read once every argument is evaluated - its element refers to it until then, as a param array's does - and so is a
     // whole array named by itself; a variable declared as a class (not As Object), a fixed-length String and anything that is not a variable are read where
-    // they are written. The array holds copies only.
+    // they are written. So is an element whose subscripts and array both make calls: the subscripts' are made first. The array holds copies only.
     private RuntimeSemanticsEvaluationResult EvaluateBoundArray(IRuntimeSession session, BoundArray array, RuntimeEvaluationContext context)
     {
         var lower = session.CallStack.Current?.Directives.Base ?? 0;
@@ -521,7 +521,8 @@ public sealed partial class RuntimeExpressionEvaluator
                         continue;
                     }
 
-                    if (TryReferenceVariable(session, context, node.Expression, node, ArrayKeywordArguments, borrowed!, out var variable, out evaluated))
+                    if (!CallsForSubscriptsAndArray(session, context, node)
+                        && TryReferenceVariable(session, context, node.Expression, node, ArrayKeywordArguments, borrowed!, out var variable, out evaluated))
                     {
                         value.TrySetElement(variable, lower + index);
                         if (variable is VariantReferenceBindingHandle { DeclaredType: VBClassType })
@@ -591,6 +592,33 @@ public sealed partial class RuntimeExpressionEvaluator
             }
         }
     }
+
+    // whether an element on the way to what the node reads makes a call among its subscripts, and another to reach the array: f().Items(g()).
+    private bool CallsForSubscriptsAndArray(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode node)
+        => InnerOf(node) is { } inner
+            && (SubscriptsMakeACall(session, context, node) && MakesACall(session, context, inner) || CallsForSubscriptsAndArray(session, context, inner));
+
+    // ArgumentOrder.ContainsCall, and the calls among the subscripts of a record's array field, which it does not look at.
+    private bool MakesACall(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode node)
+        => ArgumentOrder.ContainsCall(node) || SubscriptsMakeACall(session, context, node)
+            || InnerOf(node) is { } inner && MakesACall(session, context, inner);
+
+    private bool SubscriptsMakeACall(IRuntimeSession session, RuntimeEvaluationContext context, BoundNode node) => node switch
+    {
+        BoundIndex index => index.Arguments.Any(ArgumentOrder.ContainsCall),
+        BoundMember { Arguments: { } written } => AnyMakesACall(session, context, written.Arguments),
+        _ => false,
+    };
+
+    private bool AnyMakesACall(IRuntimeSession session, RuntimeEvaluationContext context, ImmutableArray<ExpressionNode> subscripts)
+        => subscripts.Any(subscript => ArgumentOrder.ContainsCall(BoundTreeOf(session, subscript, context)));
+
+    private static BoundNode? InnerOf(BoundNode node) => node switch
+    {
+        BoundIndex index => index.Callee,
+        BoundMember member => member.Owner,
+        _ => null,
+    };
 
     // a name that is an array variable or parameter, with nothing to evaluate to reach it.
     private static bool IsWholeArrayByName(BoundNode node) => node is BoundVariable { Variable: ITypedSymbol { ResolvedType: VBArrayType } };
