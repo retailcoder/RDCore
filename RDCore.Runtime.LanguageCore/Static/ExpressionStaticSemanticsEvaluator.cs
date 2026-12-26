@@ -19,6 +19,7 @@ using RDCore.Runtime.LanguageCore.Services;
 using RDCore.SDK.Semantics;
 using RDCore.SDK;
 using RDCore.Runtime.LanguageCore.Errors;
+using RDCore.Runtime.LanguageCore.Binding;
 
 namespace RDCore.Runtime.LanguageCore.Static;
 
@@ -346,7 +347,8 @@ public static class ExpressionStaticSemanticsEvaluator
     }
 
     // MS-VBAL §5.3.1.11: an argument the procedure called may take by reference. One given to a parameter declared ByVal is passed by value, as one written
-    // ByVal is. Where the procedure is known, the parameter each argument is given is recorded, for a count of what the argument names to follow.
+    // ByVal is, but for a buffer a Declare writes in (WrittenBuffer). Where the procedure is known, the parameter each argument is given is recorded, for a
+    // count of what the argument names to follow.
     internal static void MarkPassedAsArguments(StaticEvaluationContext context, ExpressionNode callee, IReadOnlyList<ExpressionNode> arguments)
     {
         var member = ObjectValueStaticSemantics.MemberOfCallee(context, callee);
@@ -391,12 +393,16 @@ public static class ExpressionStaticSemanticsEvaluator
                 context.ArgumentFacts?.Record(ArgumentFactOf(context, passed, parameter, isExternal, isLibrary));
             }
 
-            if (passed is ByValArgumentExpressionNode or AddressOfExpressionNode)
+            if (isExternal && parameter is not null && WrittenBuffer(context, facts, parameter, passed) is { } buffer)
+            {
+                passed = buffer;
+            }
+            else if (passed is ByValArgumentExpressionNode or AddressOfExpressionNode || parameter is { ParameterKind: ParameterKind.ExplicitByVal })
             {
                 continue;
             }
 
-            if (parameter is { ParameterKind: ParameterKind.ExplicitByVal } || !facts.TryGet(passed.Identity, out var fact))
+            if (!facts.TryGet(passed.Identity, out var fact))
             {
                 continue;
             }
@@ -418,6 +424,27 @@ public static class ExpressionStaticSemanticsEvaluator
                 }
             }
         }
+    }
+
+    // the variable a Declare writes in though it is given it by value (RD-VBAL §5.2.3.5), or null: the argument of a ByVal String, in parentheses or not, and
+    // what is written ByVal for an As Any parameter. A String of variable length counts only when it is a parameter, which its caller may have given room: a
+    // variable that nothing assigned has none, and the function can write nothing in it.
+    private static ExpressionNode? WrittenBuffer(
+        StaticEvaluationContext context, IExpressionFactSink facts, VBParameterSymbol parameter, ExpressionNode passed)
+    {
+        var given = passed is ByValArgumentExpressionNode byVal
+            ? parameter.ResolvedType is VBUnknownType ? byVal.Operand : null
+            : DeclareStringArgument.IsGivenBack(parameter) ? passed : null;
+        if (given?.WithoutParentheses() is not { } variable || !facts.TryGet(variable.Identity, out var fact)
+            || fact.Classification is not ExpressionClassification.Variable)
+        {
+            return null;
+        }
+
+        return fact.DeclaredType is VBFixedStringType
+            || variable is SimpleNameExpressionNode name
+                && context.Resolver.ResolveValue(name, ScopeKind.Local, context.Scope.Uri).Symbol is VBParameterSymbol { ResolvedType: VBStringType }
+            ? variable : null;
     }
 
     // what the procedure called declares of the parameter an argument is mapped to. A library's procedure takes an argument by reference where its type

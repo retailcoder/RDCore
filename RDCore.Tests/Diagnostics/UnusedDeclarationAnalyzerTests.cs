@@ -470,6 +470,52 @@ public sealed class UnusedDeclarationAnalyzerTests
             "    Debug.Print given",
             "End Sub"));
 
+    private static readonly string[] BufferProcedures =
+    [
+        "Option Explicit",
+        "Private Declare PtrSafe Function GetText Lib \"lib\" (ByVal Buffer As String, ByVal Size As Long) As Long",
+        "Private Declare PtrSafe Sub CopyText Lib \"lib\" (Target As Any, ByVal Source As String, ByVal Size As Long)",
+        "Private Const SIZE As Long = 1000",
+        "Private Sub Show(ByVal Text As String)",
+        "    Debug.Print Text",
+        "End Sub",
+        "Public Sub Main()",
+    ];
+
+    // a Declare writes in a fixed-length String it takes ByVal, or is given as ByVal for As Any (RD-VBAL §5.2.3.5).
+    [TestMethod]
+    [DataRow("    Dim buffer As String * 1000", "    GetText buffer, 1000", "buffer", DisplayName = "a statement")]
+    [DataRow("    Dim buffer As String * 1000", "    Debug.Print GetText(buffer, 1000)", "buffer", DisplayName = "in an expression")]
+    [DataRow("    Dim buffer As String * 1000", "    GetText (buffer), 1000", "buffer", DisplayName = "in parentheses")]
+    [DataRow("    Dim buffer As String * SIZE", "    GetText buffer, SIZE", "buffer", DisplayName = "a length named by a constant")]
+    [DataRow("    Dim buffer As String * 1000", "    CopyText ByVal buffer, \"duck\", 5", "buffer", DisplayName = "written ByVal for As Any")]
+    [DataRow("    Dim buffer(1) As String * 1000", "    GetText buffer(0), 1000", "buffer(0)", DisplayName = "an element of an array")]
+    public async Task AFixedLengthStringADeclareFills_IsAssigned(string declaration, string call, string read)
+        => Assert.IsEmpty(await ProgramAsync(new VariableNotAssignedAnalyzer(),
+            [.. BufferProcedures, declaration, call, $"    Debug.Print {read}", "End Sub"]));
+
+    // the String has room for the text before the call, which assigns it.
+    [TestMethod]
+    [DataRow("    buffer = Space$(1000)", DisplayName = "Space$")]
+    [DataRow("    buffer = String$(1000, 0)", DisplayName = "String$")]
+    public async Task AStringGivenRoom_ThenToADeclare_IsAssigned(string fill)
+        => Assert.IsEmpty(await ProgramAsync(new VariableNotAssignedAnalyzer(),
+            [.. BufferProcedures, "    Dim buffer As String", fill, "    GetText buffer, 1000", "    Debug.Print buffer", "End Sub"]));
+
+    // a String of variable length that nothing assigned has no room; a value, or a parameter of a procedure of the project, is written in by nothing.
+    [TestMethod]
+    [DataRow("    Dim buffer As String", "    GetText buffer, 1000", DisplayName = "a String nothing assigns")]
+    [DataRow("    Dim buffer As String", "    CopyText ByVal buffer, \"duck\", 5", DisplayName = "a String nothing assigns, ByVal for As Any")]
+    [DataRow("    Dim buffer As String * 1000", "    GetText buffer & \"\", 1000", DisplayName = "a value made of it")]
+    [DataRow("    Dim buffer As String * 1000", "    Show buffer", DisplayName = "ByVal of a procedure of the project")]
+    public async Task AStringNothingWritesIn_IsNotAssigned(string declaration, string call)
+    {
+        var finding = Assert.ContainsSingle(await ProgramAsync(new VariableNotAssignedAnalyzer(),
+            [.. BufferProcedures, declaration, call, "    Debug.Print buffer", "End Sub"]));
+
+        Assert.AreEqual(RDCoreDiagnosticId.VariableNotAssigned, finding.Id);
+    }
+
     // the handlers of an event are not followed: one may assign what RaiseEvent gives it by reference.
     [TestMethod]
     public async Task AVariableRaisedByReferenceToTheHandlersOfAnEvent_IsNotReported()

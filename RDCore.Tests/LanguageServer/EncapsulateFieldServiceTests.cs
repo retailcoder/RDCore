@@ -144,6 +144,24 @@ public sealed class EncapsulateFieldServiceTests
         StringAssert.Contains(declined.Refusal, change.Message);
     }
 
+    // a Declare writes in a fixed-length String it takes ByVal (RD-VBAL §5.2.3.5), which through the property it would write in a copy of.
+    [TestMethod]
+    public async Task AFixedLengthStringFieldADeclareFills_IsAChange_LikeAByRefArgument()
+    {
+        var service = ServiceOf(
+            new WorkspaceDocument("Buffers.bas", Root, "Option Explicit\r\nPublic buffer As String * 8\r\n", version: 1),
+            new WorkspaceDocument("Main.bas", Root, "Option Explicit\r\n" +
+                "Private Declare PtrSafe Sub Fill Lib \"lib\" (ByVal Target As String)\r\n" +
+                "Public Sub Run()\r\n" +
+                "    Fill buffer\r\n" +
+                "End Sub\r\n", version: 1));
+
+        var prepared = await service.PrepareAsync(Document("Buffers.bas"), new SourcePosition(1, 8), CancellationToken.None);
+
+        var change = prepared.Notices.Single(notice => notice.Item is null);
+        Assert.AreEqual(EncapsulateFieldService.PassedByRefCode, change.Code);
+    }
+
     [TestMethod]
     public async Task APrivateField_IsRefused()
     {

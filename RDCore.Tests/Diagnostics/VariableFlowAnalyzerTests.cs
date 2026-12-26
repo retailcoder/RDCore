@@ -374,4 +374,46 @@ public sealed class VariableFlowAnalyzerTests
     }
 
     #endregion
+
+    #region a String a Declare writes in (RD-VBAL §5.2.3.5)
+
+    private static readonly string[] Declares =
+    [
+        "Option Explicit",
+        "Private Declare PtrSafe Function GetText Lib \"lib\" (ByVal Buffer As String, ByVal Size As Long) As Long",
+        "Private Declare PtrSafe Sub CopyText Lib \"lib\" (Target As Any, ByVal Source As String, ByVal Size As Long)",
+        "Private Declare PtrSafe Sub Count Lib \"lib\" (ByVal Value As Long)",
+    ];
+
+    [TestMethod]
+    [DataRow("    n = GetText(buffer, 260)", DisplayName = "in an expression")]
+    [DataRow("    n = GetText((buffer), 260)", DisplayName = "in parentheses")]
+    [DataRow("    CopyText ByVal buffer, \"duck\", 5", DisplayName = "written ByVal for As Any")]
+    public async Task AFixedLengthStringADeclareFills_IsNotReadUnassigned(string call)
+        => Assert.IsEmpty(await ProgramAsync(new UnassignedVariableUsageAnalyzer(),
+            [.. Declares, "Public Sub Main()", "    Dim buffer As String * 260, n As Long", call, "    Debug.Print Left$(buffer, n)", "End Sub"]));
+
+    [TestMethod]
+    public async Task AStringNothingAssigns_GivenToADeclare_IsReadUnassigned()
+        => Assert.IsNotEmpty(await ProgramAsync(new UnassignedVariableUsageAnalyzer(),
+            [.. Declares, "Public Sub Main()", "    Dim buffer As String", "    GetText buffer, 260", "    Debug.Print buffer", "End Sub"]));
+
+    // passed by value, the caller would not get the text.
+    [TestMethod]
+    [DataRow("    GetText buffer, 260", DisplayName = "to a ByVal String")]
+    [DataRow("    CopyText ByVal buffer, \"duck\", 5", DisplayName = "written ByVal for As Any")]
+    public async Task AStringParameterADeclareWritesIn_IsNotPassedByValue(string call)
+        => Assert.IsEmpty(await ProgramAsync(new ParameterCanBeByValAnalyzer(),
+            [.. Declares, "Public Sub Main()", "    Dim text As String * 260", "    Fill text", "End Sub", "Private Sub Fill(ByRef buffer As String)", call, "End Sub"]));
+
+    [TestMethod]
+    public async Task ANumberGivenToAByValParameterOfADeclare_CanBePassedByValue()
+    {
+        var finding = Assert.ContainsSingle(await ProgramAsync(new ParameterCanBeByValAnalyzer(),
+            [.. Declares, "Public Sub Main()", "    Show 1", "End Sub", "Private Sub Show(ByRef n As Long)", "    Count n", "End Sub"]));
+
+        Assert.AreEqual(RDCoreDiagnosticId.ParameterCanBeByVal, finding.Id);
+    }
+
+    #endregion
 }

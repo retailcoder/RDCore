@@ -167,7 +167,7 @@ public static class ReferenceQuery
     }
 
     // whether the call may write to what the argument names: the static pass flags it passed, it is not a copy of an object's variable, and the parameter it is
-    // given to, when the procedure called is known, is not ByVal.
+    // given to, when the procedure called is known and is no Declare, is not ByVal.
     private static bool MayBePassedByRef(RenameContext context, ModuleIndex index, NameOccurrence occurrence, ExpressionNode expression, Argument argument)
     {
         if (occurrence.Fact is not { } fact || !fact.Flags.HasFlag(ValueExpressionSemanticFlags.PassedAsArgument))
@@ -182,7 +182,9 @@ public static class ReferenceQuery
             return false;
         }
 
-        if (ObjectValueStaticSemantics.ParametersOfCallee(evaluation, argument.Callee) is not { } declared)
+        // a Declare writes in some of what it is given ByVal (ExpressionStaticSemanticsEvaluator.MarkPassedAsArguments), so the flag has decided.
+        if (ObjectValueStaticSemantics.MemberOfCallee(evaluation, argument.Callee) is VBExternalFunctionMemberSymbol or VBExternalSubMemberSymbol
+            || ObjectValueStaticSemantics.ParametersOfCallee(evaluation, argument.Callee) is not { } declared)
         {
             return true;
         }
