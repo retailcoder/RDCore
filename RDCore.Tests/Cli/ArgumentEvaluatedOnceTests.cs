@@ -50,7 +50,8 @@ public sealed class ArgumentEvaluatedOnceTests
         "Public Sub TakeL(ByVal x As Long)", "    Last = x", "End Sub",
         "Public Sub TakeV(ByVal x As Variant)", "    Last = 1", "End Sub",
         "Public Property Get Twin() As Holder", "    Calls = Calls + 1", "    Set Twin = Me", "End Property",
-        "Friend Property Get Content() As Parcel", "    Content.Weights(2) = 7", "    Content.Weight = 7", "    Content.V = 7", "End Property",
+        "Friend Property Get Content() As Parcel", "    Calls = Calls + 1", "    Content.Weights(2) = 7", "    Content.Weight = 7", "    Content.V = 7",
+        "    Content.Inner.Weight = 7", "End Property",
         "Public Sub Widen()", "    Wide = 3E+38", "    Me.Last = Me.Wide * 10", "End Sub",
         "Public Sub Inside()", "    Me.Take G() * 1.5", "End Sub",
         "Public Property Get P(ByVal i As Double) As Double", "    P = mValue", "End Property",
@@ -62,7 +63,8 @@ public sealed class ArgumentEvaluatedOnceTests
         "Attribute VB_Name = \"Program\"",
         "Option Explicit",
         "Public Calls As Long",
-        "Public Type Parcel", "    Weights(1 To 2) As Long", "    Weight As Long", "    V As Variant", "End Type",
+        "Public Type Packet", "    Weight As Long", "End Type",
+        "Public Type Parcel", "    Weights(1 To 2) As Long", "    Weight As Long", "    V As Variant", "    Inner As Packet", "End Type",
         "Private Grid() As Long",
         "Private Type Rec", "    S As Single", "    Held As Object", "    Text As String * 3", "    Texts(1 To 2) As String * 3", "    V As Variant", "End Type",
         "Private Type Recs", "    Rs(1 To 2) As Rec", "End Type",
@@ -221,14 +223,15 @@ public sealed class ArgumentEvaluatedOnceTests
     public Task WhatAnArgumentIsReachedThrough_IsEvaluatedOnce(string statement, string expected)
         => AssertPrintsAsync(statement, expected);
 
-    // what a property returns is no variable, however its object is reached: an argument inside a record it returns is a copy of the element or the field.
+    // an argument inside a record a property returns calls the property once, however its object is reached, and a field of that record is passed as a copy.
     [TestMethod]
     [TestCategory("MS-VBAL 5.3.1.11 Procedure Invocation Argument Processing")]
-    [DataRow("ShowOwn hs(2).Content.Weights(2)", "[7]", DisplayName = "an element of its fixed-size array")]
+    [DataRow("ShowOwn hs(2).Content.Weights(2)", "[7]<1>", DisplayName = "an element of its fixed-size array")]
+    [DataRow("ShowOwn hs(2).Content.Inner.Weight", "[7]<1>", DisplayName = "a field of a record in it")]
     [DataRow("AssignText hs(2).Content.Weight: Debug.Print \"[ok]\";", "[ok]", DisplayName = "a field, assigned a value of another type")]
     [DataRow("AssignFirst hs(2).Content.V: Debug.Print \"[ok]\";", "[ok]", DisplayName = "a field given to a ParamArray, assigned")]
-    [DataRow("ShowTwo hs(2).Twin.Content.Weight, G()", "[7]<2>", DisplayName = "a field whose calls are made ahead of the next argument's")]
-    public Task AnArgumentInARecordAPropertyReturns_IsPassedAsACopy(string statement, string expected)
+    [DataRow("ShowTwo hs(2).Twin.Content.Weight, G()", "[7]<3>", DisplayName = "a field whose calls are made ahead of the next argument's")]
+    public Task AnArgumentInARecordAPropertyReturns_CallsItOnce_AndItsFieldIsACopy(string statement, string expected)
         => AssertPrintsAsync(statement, expected);
 
     // Marked prints s, and Grown resizes the array its result selects an element of.
