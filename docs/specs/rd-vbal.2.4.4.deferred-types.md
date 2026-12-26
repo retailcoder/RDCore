@@ -86,7 +86,7 @@ state for a complete list, by the rules of `IVBInferableTypeExtensions.Resolve` 
   operator over `Variant` values and any other call give a subtype that is not known. The list is incomplete.
 - A `Private` variable of the module is written by the module's code alone, and a `Static` variable by its procedure alone: at the start of a procedure, and
   after a statement that may run code of the project, it has its initial `Empty` or a subtype that one of those writes gives it. The value of another module
-  variable is not known there.
+  variable is not known there. In a module with a procedure the static pass did not see whole, the value of no module or `Static` variable is known there.
 - A write that no path reaches, such as one after a `GoTo`, reaches no read.
 - The paths include those of `Resume` and of `GoSub`. Nothing is stated for a procedure with a jump to a label that does not exist, or with an
   expression the static pass could not see. An empty list says nothing about the reads.

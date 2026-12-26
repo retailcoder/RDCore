@@ -143,7 +143,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
         // those the writes of each give it.
         var readSubtypes = ImmutableDictionary.CreateBuilder<SyntaxNodeId, VBType>();
         var assignedSubtypes = ImmutableDictionary.CreateBuilder<SemanticId, VariantSubtypes>();
-        // which additions of each procedure concatenate, whatever path the code takes to them.
+        // which additions of each procedure concatenate on every path the code takes to them.
         var concatenations = new Dictionary<SemanticId, ImmutableDictionary<SyntaxNodeId, bool>>();
         var analyzed = new List<VariantSubtypeAnalysis.Procedure>();
         foreach (var member in written.Children.OfType<MemberDeclarationNode>())
