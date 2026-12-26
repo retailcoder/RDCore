@@ -398,6 +398,23 @@ public sealed class VariableFlowAnalyzerTests
         => Assert.IsNotEmpty(await ProgramAsync(new UnassignedVariableUsageAnalyzer(),
             [.. Declares, "Public Sub Main()", "    Dim buffer As String", "    GetText buffer, 260", "    Debug.Print buffer", "End Sub"]));
 
+    // the Declare assigns it nothing: it is read unassigned at the call and after it, each time.
+    [TestMethod]
+    [DataRow("    GetText buffer, 260", DisplayName = "to a ByVal String")]
+    [DataRow("    GetText (buffer), 260", DisplayName = "in parentheses")]
+    [DataRow("    CopyText ByVal buffer, \"duck\", 5", DisplayName = "written ByVal for As Any")]
+    public async Task AStringNothingAssigns_IsReadUnassigned_AtTheDeclareAndAfterIt(string call)
+        => Assert.HasCount(2, await ProgramAsync(new UnassignedVariableUsageAnalyzer(),
+            [.. Declares, "Public Sub Main()", "    Dim buffer As String", call, "    Debug.Print buffer", "End Sub"]));
+
+    // the parameter passed on is the caller's String, which may have room: passed by value, the caller would not get the text.
+    [TestMethod]
+    public async Task AStringParameterPassedOnToAProcedureADeclareWritesIn_IsNotPassedByValue()
+        => Assert.IsEmpty(await ProgramAsync(new ParameterCanBeByValAnalyzer(),
+            [.. Declares, "Public Sub Main()", "    Dim text As String * 260", "    Outer text", "End Sub",
+                "Private Sub Outer(ByRef held As String)", "    Fill held", "End Sub",
+                "Private Sub Fill(ByRef buffer As String)", "    GetText buffer, 260", "End Sub"]));
+
     // passed by value, the caller would not get the text.
     [TestMethod]
     [DataRow("    GetText buffer, 260", DisplayName = "to a ByVal String")]

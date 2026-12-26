@@ -262,7 +262,7 @@ internal static class ExtractionVerification
 
         return edited.Accesses.Definitions.Where(definition => callSite.Region.Contains(definition.Offset))
             .GroupBy(definition => definition.Variable)
-            .Where(definitions => definitions.All(definition => definition.Kind is VariableDefinitionKind.ByRefArgument && definition.Expression is { } argument && byValue.Contains(argument.Identity)))
+            .Where(definitions => definitions.All(definition => definition.Kind is VariableDefinitionKind.ByRefArgument or VariableDefinitionKind.BufferArgument && definition.Expression is { } argument && byValue.Contains(argument.Identity)))
             .Select(definitions => definitions.Key)
             .ToHashSet();
     }

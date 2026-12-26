@@ -1,3 +1,4 @@
+using RDCore.Runtime.LanguageCore.Binding;
 using RDCore.Runtime.LanguageCore.Instructions;
 using RDCore.SDK.Model;
 using RDCore.SDK.Model.AST.Abstract;
@@ -111,6 +112,16 @@ public sealed class DefinitionsAndUses
 
         // the names the instruction being visited reads.
         private Dictionary<SimpleNameExpressionNode, SemanticId> _collected = [];
+
+        // the arguments a Declare is given by value, or may be, and whether each is for an As Any parameter, which only ByVal at the call gives by value.
+        private readonly Dictionary<SyntaxNodeId, bool> _declareArguments = model.Arguments
+            .Where(argument => argument.IsExternal && (argument.ParameterType == VBTypeNames.VBUnknown
+                || DeclareStringArgument.IsGivenBack(argument.Mechanism, argument.ParameterType)))
+            .DistinctBy(argument => argument.Argument)
+            .ToDictionary(argument => argument.Argument, argument => argument.ParameterType == VBTypeNames.VBUnknown);
+
+        // the variables of those, written inside their ByVal and parentheses: a Declare writes in them where they are.
+        private readonly HashSet<SyntaxNodeId> _buffers = [];
 
         public DefinitionsAndUses Find()
         {
@@ -247,6 +258,11 @@ public sealed class DefinitionsAndUses
         // the names of variables an expression reads, and the arguments it may pass by reference: the names a member access is written with are its owner's to resolve.
         private void Collect(Instruction instruction, SyntaxNode node, Dictionary<SimpleNameExpressionNode, SemanticId> names, SyntaxNode? parent)
         {
+            if (node is ExpressionNode written && _declareArguments.TryGetValue(node.Identity, out var isAsAny) && (!isAsAny || node is ByValArgumentExpressionNode))
+            {
+                _buffers.Add((written is ByValArgumentExpressionNode byVal ? byVal.Operand : written).WithoutParentheses().Identity);
+            }
+
             if (node is SimpleNameExpressionNode name && !IsMemberName(name, parent) && VariableOf(name, asTarget: false, IsCalled(name, parent)) is { } variable)
             {
                 names[name] = variable;
@@ -275,7 +291,8 @@ public sealed class DefinitionsAndUses
             if (node is ExpressionNode expression && model.Expressions.TryGetValue(node.Identity, out var fact) && fact.Flags.HasFlag(ValueExpressionSemanticFlags.PassedAsArgument)
                 && !IsArrayOfAPassedElement(expression, parent))
             {
-                Write(instruction, expression, VariableDefinitionKind.ByRefArgument, complete: false, reads: true);
+                var inPlace = _buffers.Contains(node.Identity) && fact.DeclaredType is VBStringType and not VBFixedStringType;
+                Write(instruction, expression, inPlace ? VariableDefinitionKind.BufferArgument : VariableDefinitionKind.ByRefArgument, complete: false, reads: true);
             }
         }
 

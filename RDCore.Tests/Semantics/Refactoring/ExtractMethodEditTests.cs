@@ -97,6 +97,23 @@ public sealed class ExtractMethodEditTests
         StringAssert.Contains(module, "Private Sub Extracted(ByVal n As Long, ByRef y As Long)");
     }
 
+    // a Declare writes in the buffer it is given ByVal: the new procedure takes it ByRef, so the caller gets the text.
+    [TestMethod]
+    [DataRow(null, DisplayName = "as offered")]
+    [DataRow("ByRef", DisplayName = "answered ByRef")]
+    public void AStringADeclareWritesIn_IsPassedByRef_AndTheExtractionIsVerified(string? passing)
+    {
+        const string body = "Dim buffer As String\nDim size As Long\nbuffer = Space$(260)\nsize = GetText(buffer, 260)\nDebug.Print Left$(buffer, size)";
+        const string declare = "Private Declare PtrSafe Function GetText Lib \"lib\" (ByVal Buffer As String, ByVal Size As Long) As Long";
+        ExtractionParameterAnswer[]? answers = passing is null ? null : [new("buffer", Passing: passing)];
+
+        var (module, _) = ExtractionFixture.Extract(body, 3, 3, declarations: declare, parameters: answers);
+
+        StringAssert.Contains(module, "ByRef buffer As String");
+        StringAssert.Contains(module, "size = GetText(buffer, 260)");
+        Assert.IsNull(ExtractionFixture.Verified(body, 3, 3, declarations: declare, parameters: answers));
+    }
+
     [TestMethod]
     public void AnObjectReturned_IsAssignedWithSet()
     {

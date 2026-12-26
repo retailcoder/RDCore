@@ -60,6 +60,19 @@ public class InlineCallTests
     }
 
     [TestMethod]
+    public void AProcedureThatGivesItsStringParameterToADeclare_IsInlined_WithTheVariableItIsGiven()
+    {
+        var (_, after, refusal) = Inlined(
+            "Dim buffer As String, size As Long\r\nbuffer = Space$(260)\r\nFill buffer, size\r\nDebug.Print Left$(buffer, size)",
+            "Private Sub Fill(ByRef text As String, ByRef n As Long)\r\n    n = GetText(text, 260)\r\nEnd Sub",
+            "Fill buffer, size",
+            moduleLevel: "Private Declare PtrSafe Function GetText Lib \"lib\" (ByVal Buffer As String, ByVal Size As Long) As Long");
+
+        Assert.IsNull(refusal, $"refused: {refusal}");
+        StringAssert.Contains(after, "size = GetText(buffer, 260)");
+    }
+
+    [TestMethod]
     [TestCategory(TestCategories.Slow)]
     public async Task AByValParameter_IsALocalOfItsOwn()
     {

@@ -195,7 +195,11 @@ public static class DeclarationUsage
                 .Select(argument => argument.Range).ToHashSet(),
             flow.Arguments.Where(argument => IsFollowed(argument) && !possible.Contains(argument.Parameter!.Value)
                     && !(buffers.Contains(argument.Parameter.Value) && (argument.HasRoom || parameters.Contains(argument.Binding))))
-                .Select(argument => argument.Range).ToHashSet()))];
+                .Select(argument => argument.Range)
+                // a String of variable length that is itself the buffer, and is no parameter, is only read too.
+                .Concat(flow.Arguments.Where(argument => argument is { IsBuffer: true, HasRoom: false } && !parameters.Contains(argument.Binding))
+                    .Select(argument => argument.Range))
+                .ToHashSet()))];
     }
 
     // MS-VBAL §5.3.1.1, §5.2.1.4: a Friend procedure, and a Public variable or constant of a procedural module that is Option Private Module, are accessible

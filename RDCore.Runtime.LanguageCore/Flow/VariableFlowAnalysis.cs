@@ -67,12 +67,13 @@ public static class VariableFlowAnalysis
         {
             // a write to a part of the variable reads the rest of it; passing it by reference may be how it is given a value.
             if (use.Expression is not SimpleNameExpressionNode name
-                || accesses.DefinitionsAt(use.Offset).Any(definition => definition.Variable == use.Variable && !definition.IsComplete))
+                || accesses.DefinitionsAt(use.Offset).Any(definition => definition.Variable == use.Variable && !definition.IsComplete && definition.Kind is not VariableDefinitionKind.BufferArgument))
             {
                 continue;
             }
 
-            var definitions = reaching.ReachingBefore(use.Offset, use.Variable);
+            // a Declare that writes in a String assigns it nothing it did not have.
+            var definitions = reaching.ReachingBefore(use.Offset, use.Variable).Where(definition => definition.Kind is not VariableDefinitionKind.BufferArgument).ToArray();
             if (definitions.Any(definition => definition.Kind is VariableDefinitionKind.Entry))
             {
                 reads.Add(new InitialValueReadFact(

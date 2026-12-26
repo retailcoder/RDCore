@@ -444,7 +444,7 @@ public static class ExpressionStaticSemanticsEvaluator
         // only a variable is of a fixed-length String, an element of an array of them too, though the element is not classified as one.
         return fact.DeclaredType is VBFixedStringType
             || variable is SimpleNameExpressionNode name
-                && context.Resolver.ResolveValue(name, ScopeKind.Local, context.Scope.Uri).Symbol is VBParameterSymbol { ResolvedType: VBStringType }
+                && context.Resolver.ResolveValue(name, ScopeKind.Local, context.Scope.Uri).Symbol is VBLocalVariableSymbol { ResolvedType: VBStringType }
             ? variable : null;
     }
 

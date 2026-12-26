@@ -40,6 +40,12 @@ public enum VariableDefinitionKind
     ByRefArgument,
 
     /// <summary>
+    /// A <c>String</c> of variable length that a <c>Declare</c> is given to write in where it is: what it holds may change, and one that holds nothing is assigned
+    /// nothing.
+    /// </summary>
+    BufferArgument,
+
+    /// <summary>
     /// A variable a file statement reads into: <c>Input #</c>, <c>Line Input #</c>, <c>Get #</c>.
     /// </summary>
     FileInput,
