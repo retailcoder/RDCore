@@ -263,6 +263,8 @@ public enum VBCompileErrorId
     ForEachControlVariableMustBeVariantOrObject = 9392,
     // MS-VBAL §3.4.2 Conditional Compilation If Directives: the condition of a #If or a #ElseIf is Null.
     InvalidUseOfNull = 9393,
+    // RD-VBAL §2.3.1.3, §5.6.10 Simple Name Expressions: the base class of a VB6 UserControl, which MS-VBAL has none of, by its name as a value.
+    InvalidUseOfBaseClassName = 9394,
 
 
     /***********************************************************************************************

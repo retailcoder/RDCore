@@ -197,6 +197,7 @@ public static class CompileErrors
         [VBCompileErrorId.ParamArrayMustBeAnArrayOfVariant] = Exceptions.VBCompileError_ParamArrayMustBeAnArrayOfVariant,
         [VBCompileErrorId.ForEachControlVariableMustBeVariantOrObject] = Exceptions.VBCompileError_ForEachControlVariableMustBeVariantOrObject,
         [VBCompileErrorId.InvalidUseOfNull] = Exceptions.VBCompileError_InvalidUseOfNull,
+        [VBCompileErrorId.InvalidUseOfBaseClassName] = Exceptions.VBCompileError_InvalidUseOfBaseClassName,
         [VBCompileErrorId.BlockedByExecutionPolicy] = Exceptions.VBCompileError_BlockedByExecutionPolicy,
     };
 }

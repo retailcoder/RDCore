@@ -155,6 +155,7 @@ token, which literal, which type) are carried in the diagnostic's verbose detail
 |[VBC09391](vbc09391.md)|ParamArray must be declared as an array of Variant|A parameter is declared `ParamArray values`, with neither `()` nor a type|
 |[VBC09392](vbc09392.md)|For Each control variable must be Variant or Object|A `For Each` loop over a `Collection` gives its items to a `String`|
 |[VBC09393](vbc09393.md)|Invalid use of Null|The condition of a `#If` is `Null`|
+|[VBC09394](vbc09394.md)|Invalid use of base class name|The code of a UserControl uses the name `UserControl` as a value|
 
 ### Runtime errors
 

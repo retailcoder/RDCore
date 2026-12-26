@@ -214,6 +214,15 @@ namespace RDCore.Runtime.LanguageCore {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Invalid use of base class name.
+        /// </summary>
+        internal static string VBCompileError_InvalidUseOfBaseClassName {
+            get {
+                return ResourceManager.GetString("VBCompileError_InvalidUseOfBaseClassName", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Invalid use of Null.
         /// </summary>
         internal static string VBCompileError_InvalidUseOfNull {
@@ -1411,6 +1420,15 @@ namespace RDCore.Runtime.LanguageCore {
         internal static string VBCompileError_NameIsAModule_Verbose {
             get {
                 return ResourceManager.GetString("VBCompileError_NameIsAModule_Verbose", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to &apos;{0}&apos; is the base class of this module: it qualifies the names of that class&apos;s members, and is no value of its own..
+        /// </summary>
+        internal static string VBCompileError_NameIsTheBaseClass_Verbose {
+            get {
+                return ResourceManager.GetString("VBCompileError_NameIsTheBaseClass_Verbose", resourceCulture);
             }
         }
 

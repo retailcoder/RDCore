@@ -201,6 +201,9 @@
   <data name="VBCompileError_DeclaredTypeIsAProceduralModule_Verbose" xml:space="preserve">
     <value>The declared type '{0}' is a procedural module, not a type.</value>
   </data>
+  <data name="VBCompileError_InvalidUseOfBaseClassName" xml:space="preserve">
+    <value>Invalid use of base class name</value>
+  </data>
   <data name="VBCompileError_InvalidUseOfNull" xml:space="preserve">
     <value>Invalid use of Null</value>
   </data>
@@ -692,6 +695,9 @@
   </data>
   <data name="VBCompileError_NameIsAModule_Verbose" xml:space="preserve">
     <value>'{0}' is a module of this project: it qualifies the names of its members, and is no value of its own.</value>
+  </data>
+  <data name="VBCompileError_NameIsTheBaseClass_Verbose" xml:space="preserve">
+    <value>'{0}' is the base class of this module: it qualifies the names of that class's members, and is no value of its own.</value>
   </data>
   <data name="VBCompileError_NameIsAnEnumType_Verbose" xml:space="preserve">
     <value>'{0}' is an enumeration: each of its members is a value, written after its name and a dot, and it is none.</value>
