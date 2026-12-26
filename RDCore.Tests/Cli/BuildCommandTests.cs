@@ -885,15 +885,25 @@ public sealed class BuildCommandTests
         CollectionAssert.AreEqual(run.Output, built.Output, built.Error);
     }
 
-    // a block whose header writes Partial is a syntax error of its file, and no part of any module: the run is refused.
+    // a block whose header writes Partial is a syntax error of its file, and no part of any module: the run is refused. In a dead #If it is not compiled.
     [TestMethod]
-    public async Task APartialBlock_RefusesTheRun()
+    [DataRow(true, DisplayName = "a live block")]
+    [DataRow(false, DisplayName = "a block in a dead #If")]
+    public async Task APartialBlock_RefusesTheRun(bool live)
     {
+        var block = string.Join("\r\n", "Partial Module Program", "Private Sub Add()", "End Sub", "End Module");
         var fileSystem = Files(
             ("Program.bas", Module("Program", "Public Sub Main()", "    Debug.Print \"ran\"", "End Sub")),
-            ("Extra.bas", string.Join("\r\n", "Attribute VB_Name = \"Extra\"", "Partial Module Program", "Private Sub Add()", "End Sub", "End Module") + "\r\n"));
+            ("Extra.bas", $"Attribute VB_Name = \"Extra\"\r\n{(live ? block : $"#If False Then\r\n{block}\r\n#End If")}\r\n"));
 
         var run = await RunWithBlocksAsync(fileSystem, Root);
+
+        if (!live)
+        {
+            Assert.AreEqual(0, run.Exit, run.Error);
+            CollectionAssert.AreEqual(new[] { "ran" }, run.Output, run.Error);
+            return;
+        }
 
         Assert.AreEqual(ProgramRunner.Refused, run.Exit, run.Error);
         Assert.IsEmpty(run.Output);

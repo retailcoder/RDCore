@@ -109,7 +109,7 @@ public sealed class BreakpointTable : IInstructionBreakpointTable
     /// Whether a line of a document is one a program can wait at: an instruction of one of the bodies is on it (<see cref="LocationOf"/>).
     /// </summary>
     /// <param name="bodies">The bodies of the module's procedures.</param>
-    /// <param name="document">The document the line is of: the module's, or one of its parts'.</param>
+    /// <param name="document">The document the line is of: the one the module is written in.</param>
     /// <param name="line">A zero-based line of the document.</param>
     public static bool Verify(IEnumerable<InstructionList> bodies, Uri document, int line)
         => bodies.Any(body => body.Items.Any(instruction => LocationOf(instruction) is { Uri: var written, Range.Start.Line: var at }

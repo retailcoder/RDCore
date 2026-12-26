@@ -13,7 +13,7 @@ namespace RDCore.Runtime.LanguageCore.Refactoring;
 // the designer of a form's module names the class whose events the form handles, as its own (MS-VBAL §5.3.1.8).
 public sealed record class RenameModule(Uri Module, ModuleNode Syntax, string Source, FormDescriptor? Designer = null)
 {
-    // the document the part is written in, as its nodes name it (WorkspaceSymbol.DocumentUri): what tells the parts of one address apart.
+    // the document the module is written in, as its nodes name it (WorkspaceSymbol.DocumentUri).
     public Uri Document => Syntax.SourceLocation.Uri;
 
     // whether it is the module of a block of its document: named in the block's header, where Source is the text of the whole document, whose VB_Name and
@@ -24,11 +24,11 @@ public sealed record class RenameModule(Uri Module, ModuleNode Syntax, string So
     // found.
     public SourceRange? HeaderName { get; init; }
 
-    // whether it is the part at the module's address that the document writes; with no document, any part at the address.
+    // whether it is the module at the address that the document writes; with no document, the module at the address.
     public bool Is(Uri module, Uri? document)
         => Module.AbsoluteUri == module.AbsoluteUri && (document is null || Document.AbsoluteUri == document.AbsoluteUri);
 
-    // what names the part among those of every address: its address and its document.
+    // what names the module among all: its address and its document.
     public string Key => KeyOf(Module, Document);
 
     public static string KeyOf(Uri module, Uri document) => $"{module.AbsoluteUri} {document.AbsoluteUri}";
@@ -38,7 +38,7 @@ public sealed record class RenameContext(
     ISymbolResolver Resolver, ScopeTree ScopeTree, IReadOnlyList<RenameModule> Modules, StaticEnvironment? Environment = null,
     IReadOnlyList<IPossibleClassesSource>? ClassSources = null)
 {
-    // the part a member is written in: the one at its module's address that its document writes (WorkspaceSymbol.DocumentUri), or the first at the address
+    // the module a member is written in: the one at its module's address that its document writes (WorkspaceSymbol.DocumentUri), or the one at the address
     // for a member read from no document.
     public RenameModule? PartOf(Symbol member)
     {

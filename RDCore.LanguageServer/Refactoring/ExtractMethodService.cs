@@ -660,7 +660,7 @@ internal sealed class ExtractMethodService(
         };
     }
 
-    // the document of a part of a module of the extraction's project (RenameWorkspace.DocumentModule.Key).
+    // the document of a module of the extraction's project (RenameWorkspace.DocumentModule.Key).
     private static Uri DocumentOf(Extraction extraction, string part)
         => extraction.Part.Modules.First(candidate => candidate.Key == part).Document.Id.Uri.ToUri();
 

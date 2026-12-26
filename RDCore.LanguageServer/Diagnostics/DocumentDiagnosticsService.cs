@@ -448,7 +448,7 @@ internal sealed class DocumentDiagnosticsService(
             (documentUri, parseResult.SyntaxTree?.GetDeclaredName() ?? document.Name, ParsingClientService.ModuleTypeOf(document)),
             .. parseResult.BlockModules.Select(block => (block.Uri, block.Name, block.Kind)).DistinctBy(block => block.Uri),
         ];
-        // a module its project refuses, one whose name another module of the project has or whose parts make it invalid, is none the host has: what it has
+        // a module its project refuses, one whose name another module of the project has, is none the host has: what it has
         // of that name, if anything, is another module. Only that module's semantics are left out.
         var isHostModule = IsHostModule(document);
         var root = SemanticsRootOf(document, isHostModule);
