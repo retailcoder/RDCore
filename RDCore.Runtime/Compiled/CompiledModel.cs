@@ -619,15 +619,16 @@ internal sealed record class LibraryCallNode(int Library, IReadOnlyList<VariantN
 internal sealed record class IntrinsicNode(MethodInfo Method, IReadOnlyList<PayloadNode> Arguments, ScalarKind Kind) : PayloadNode(Kind);
 
 // a call of a function of the standard library that returns a Variant and keeps nothing from call to call (IIf), made as a LibraryCallNode is, each of its
-// arguments evaluated first, and what it returns the Variant's payload, of its own subtype. The interpreter makes it again when it is handed the
-// instruction, given what compiled code read and called for its arguments.
-internal sealed record class LibraryVariantNode(int Library, IReadOnlyList<VariantNode> Arguments) : VariantNode;
+// arguments evaluated first, and what it returns the Variant's payload, of its own subtype. Inside an instruction that calls inside an expression, Syntax
+// names the call in its statement: after a call of the instruction, the interpreter is given what it returned, since what it read (the clock) is not what it
+// was. It is -1 in any other instruction, where the interpreter makes it again when it is handed the instruction.
+internal sealed record class LibraryVariantNode(int Library, IReadOnlyList<VariantNode> Arguments, int Syntax) : VariantNode;
 
 // a call of a pure member of a class of the standard library (Collection.Item, Collection.Count) on the object an object variable holds (Receiver), an
 // object field of a record holds (ReceiverField), or the With block opened at WithAt holds: the object read first, then the arguments evaluated as a
-// LibraryVariantNode's are, then the call made (CompiledActivation.CallLibraryMember). What it returns is the Variant's payload, of its own subtype. The
-// interpreter makes it again when it is handed the instruction.
-internal sealed record class LibraryMemberNode(int Library, int? Receiver, IReadOnlyList<VariantNode> Arguments) : VariantNode
+// LibraryVariantNode's are, then the call made (CompiledActivation.CallLibraryMember). What it returns is the Variant's payload, of its own subtype, and is
+// given to the interpreter as a LibraryVariantNode's is (Syntax): a call made after it may change the object it read.
+internal sealed record class LibraryMemberNode(int Library, int? Receiver, IReadOnlyList<VariantNode> Arguments, int Syntax) : VariantNode
 {
     public int? WithAt { get; init; }
 
