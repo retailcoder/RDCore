@@ -1670,7 +1670,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             var declaredAccessor = PropertyBinding.Assigned(
                 declaredClass.Members.Where(candidate => string.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase)).ToArray(),
                 isSet ? PropertyUse.SetTarget : PropertyUse.LetTarget);
-            if (declaredAccessor is not null)
+            // the base class's name (With UserControl) never reaches the accessor the control declares, where the base class has none.
+            if (declaredAccessor is not null || actual.BaseClass is not null)
             {
                 return (declaredAccessor, declaredAccessor is VBPropertyLetMemberSymbol or VBPropertySetMemberSymbol);
             }
