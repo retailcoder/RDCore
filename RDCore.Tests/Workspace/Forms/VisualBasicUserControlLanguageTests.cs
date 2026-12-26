@@ -213,7 +213,7 @@ public sealed class VisualBasicUserControlLanguageTests
 
     // a library's class can have members its description doesn't, so what it has none of is a late-bound access through an object of it, With's included.
     [TestMethod]
-    [Ignore("Whether Visual Basic 6.0 refuses these in With UserControl, as it does after UserControl and a dot, isn't measured.")]
+    [Ignore("Visual Basic 6.0 refuses these: Method or data member not found. A library's class takes any member here, in every module.")]
     [DataRow("s = .Left", DisplayName = "Left, which its container gives a control")]
     [DataRow("s = .Answer", DisplayName = "a member of the control's own")]
     public async Task InAWithBlockOfTheBaseClass_WhatItDoesNotHave_IsNoMember(string line)
