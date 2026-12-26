@@ -176,7 +176,7 @@ internal sealed record class CloserToUsageTarget(
 /// </summary>
 /// <param name="Module">The module.</param>
 /// <param name="Edits">Its edits, in the order of their ranges.</param>
-/// <param name="Document">The document of the part of the module the edits are of (<strong>RD-VBAL §5.1</strong>, <c>RenameModule.Document</c>).</param>
+/// <param name="Document">The document of the module the edits are of (<c>RenameModule.Document</c>).</param>
 internal sealed record class CloserToUsageEdits(Uri Module, IReadOnlyList<RefactorTextEdit> Edits, Uri? Document = null);
 
 // moves the declaration of a variable to the statement that first uses it (MS-VBAL §5.2.3.1, §5.4.3.1):
@@ -187,7 +187,7 @@ internal sealed record class CloserToUsageEdits(Uri Module, IReadOnlyList<Refact
 internal static class CloserToUsage
 {
     // the declaration of the variable named at a position of a module, and the statement it goes before; or why it does not move. The uses of a Public
-    // variable are the ones bound to it in every module of the project, whose parses parseOf gives, by part (the source's own is parse).
+    // variable are the ones bound to it in every module of the project, whose parses parseOf gives, by module (the source's own is parse).
     public static (CloserToUsageTarget? Target, CloserToUsageNotice? Refusal) Prepare(
         RenameContext context, RenameModule source, ModuleParseResult parse, SourcePosition position, Func<RenameModule, ModuleParseResult?>? parseOf = null)
     {

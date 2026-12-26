@@ -63,7 +63,7 @@ public sealed record class ParameterReorderRefusal(ParameterReorderRefusalKind K
     // a refusal of a position where no procedure with parameters to reorder is declared: a code action offers nothing there.
     public bool FindsNothing => Kind is ParameterReorderRefusalKind.NoProcedure or ParameterReorderRefusalKind.OneParameter;
 
-    // the document of the part of the module the position is in (RD-VBAL §5.1, RenameModule.Document), which a locator names it by; null where it is not
+    // the document of the module the position is in (RenameModule.Document), which a locator names it by; null where it is not
     // known.
     public Uri? Document { get; init; }
 
@@ -89,7 +89,7 @@ public sealed record class ParameterReorderRefusal(ParameterReorderRefusalKind K
 public sealed record class ParameterReorderTarget(
     string Name, Uri Module, SourceRange Range, SemanticId Procedure, ImmutableArray<string> Parameters, ImmutableArray<string> Declarations)
 {
-    // the document of the part of the module the range is in (RD-VBAL §5.1, RenameModule.Document); null where it is not known.
+    // the document of the module the range is in (RenameModule.Document); null where it is not known.
     public Uri? Document { get; init; }
 }
 

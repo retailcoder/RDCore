@@ -109,8 +109,7 @@ public sealed class SyntaxTreeSymbolProvider(
         }
     }
 
-    // where a symbol starts, in the file it is written in: the #If blocks are keyed by file and range, and a module of several files may have a declaration
-    // of each at the same range.
+    // where a symbol starts, in the file it is written in: the #If blocks are keyed by file and range.
     private SourceLocation StartOf(WorkspaceSymbol symbol)
         => new(symbol.DocumentUri ?? parseResult.SyntaxTree?.SourceLocation.Uri ?? moduleUri, new SourceRange(symbol.Range.Start, symbol.Range.Start));
 

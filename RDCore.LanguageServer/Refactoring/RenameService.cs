@@ -264,7 +264,7 @@ internal sealed class RenameService(
         var (assembled, _) = ParsedModule.Assemble(workspaceRoot, parts);
         var composition = referencedProjects.Compose(workspaceRoot, root, assembled, _compositions, token);
 
-        // the project again, some of its parts parsed from other texts (by the key of each, RenameModule.Key), and parts it does not have added: what an edit
+        // the project again, some of its modules parsed from other texts (by the key of each, RenameModule.Key), and modules it does not have added: what an edit
         // of them would be composed as, which the cache does not keep.
         WorkspaceComposition Recompose(IReadOnlyDictionary<string, SDK.Model.AST.ModuleParseResult> edited, IReadOnlyList<ModulePart>? added,
             IReadOnlyDictionary<string, IReadOnlyList<Symbol>>? referenced)
@@ -300,7 +300,7 @@ internal sealed class RenameService(
 internal sealed class RenameWorkspace
 {
     /// <summary>
-    /// A project composed again with some of its modules parsed from other texts, by the key of each part (<see cref="RenameModule.Key"/>), the parts of
+    /// A project composed again with some of its modules parsed from other texts, by the key of each (<see cref="RenameModule.Key"/>), the
     /// modules it does not have that an edit creates, and the symbols an edit gives projects it references, by the name of each.
     /// </summary>
     internal delegate WorkspaceComposition Recomposition(
@@ -598,7 +598,7 @@ internal sealed class RenameWorkspace
         return new(workspaceEdit, null, questions.Count == 0 ? null : questions);
     }
 
-    // a `Partial` block is no module of its project, so what it writes is in none of the occurrences: a name it writes, alone or in a handler's
+    // a `Partial` block is not a module of its project, so what it writes is in none of the occurrences: a name it writes, alone or in a handler's
     // (Name_Click, IShape_Name), is not renamed.
     private RenameRefusal? PartialBlockRefusal(ProjectPart part, string name)
     {

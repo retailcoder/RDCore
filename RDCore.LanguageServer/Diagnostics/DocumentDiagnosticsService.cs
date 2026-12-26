@@ -439,7 +439,7 @@ internal sealed class DocumentDiagnosticsService(
         // the project that loaded it first, which is the primary project for a file the primary project lists. A document that is not a file is the client's
         // alone, and none of the host's.
         // A file of blocks is the text of several modules (RD-VBAL §5.1): each is analyzed on its own, from its own part of the parse and what the host found
-        // out about it, addressed by its own URI. A syntax error is in the part of the module it is in, so each is told once.
+        // out about it, addressed by its own URI. A syntax error is in one module, so each is told once.
         var documentUri = document.Id.Uri.ToUri();
         var file = new RDCoreDocument(documentUri, parseResult);
         // each is the kind the workspace has it: the file's own module what the project and its text say, a block's module its block's.

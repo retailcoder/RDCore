@@ -15,8 +15,7 @@ namespace RDCore.Runtime.Execution;
 public sealed class BreakpointTable : IInstructionBreakpointTable
 {
     private readonly Lock _sync = new();
-    // the conditions by line, of each document of each module: a module made of parts (RD-VBAL §5.1) is written in several documents, each with lines of
-    // its own.
+    // the conditions by line, of each document of each module.
     private volatile ImmutableDictionary<string, ImmutableDictionary<Uri, ImmutableDictionary<int, ExpressionNode?>>> _lines = Empty;
     private static readonly ImmutableDictionary<string, ImmutableDictionary<Uri, ImmutableDictionary<int, ExpressionNode?>>> Empty
         = ImmutableDictionary<string, ImmutableDictionary<Uri, ImmutableDictionary<int, ExpressionNode?>>>.Empty;

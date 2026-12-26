@@ -13,10 +13,10 @@ namespace RDCore.LanguageServer.Services.Refactoring;
 
 public sealed record class SymbolSite(Uri Module, SourceRange Range, SourceRange SelectionRange)
 {
-    // the document of the part of the module the ranges are in (RD-VBAL §5.1, RenameModule.Document); null where it is not known.
+    // the document of the module the ranges are in (RenameModule.Document); null where it is not known.
     public Uri? Document { get; init; }
 
-    // what names the part it is in (RenameModule.Key).
+    // what names the module it is in (RenameModule.Key).
     public string Key => RenameModule.KeyOf(Module, Document ?? Module);
 }
 
@@ -96,7 +96,7 @@ public static class SymbolNavigation
             return null;
         }
 
-        // the part the position is in, whose document the origin is a position of.
+        // the module the position is in, whose document the origin is a position of.
         var here = context.Modules.FirstOrDefault(candidate => candidate.Is(module, document));
 
         var (origin, symbol) = named;
@@ -105,7 +105,7 @@ public static class SymbolNavigation
         var found = NameOccurrences.Find(context, symbol.Name, context.Modules);
         var occurrences = found.Occurrences;
 
-        // how each part's names are used, found once per part.
+        // how each module's names are used, found once per module.
         var assigned = new Dictionary<string, IReadOnlyDictionary<SourcePosition, NameAccess>>(StringComparer.Ordinal);
         NameAccess AccessOf(Uri at, Uri? written, SourcePosition start)
         {

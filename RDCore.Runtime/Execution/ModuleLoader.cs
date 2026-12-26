@@ -517,7 +517,7 @@ public sealed class ModuleLoader(IRuntimeSession session, ProgramImage image, IE
             : null;
     }
 
-    // what starts at a location is dead when a dead branch of its own file contains it: a module of several files may have a branch of each at one range.
+    // what starts at a location is dead when a dead branch of its own file contains it.
     private static bool IsDead(SDK.Model.Source.SourceLocation location, ImmutableArray<SDK.Model.Source.SourceLocation> deadRanges)
         => deadRanges.Any(dead => dead.Uri == location.Uri
             && location.Range.Start.CompareTo(dead.Range.Start) >= 0 && location.Range.Start.CompareTo(dead.Range.End) <= 0);
