@@ -132,6 +132,11 @@ public sealed class VisualBasicUserControlLanguageTests
     [DataRow(UserControlRoot, "s = Extender.Name", DisplayName = "Extender, unqualified")]
     [DataRow(PropertyPageRoot, "Changed = True", DisplayName = "Changed =, unqualified")]
     [DataRow(PropertyPageRoot, "s = Caption", DisplayName = "Caption, unqualified")]
+    [DataRow(UserControlRoot, "s = UserControl.BackColor", DisplayName = "UserControl.BackColor")]
+    [DataRow(UserControlRoot, "UserControl.BackColor = &HFF&", DisplayName = "UserControl.BackColor =")]
+    [DataRow(UserControlRoot, "s = UserControl.Extender.Name", DisplayName = "UserControl.Extender")]
+    [DataRow(UserControlRoot, "UserControl.Cls", DisplayName = "UserControl.Cls")]
+    [DataRow(PropertyPageRoot, "PropertyPage.Changed = True", DisplayName = "PropertyPage.Changed =")]
     public async Task WhatTheBaseClassHas_IsInScope(string root, string line)
         => await AssertNoErrorAsync(root, line);
 
