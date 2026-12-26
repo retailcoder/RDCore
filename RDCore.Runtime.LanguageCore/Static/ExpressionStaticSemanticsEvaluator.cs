@@ -53,7 +53,8 @@ public static class ExpressionStaticSemanticsEvaluator
         return result;
     }
 
-    // the object a With block is about, a Print prints on or a graphics statement draws on. The base class's name is one, where it is no value anywhere else:
+    // the object a With block is about, a Print prints on or a graphics statement draws on, whose default member an argument list or a `!` is given to, or an
+    // operand of Is. The base class's name is one, where it is no value anywhere else:
     // the object is the current instance, declared as its base class (RD-VBAL §5.4.2.21).
     public static StaticSemanticsEvaluationResult EvaluateReceiver(StaticEvaluationContext context, ExpressionNode receiver)
     {
@@ -251,7 +252,7 @@ public static class ExpressionStaticSemanticsEvaluator
     private static StaticSemanticsEvaluationResult EvaluateIndexExpression(
         StaticEvaluationContext context, ExpressionNode expression, IndexExpressionNode indexExpression)
     {
-        var calleeResult = Evaluate(context, indexExpression.Callee);
+        var calleeResult = EvaluateReceiver(context, indexExpression.Callee);
         if (calleeResult.IsError)
         {
             return calleeResult;
@@ -549,7 +550,7 @@ public static class ExpressionStaticSemanticsEvaluator
         VBType ownerType;
         if (dictionaryAccess.Owner is { } owner)
         {
-            var ownerResult = Evaluate(context, owner);
+            var ownerResult = EvaluateReceiver(context, owner);
             if (ownerResult.IsError)
             {
                 return ownerResult;
@@ -677,12 +678,13 @@ public static class ExpressionStaticSemanticsEvaluator
     private static StaticSemanticsEvaluationResult EvaluateBinaryOperator(
         StaticEvaluationContext context, ExpressionNode expression, VBBinaryOperatorExpressionNode binaryOperator)
     {
-        var leftResult = Evaluate(context, binaryOperator.Left);
+        var isIs = binaryOperator.Token == Tokens.CompareIsOp;
+        var leftResult = isIs ? EvaluateReceiver(context, binaryOperator.Left) : Evaluate(context, binaryOperator.Left);
         if (leftResult.IsError)
         {
             return NoOperand(binaryOperator.Left, leftResult);
         }
-        var rightResult = Evaluate(context, binaryOperator.Right);
+        var rightResult = isIs ? EvaluateReceiver(context, binaryOperator.Right) : Evaluate(context, binaryOperator.Right);
         if (rightResult.IsError)
         {
             return NoOperand(binaryOperator.Right, rightResult);
@@ -698,7 +700,7 @@ public static class ExpressionStaticSemanticsEvaluator
         // an operand of any operator but Is is a value: an object stands for its default member's (MS-VBAL §5.5.1.1, as MS-VBA compiles it).
         var left = leftResult.Result!;
         var right = rightResult.Result!;
-        if (binaryOperator.Token != Tokens.CompareIsOp)
+        if (!isIs)
         {
             var leftValue = ObjectValueStaticSemantics.ValueOf(context, binaryOperator.Left, left, ValueDestination.TypedValue);
             if (leftValue.IsError)

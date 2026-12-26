@@ -1302,7 +1302,7 @@ public sealed class LetAssignmentEvaluator(
         IRuntimeSession session, RuntimeEvaluationContext context, VBObjectValue owner, MemberAccessExpressionNode memberAccess)
         => session.Symbols.TryGetInstance(owner.Value, out var instance)
             ? RuntimeExpressionEvaluator.ClassReachedThrough(
-                session, context, RuntimeExpressionEvaluator.ReachedThrough(memberAccess, context), instance.ClassModule)
+                session, context, RuntimeExpressionEvaluator.ReachedThrough(memberAccess, context), instance.ClassModule, memberAccess.Member.IdentifierName)
             : null;
 
     // the Function, Sub or Property Get of the name that a read of the member through the same expression invokes.

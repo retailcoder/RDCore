@@ -1299,7 +1299,7 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return (objectValue.RuntimeValue, implementation);
         }
 
-        var reachedAs = ClassReachedThrough(session, context, ownerExpression, instance.ClassModule);
+        var reachedAs = ClassReachedThrough(session, context, ownerExpression, instance.ClassModule, memberName);
         if (InvocableMemberOf(session, context, reachedAs, memberName, reachedThrough ?? ownerExpression) is { } member)
         {
             return (objectValue.RuntimeValue, member);
@@ -1562,10 +1562,14 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
     }
 
     // the class whose members the names of an access are: the object's own, and the base class where the object is reached by the base class's name (With
-    // UserControl), whether that class has the member, or the accessor, or not. Every lookup of a member by its name in an object's class asks this.
+    // UserControl), whether that class has the member, or the accessor, or not. A control of the module's designer, which the base class's name reaches where
+    // the class has no member of its name, is the object's own. Every lookup of a member by its name in an object's class asks this.
     internal static VBClassModuleSymbol ClassReachedThrough(
-        IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? reachedThrough, VBClassModuleSymbol actual)
-        => actual.BaseClass is null ? actual : DeclaredLibraryClassOf(session, context, reachedThrough, actual) ?? actual;
+        IRuntimeSession session, RuntimeEvaluationContext context, ExpressionNode? reachedThrough, VBClassModuleSymbol actual, string memberName)
+        => actual.BaseClass is not null && DeclaredLibraryClassOf(session, context, reachedThrough, actual) is { } declared
+            && session.Symbols.Resolver.ResolveMember(declared, memberName, context.Scope).Symbol?.GetProperty(SymbolProperties.DesignerControl) is not true
+                ? declared
+                : actual;
 
     // the library class an expression is declared as, where the object it holds is reached through that class's own members, as MS-VBA binds them early
     // (IsReachedThroughLibraryClass): an assignment and a default member, as a read is.
@@ -1702,7 +1706,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
         }
 
         var reachedThrough = ReachedThrough(memberAccess, context);
-        var candidates = MembersReached(session, context, ClassReachedThrough(session, context, reachedThrough, actual), memberName, reachedThrough);
+        var reachedAs = ClassReachedThrough(session, context, reachedThrough, actual, memberName);
+        var candidates = MembersReached(session, context, reachedAs, memberName, reachedThrough);
 
         var assigned = PropertyBinding.Assigned(candidates, isSet ? PropertyUse.SetTarget : PropertyUse.LetTarget);
         return (assigned, assigned is VBPropertyLetMemberSymbol or VBPropertySetMemberSymbol);
@@ -1884,7 +1889,8 @@ public sealed partial class RuntimeExpressionEvaluator(IOperatorRuntimeSemantics
             return RuntimeSemanticsEvaluationResult.InternalError();
         }
 
-        var member = InterfaceSeenFrom(session, context, ClassReachedThrough(session, context, ReachedThrough(memberAccess, context), instance.ClassModule))
+        var reachedAs = ClassReachedThrough(session, context, ReachedThrough(memberAccess, context), instance.ClassModule, memberName);
+        var member = InterfaceSeenFrom(session, context, reachedAs)
             .FirstOrDefault(candidate => string.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase));
 
         // an object whose class has no member of the name - late-bound, or reached through a Variant - does not support it: error 438 (MS-VBA).

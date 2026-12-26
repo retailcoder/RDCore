@@ -2,8 +2,12 @@ using RDCore.LanguageServer.Services.Refactoring;
 using RDCore.Parsing;
 using RDCore.Runtime.LanguageCore.Errors;
 using RDCore.Runtime.LanguageCore.Refactoring;
+using RDCore.Runtime.LanguageCore.Static;
+using RDCore.Runtime.LanguageCore.Static.Abstract;
 using RDCore.SDK.Extensibility.Diagnostics;
+using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Declarations;
+using RDCore.SDK.Model.AST.Expressions;
 using RDCore.SDK.Model.Source;
 using RDCore.SDK.Platform.Protocol;
 using RDCore.SDK.Runtime.Libraries;
@@ -22,7 +26,7 @@ namespace RDCore.Tests.Workspace.Forms;
 /// <c>Top</c> or designer setting (<c>CanGetFocus</c>, <c>InvisibleAtRuntime</c> and the rest), so a bare <c>Left</c> is VBA's function. The base class's
 /// members are names in scope in the root's code, unqualified or through the base class's name (<c>UserControl.BackColor</c>), but they are not members
 /// of the root's class: <c>Me</c> has only the class's own (<c>Me.BackColor</c> is an error).
-/// A declaration of the root's code shadows the base member of its name. The base class's name is not a value.
+/// A declaration of the root's code shadows the base member of its name. The base class's name reaches the designer's controls too, and is not a value.
 /// </summary>
 [TestClass]
 [TestCategory(TestCategories.Slow)]
@@ -66,6 +70,13 @@ public sealed class VisualBasicUserControlLanguageTests
            "End Sub\r\n";
 
     private static string Root(string root, params string[] body) => Declared(root, [], [], body);
+
+    // Root() with the controls Text1, a TextBox, and Label1, an array of Labels, in its designer.
+    private static string WithControls(string root, params string[] body)
+        => Root(root, body).Replace("End\r\nAttribute VB_Name",
+            "   Begin VB.TextBox Text1 \r\n      Height          =   375\r\n   End\r\n" +
+            "   Begin VB.Label Label1 \r\n      Height          =   375\r\n      Index           =   0\r\n   End\r\n" +
+            "End\r\nAttribute VB_Name", StringComparison.Ordinal);
 
     private static async Task<SemanticsPayload> SemanticsAsync(string root, string source, string program = "")
         => await ModuleWorkspace.SemanticsAsync(
@@ -161,9 +172,29 @@ public sealed class VisualBasicUserControlLanguageTests
     [DataRow(UserControlRoot, "s = CallByName(UserControl, \"CanGetFocus\", VbGet)", DisplayName = "an argument, an Object")]
     [DataRow(UserControlRoot, "s = TypeName(UserControl)", DisplayName = "an argument, a Variant")]
     [DataRow(UserControlRoot, "s = UserControl", DisplayName = "Let")]
-    [DataRow(UserControlRoot, "If UserControl Is Nothing Then s = \"x\"", DisplayName = "Is")]
+    [DataRow(UserControlRoot, "s = UserControl & \"a\"", DisplayName = "an operand")]
     public async Task TheBaseClassesName_IsNoValue(string root, string line)
         => await AssertErrorAsync(nameof(VBCompileErrorId.InvalidUseOfBaseClassName), root, line);
+
+    // `|` ends a line.
+    [TestMethod]
+    [DataRow("UserControl.Text1.Text = \"a\"", DisplayName = "a control")]
+    [DataRow("UserControl.Label1(0).Caption = \"a\"", DisplayName = "a control of an array")]
+    [DataRow("With UserControl|    .Text1.Text = \"a\"|    .Label1(0).Caption = \"a\"|End With", DisplayName = "in With UserControl")]
+    [DataRow("UserControl!Text1.Text = \"a\"", DisplayName = "a dictionary access")]
+    [DataRow("UserControl(\"Text1\").Text = \"a\"", DisplayName = "the default member, given the control's name")]
+    public async Task AControlOfTheDesigner_IsReachedThroughTheBaseClassesName(string lines)
+    {
+        var errors = await ErrorsOfAsync(UserControlRoot, WithControls(UserControlRoot, lines.Split('|')));
+
+        Assert.IsEmpty(errors, string.Join(" | ", errors));
+    }
+
+    [TestMethod]
+    [DataRow("If UserControl Is Nothing Then s = \"x\"", DisplayName = "on the left")]
+    [DataRow("If o Is UserControl Then s = \"x\"", DisplayName = "on the right")]
+    public async Task TheBaseClassesName_IsAnOperandOfIs(string line)
+        => await AssertNoErrorAsync(UserControlRoot, line);
 
     // the statements about an object, whose object the base class's name is: `|` ends a line.
     [TestMethod]
@@ -333,6 +364,35 @@ public sealed class VisualBasicUserControlLanguageTests
         Assert.AreEqual("UserControl", target.Symbol.Name);
         Assert.IsEmpty(target.Sites, "a class of the VB library");
         Assert.AreEqual(RenameRefusalKind.NotDeclaredByWorkspace, SymbolRename.Prepare(context, ModuleUri, At(source, Line, "UserControl")).Refusal?.Kind);
+    }
+
+    [TestMethod]
+    [DataRow("UserControl.Text1.Text = \"a\"", DisplayName = "UserControl.Text1")]
+    [DataRow(".Text1.Text = \"a\"", DisplayName = ".Text1 in With UserControl")]
+    public void AControlThroughTheBaseClassesName_IsTheOneTheDesignerDeclares(string line)
+    {
+        var source = WithControls(UserControlRoot, "With UserControl", line, "End With", "Text1.Text = \"b\"");
+        var context = Composed(source);
+
+        var bare = SymbolNavigation.DefinitionsAt(context, ModuleUri, At(source, "    Text1.Text", "Text1"));
+        var reached = SymbolNavigation.DefinitionsAt(context, ModuleUri, At(source, line, "Text1"));
+
+        Assert.IsNotNull(bare, "the premise");
+        Assert.IsNotNull(reached);
+        Assert.AreEqual(bare.Symbol.SemanticId, reached.Symbol.SemanticId);
+    }
+
+    [TestMethod]
+    public void AControlQualifiedByTheBaseClass_IsAControl_AsItsBareNameIs()
+    {
+        var context = Composed(WithControls(UserControlRoot, "UserControl.Text1.Text = \"a\""));
+        var qualified = context.Modules[0].Syntax.Descendants().OfType<MemberAccessExpressionNode>()
+            .Single(access => access.Member.IdentifierName == "Text1");
+
+        var control = ObjectValueStaticSemantics.DesignerControlOf(
+            new StaticEvaluationContext(context.Resolver, context.ScopeTree.ScopeFor(ModuleUri)), qualified);
+
+        Assert.AreEqual("Text1", control?.Name);
     }
 
     // the control declares a BackColor: the name is its own unqualified, and the base class's after UserControl and a dot.

@@ -1036,6 +1036,25 @@ public sealed class ScopeTreeSymbolResolverTests
         Assert.IsNull(MemberNamed("Work"), "a member of the control's own");
     }
 
+    // the designer has a Text1, and a Glow, which is the base class's all the same.
+    [TestMethod]
+    public void ResolveMember_OfTheBaseClass_IsAControlOfTheDesigner_WhereTheClassHasNone()
+    {
+        var library = BaseClassLibrary();
+        var userControl = LibraryClass(library, "UserControl");
+        var control = ClassModule("Control1") with { BaseClass = new FormControlClass("VB", "UserControl") };
+        var other = ClassModule("Class1");
+        var (work, run) = (Procedure(control.Uri, "Work"), Procedure(other.Uri, "Run"));
+        var (text, glow) = (PropertyGet(control.Uri, "Text1").With(SymbolProperties.DesignerControl, true),
+            PropertyGet(control.Uri, "Glow").With(SymbolProperties.DesignerControl, true));
+        var resolver = Resolver([.. library, control, text, glow, work, other, run]);
+
+        Assert.AreSame(text, resolver.ResolveMember(userControl, "text1", work.Uri).Symbol);
+        Assert.AreSame(userControl.Members.Single(member => member.Name == "Glow"), resolver.ResolveMember(userControl, "Glow", work.Uri).Symbol);
+        Assert.IsNull(resolver.ResolveMember(LibraryClass(library, "TextBox"), "Text1", work.Uri).Symbol, "through another class");
+        Assert.IsNull(resolver.ResolveMember(userControl, "Text1", run.Uri).Symbol, "from another module");
+    }
+
     [TestMethod]
     public void ResolveMember_OfAClassTheModuleIsNotBuiltOn_IsNothing()
     {

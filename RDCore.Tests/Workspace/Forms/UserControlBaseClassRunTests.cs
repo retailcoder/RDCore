@@ -1,3 +1,6 @@
+using NSubstitute;
+using RDCore.External.Automation;
+using RDCore.External.Forms;
 using RDCore.Runtime.Compiled;
 using RDCore.Runtime.Support.Host;
 using RDCore.SDK.Extensibility.Libraries;
@@ -16,7 +19,8 @@ namespace RDCore.Tests.Workspace.Forms;
 /// <summary>
 /// What a UserControl's code calls by the name of its base class (<c>UserControl.BackColor</c>, <c>With UserControl</c>): the base class's member, on the
 /// control, whatever the control declares by that name. The platform hosts no UserControl: a <c>VB</c> library of the tests answers its base class's members.
-/// The interpreter runs a <c>With UserControl</c> block in a compiled run too.
+/// The interpreter runs a <c>With UserControl</c> block in a compiled run too. A control of the designer can't be created, which is error 429 however the
+/// control is reached.
 /// </summary>
 [TestClass]
 [TestCategory(TestCategories.Slow)]
@@ -24,9 +28,11 @@ public sealed class UserControlBaseClassRunTests
 {
     private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
 
-    // Ctl declares a BackColor, a Cls, a Property Let of Tag and of Ambient, and a Property Get Items of its own. `|` ends a line of the statements.
+    // Ctl has a Text1 in its designer, and declares a BackColor, a Cls, a Property Let of Tag and of Ambient, and a Property Get Items of its own.
+    // `|` ends a line of the statements.
     private static string Control(string statements)
-        => Lines(["VERSION 5.00", "Begin VB.UserControl Ctl ", "   ClientHeight    =   500", "End", "Attribute VB_Name = \"Ctl\"", "Option Explicit",
+        => Lines(["VERSION 5.00", "Begin VB.UserControl Ctl ", "   ClientHeight    =   500",
+            "   Begin VB.TextBox Text1 ", "      Height          =   375", "   End", "End", "Attribute VB_Name = \"Ctl\"", "Option Explicit",
             "Private BackColor As Long",
             "Public Sub Cls()", "Debug.Print \"own Cls\"", "End Sub",
             "Public Property Let Tag(ByVal Value As Long)", "Debug.Print \"own Tag\"", "End Property",
@@ -51,6 +57,13 @@ public sealed class UserControlBaseClassRunTests
         DisplayName = "a Let of a property the base class has no Let of, and the control has")]
     [DataRow("On Error Resume Next|With UserControl|.Items(1) = 5|End With|Debug.Print Err.Number", new[] { "91" },
         DisplayName = "a Let through what a property returns, which the control declares too")]
+    [DataRow("Dim o As Object|On Error Resume Next|Set o = Text1|Debug.Print Err.Number|Err.Clear|Set o = UserControl.Text1|Debug.Print Err.Number",
+        new[] { "429", "429" }, DisplayName = "a control of the designer")]
+    [DataRow("Dim o As Object|On Error Resume Next|With UserControl|Set o = .Text1|Debug.Print Err.Number|Err.Clear|.Text1.Text = \"a\"" +
+        "|Debug.Print Err.Number|End With",
+        new[] { "429", "429" }, DisplayName = "a control of the designer in a With block")]
+    [DataRow("Debug.Print UserControl!Text1|Debug.Print UserControl(\"Text1\")", new[] { "item Text1", "item Text1" }, DisplayName = "the default member")]
+    [DataRow("Debug.Print UserControl Is Nothing|Debug.Print UserControl Is Me", new[] { "False", "True" }, DisplayName = "compared by Is")]
     [DataRow("With Me|.Cls|End With|Debug.Print UserControl.Log", new[] { "own Cls", "" }, DisplayName = "a With block of Me")]
     public async Task AMemberOfTheBaseClass_IsCalledOnTheControl_AndTheControlsOwnIsNot(string statements, string[] expected)
     {
@@ -90,6 +103,8 @@ public sealed class UserControlBaseClassRunTests
                         new MemberDescription { Name = "Ambient", Kind = MemberKind.PropertyGet, Type = "Variant" },
                         new MemberDescription { Name = "Items", Kind = MemberKind.PropertyGet, Type = "Object" },
                         new MemberDescription { Name = "Log", Kind = MemberKind.PropertyGet, Type = "String" },
+                        new MemberDescription { Name = "_Default", Kind = MemberKind.PropertyGet, Type = "String", DispId = 0,
+                            Parameters = [Value("Name", "String")] },
                         new MemberDescription { Name = "Cls", Kind = MemberKind.Method },
                         new MemberDescription
                         {
@@ -104,18 +119,37 @@ public sealed class UserControlBaseClassRunTests
                         new MemberDescription { Name = "Size", Kind = MemberKind.Method, Parameters = [Value("Width", "Long"), Value("Height", "Long")] },
                     ],
                 },
+                new ClassDescription
+                {
+                    Name = "TextBox",
+                    Members =
+                    [
+                        new MemberDescription { Name = "Text", Kind = MemberKind.PropertyGet, Type = "String" },
+                        new MemberDescription { Name = "Text", Kind = MemberKind.PropertyLet, Parameters = [Value("Value", "String")] },
+                    ],
+                },
             ],
         };
 
         public static ModuleWorkspace.WorkspaceLibraries Libraries => new(
             [Name], new InMemoryLibrarySource(Description), Outside: MachineExternal.World with
             {
+                Forms = NoUserControls(),
                 ExtensionLibraries =
                 [
                     new LoadedExtensionLibrary(
                         "Tests", new ExtensionLibrary(Name, "A library of the tests.", "RDCore.Tests.dll", nameof(BaseClassLibrary)), new BaseClassLibrary()),
                 ],
             });
+
+        // a form host that hosts Visual Basic 6.0 forms, and no UserControl: REGDB_E_CLASSNOTREG, which is error 429.
+        private static IFormHost NoUserControls()
+        {
+            var forms = Substitute.For<IFormHost>();
+            forms.HostsVisualBasic6Forms.Returns(true);
+            forms.When(host => host.Create(Arg.Any<FormDefinition>())).Do(_ => throw new AutomationException(unchecked((int)0x80040154)));
+            return forms;
+        }
 
         private static ParameterDescription Value(string name, string type) => new() { Name = name, Type = type, IsByVal = true };
 
@@ -145,6 +179,9 @@ public sealed class UserControlBaseClassRunTests
 
                     case VBPropertyGetMemberSymbol { Name: "Log" }:
                         return RuntimeSemanticsEvaluationResult.Success(new VBStringValue(string.Join(" ", _log)));
+
+                    case VBPropertyGetMemberSymbol { Name: "_Default" }:
+                        return RuntimeSemanticsEvaluationResult.Success(new VBStringValue($"item {request.Arguments[1].BoxedValue}"));
 
                     case VBPropertyLetMemberSymbol { Name: "BackColor" }:
                         _backColor = Convert.ToInt32(request.Arguments[1].BoxedValue);

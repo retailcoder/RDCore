@@ -234,11 +234,14 @@ public sealed class ScopeTreeSymbolResolver(ScopeTree scopeTree) : ISymbolResolv
     }
 
     // a class qualifies its members where its name is a value name: in the code of the module built on it (InheritedMembersOf). Each is the base class's,
-    // whatever the module declares by that name, and the ones RD-VBA adds are among them, as they are an object's.
+    // whatever the module declares by that name, and the ones RD-VBA adds are among them, as they are an object's. Where the class has none, it is
+    // a control of the module's own designer, and nothing else the module declares (RD-VBAL §5.6.12).
     private SymbolResolutionResult ResolveBaseClassMember(VBClassModuleSymbol named, string name, LexicalScope[] origin)
         => InheritedClassOf(origin, origin.FirstOrDefault(scope => scope.Kind == LexicalScopeKind.Global)) is { IsBase: true } inherited
             && inherited.Class.Uri.AbsoluteUri == named.Uri.AbsoluteUri
-            && SelectTier(inherited.Module, MembersNamed(inherited.Class, name)) is { } member
+            && (SelectTier(inherited.Module, MembersNamed(inherited.Class, name))
+                ?? SelectTier(inherited.Module,
+                    inherited.Module.DeclaredAs(name).Where(symbol => symbol.GetProperty(SymbolProperties.DesignerControl)))) is { } member
                 ? member
                 : SymbolResolutionResult.Unbound;
 
