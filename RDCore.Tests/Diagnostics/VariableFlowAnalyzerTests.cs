@@ -404,7 +404,8 @@ public sealed class VariableFlowAnalyzerTests
     [DataRow("    CopyText ByVal buffer, \"duck\", 5", DisplayName = "written ByVal for As Any")]
     public async Task AStringParameterADeclareWritesIn_IsNotPassedByValue(string call)
         => Assert.IsEmpty(await ProgramAsync(new ParameterCanBeByValAnalyzer(),
-            [.. Declares, "Public Sub Main()", "    Dim text As String * 260", "    Fill text", "End Sub", "Private Sub Fill(ByRef buffer As String)", call, "End Sub"]));
+            [.. Declares, "Public Sub Main()", "    Dim text As String * 260", "    Fill text", "End Sub",
+                "Private Sub Fill(ByRef buffer As String)", call, "End Sub"]));
 
     [TestMethod]
     public async Task ANumberGivenToAByValParameterOfADeclare_CanBePassedByValue()
