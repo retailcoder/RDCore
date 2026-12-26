@@ -521,9 +521,7 @@ public sealed partial class RuntimeExpressionEvaluator
                         continue;
                     }
 
-                    // a record and a fixed-length String, and an array reached through an owner, are not tried: the owner would be evaluated twice.
-                    if (DeclaredTypeOf(node) is not (VBArrayType or VBUserDefinedType or VBFixedStringType)
-                        && TryReferenceVariable(session, context, node.Expression, node, ArrayKeywordArguments, borrowed!, out var variable, out evaluated))
+                    if (TryReferenceVariable(session, context, node.Expression, node, ArrayKeywordArguments, borrowed!, out var variable, out evaluated))
                     {
                         value.TrySetElement(variable, lower + index);
                         if (variable is VariantReferenceBindingHandle { DeclaredType: VBClassType })
@@ -652,12 +650,13 @@ public sealed partial class RuntimeExpressionEvaluator
     }
 
     // first: what the arguments made, evaluated ahead of the target, which is settled once the target is evaluated. place: the block the member is in and the
-    // arrays it subscripts, when it is a place (EvaluatePlace).
+    // arrays it subscripts, when it is a place (EvaluatePlace). owner: what its owner evaluated to, when it was evaluated already.
     private RuntimeSemanticsEvaluationResult EvaluateBoundMemberOf(IRuntimeSession session, BoundMember bound, RuntimeEvaluationContext context,
-        ArgumentCalls? first = null, PlaceTrace? place = null)
+        ArgumentCalls? first = null, PlaceTrace? place = null, RuntimeSemanticsEvaluationResult? owner = null)
     {
         // no owner: the object is the target of the enclosing With block, and a record there is in the block the With block found it in.
-        var ownerResult = bound.Owner is { } ownerNode
+        var ownerResult = owner is { } known ? known
+            : bound.Owner is { } ownerNode
             ? place is null ? EvaluateBoundNode(session, ownerNode, context) : EvaluateBoundPlace(session, ownerNode, context, place)
             : EvaluateOwner(session, context, bound.Access);
         if (place is not null && bound.Owner is null)
@@ -676,14 +675,14 @@ public sealed partial class RuntimeExpressionEvaluator
             return ownerResult;
         }
 
-        var owner = ownerResult.Result!;
+        var target = ownerResult.Result!;
         var memberName = bound.Access.Member.IdentifierName;
         var assumedBefore = AssumedSoFar;
 
         RuntimeSemanticsEvaluationResult result;
         var isCall = true;
         if (bound.DeclaredClass is not null
-            && UnwrappedOwner(owner) is VBObjectValue objectValue && !objectValue.IsNothing()
+            && UnwrappedOwner(target) is VBObjectValue objectValue && !objectValue.IsNothing()
             && session.Symbols.TryGetInstance(objectValue.Value, out var instance)
             && ImplementationOf(bound, instance.ClassModule) is { } member)
         {
@@ -702,19 +701,19 @@ public sealed partial class RuntimeExpressionEvaluator
         }
         else if (bound.Arguments is { } call)
         {
-            (result, isCall) = CallMember(session, context, call, bound.Access, owner);
+            (result, isCall) = CallMember(session, context, call, bound.Access, target);
         }
         else
         {
-            result = AccessMember(session, context, bound.Access, owner, memberName);
+            result = AccessMember(session, context, bound.Access, target, memberName);
         }
 
-        ObserveMemberAccess(session, context, bound.Access, Tokens.MemberAccess, bound.Access.Owner, owner, memberName,
+        ObserveMemberAccess(session, context, bound.Access, Tokens.MemberAccess, bound.Access.Owner, target, memberName,
             MemberAccessOperationSemanticFlags.Explicit | (isCall && bound.Arguments is not null ? MemberAccessOperationSemanticFlags.ArgumentList : 0), assumedBefore, result);
 
         // a field of a record is in the block the record is in, and an element of an array field in the array's, when it is resizable; what a member of an
         // object is, no variable holds.
-        if (place is not null && UnwrappedOwner(owner) is not VBUserDefinedTypeValue)
+        if (place is not null && UnwrappedOwner(target) is not VBUserDefinedTypeValue)
         {
             place.Leaves();
         }

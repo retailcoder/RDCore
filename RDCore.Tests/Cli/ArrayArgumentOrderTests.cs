@@ -132,7 +132,7 @@ public sealed class ArrayArgumentOrderTests
         => Assert.AreEqual("5 5", await RunAsync(engine,
             "Dim s As Long ;; w = 5 ;; On Error Resume Next ;; w = Array(s, Fails(s)) ;; Debug.Print w & \" \" & Err.Number"));
 
-    // a fixed-length String element is not tried as a variable, which would evaluate its subscript a second time.
+    // a fixed-length String element is tried as a variable and read at its place: its subscript is not evaluated a second time.
     [TestMethod]
     [DataRow(VBExecutionEngine.Interpreter, "Dim a(1 To 1) As Long")]
     [DataRow(VBExecutionEngine.Compiled, "Dim a(1 To 1) As Long")]
