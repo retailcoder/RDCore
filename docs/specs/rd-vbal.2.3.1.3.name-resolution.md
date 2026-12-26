@@ -143,7 +143,7 @@ RD-VBA's. The base class's members are names in the module's code, and none of t
 |`UserControl.BackColor`|The member of the base class, whatever the module declares.|
 |`Me.BackColor`|The member that the module declares. It is a compile error where the module declares none.|
 |`UserControl` before a dot, or as the object of a `With` block, a `Print` or a graphics statement|The control, through the members of its base class.|
-|`UserControl` anywhere else, such as `Set o = UserControl`|A compile error: the name is no value ([**RD-VBAL §5.6.10**](rd-vbal.5.6.10.simple-name-expressions.md#a-name-that-is-no-value)).|
+|`UserControl` anywhere else, such as `Set o = UserControl`|[VBC09394](../diagnostics/vbc09394.md) _Invalid use of base class name_. [**RD-VBAL §5.6.10**](rd-vbal.5.6.10.simple-name-expressions.md#a-name-that-is-no-value) says which uses are measured in Visual Basic 6.0.|
 
 In RDCore, the name of the base class ranks with its members: a variable that the procedure or the module declares by that
 name hides it, which is not measured in Visual Basic 6.0. The base class's events are not among its members, and neither are

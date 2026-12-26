@@ -156,12 +156,14 @@ public sealed class VisualBasicUserControlLanguageTests
         => await AssertErrorAsync(nameof(VBCompileErrorId.MethodOrDataMemberNotFound), UserControlRoot, line);
 
     [TestMethod]
-    [DataRow("Set o = UserControl", nameof(VBCompileErrorId.TypeMismatch), DisplayName = "Set")]
-    [DataRow("s = UserControl", nameof(VBCompileErrorId.ExpectedVariableOrProcedureNotModule), DisplayName = "Let")]
-    [DataRow("s = TypeName(UserControl)", nameof(VBCompileErrorId.ExpectedVariableOrProcedureNotModule), DisplayName = "an argument")]
-    [DataRow("If UserControl Is Nothing Then s = \"x\"", nameof(VBCompileErrorId.TypeMismatch), DisplayName = "Is")]
-    public async Task TheBaseClassesName_IsNoValue(string line, string expected)
-        => await AssertErrorAsync(expected, UserControlRoot, line);
+    [DataRow(UserControlRoot, "Set o = UserControl", DisplayName = "Set")]
+    [DataRow(PropertyPageRoot, "Set o = PropertyPage", DisplayName = "Set, in a PropertyPage")]
+    [DataRow(UserControlRoot, "s = CallByName(UserControl, \"CanGetFocus\", VbGet)", DisplayName = "an argument, an Object")]
+    [DataRow(UserControlRoot, "s = TypeName(UserControl)", DisplayName = "an argument, a Variant")]
+    [DataRow(UserControlRoot, "s = UserControl", DisplayName = "Let")]
+    [DataRow(UserControlRoot, "If UserControl Is Nothing Then s = \"x\"", DisplayName = "Is")]
+    public async Task TheBaseClassesName_IsNoValue(string root, string line)
+        => await AssertErrorAsync(nameof(VBCompileErrorId.InvalidUseOfBaseClassName), root, line);
 
     // the statements about an object, whose object the base class's name is: `|` ends a line.
     [TestMethod]

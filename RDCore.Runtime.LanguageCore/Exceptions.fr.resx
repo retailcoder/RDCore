@@ -201,6 +201,9 @@
   <data name="VBCompileError_DeclaredTypeIsAProceduralModule_Verbose" xml:space="preserve">
     <value>Le type déclaré '{0}' est un module standard, pas un type.</value>
   </data>
+  <data name="VBCompileError_InvalidUseOfBaseClassName" xml:space="preserve">
+    <value>Utilisation incorrecte du nom de classe de base</value>
+  </data>
   <data name="VBCompileError_InvalidUseOfNull" xml:space="preserve">
     <value>Utilisation incorrecte de Null</value>
   </data>
@@ -707,6 +710,9 @@
   </data>
   <data name="VBCompileError_NameIsAModule_Verbose" xml:space="preserve">
     <value>'{0}' est un module de ce projet : il qualifie les noms de ses membres, et n'est pas une valeur en soi.</value>
+  </data>
+  <data name="VBCompileError_NameIsTheBaseClass_Verbose" xml:space="preserve">
+    <value>'{0}' est la classe de base de ce module : ce nom qualifie ceux des membres de la classe, et n'est pas une valeur en soi.</value>
   </data>
   <data name="VBCompileError_NameIsAnEnumType_Verbose" xml:space="preserve">
     <value>'{0}' est une énumération : chacun de ses membres est une valeur, écrite après son nom et un point, et elle n'en est pas une.</value>
