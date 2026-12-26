@@ -30,13 +30,15 @@ public sealed class VisualBasicUserControlLanguageTests
 {
     private const string UserControlRoot = "VB.UserControl";
     private const string PropertyPageRoot = "VB.PropertyPage";
+    private const string UserDocumentRoot = "VB.UserDocument";
 
     // the platform's libraries, VB's among them: the RDForms extension describes it.
     private static ModuleWorkspace.WorkspaceLibraries Libraries => new([], RDCore.Tests.Runtime.Libraries.ShippedLibrariesTests.Platform);
 
-    private static string NameOf(string root) => root == UserControlRoot ? "Ctl" : "Page1";
+    private static string NameOf(string root) => root switch { UserControlRoot => "Ctl", PropertyPageRoot => "Page1", _ => "Doc1" };
 
-    // Ctl, a UserControl, or Page1, a PropertyPage: its declarations, a Public property of its own (Answer), its other members, and the body in a procedure.
+    // Ctl, a UserControl, Page1, a PropertyPage, or Doc1, a UserDocument: its declarations, a Public property of its own (Answer), its other members,
+    // and the body in a procedure.
     private static string Declared(string root, string[] declarations, string[] members, params string[] body)
         => "VERSION 5.00\r\n" +
            $"Begin {root} {NameOf(root)} \r\n" +
@@ -137,8 +139,53 @@ public sealed class VisualBasicUserControlLanguageTests
     [DataRow(UserControlRoot, "s = UserControl.Extender.Name", DisplayName = "UserControl.Extender")]
     [DataRow(UserControlRoot, "UserControl.Cls", DisplayName = "UserControl.Cls")]
     [DataRow(PropertyPageRoot, "PropertyPage.Changed = True", DisplayName = "PropertyPage.Changed =")]
+    [DataRow(UserDocumentRoot, "UserDocument.BackColor = &HFF&", DisplayName = "UserDocument.BackColor =")]
+    [DataRow(UserControlRoot, "Set UserControl.Picture = Nothing", DisplayName = "Set UserControl.Picture =")]
+    [DataRow(UserControlRoot, "UserControl.Size 1, 2", DisplayName = "UserControl.Size, with its arguments")]
+    [DataRow(UserControlRoot, "s = UserControl.TextWidth(\"a\")", DisplayName = "UserControl.TextWidth, a function")]
+    [DataRow(UserControlRoot, "s = UserControl.Font.Bold", DisplayName = "UserControl.Font.Bold")]
     public async Task WhatTheBaseClassHas_IsInScope(string root, string line)
         => await AssertNoErrorAsync(root, line);
+
+    [TestMethod]
+    [DataRow("s = UserControl.Left", DisplayName = "Left, which its container gives a control")]
+    [DataRow("s = UserControl.CanGetFocus", DisplayName = "a setting")]
+    [DataRow("s = UserControl.Resize", DisplayName = "an event")]
+    [DataRow("s = UserControl.Answer", DisplayName = "a member of the control's own")]
+    public async Task WhatTheBaseClassDoesNotHave_IsNoMemberThroughItsName(string line)
+        => await AssertErrorAsync(nameof(VBCompileErrorId.MethodOrDataMemberNotFound), UserControlRoot, line);
+
+    [TestMethod]
+    [DataRow("Set o = UserControl", nameof(VBCompileErrorId.TypeMismatch), DisplayName = "Set")]
+    [DataRow("s = UserControl", nameof(VBCompileErrorId.ExpectedVariableOrProcedureNotModule), DisplayName = "Let")]
+    [DataRow("s = TypeName(UserControl)", nameof(VBCompileErrorId.ExpectedVariableOrProcedureNotModule), DisplayName = "an argument")]
+    [DataRow("If UserControl Is Nothing Then s = \"x\"", nameof(VBCompileErrorId.TypeMismatch), DisplayName = "Is")]
+    public async Task TheBaseClassesName_IsNoValue(string line, string expected)
+        => await AssertErrorAsync(expected, UserControlRoot, line);
+
+    [TestMethod]
+    [DataRow(PropertyPageRoot, "s = UserControl.BackColor", DisplayName = "UserControl in a PropertyPage")]
+    [DataRow(UserControlRoot, "s = PropertyPage.Caption", DisplayName = "PropertyPage in a UserControl")]
+    public async Task AnotherBaseClassesName_IsNotDefined(string root, string line)
+        => await AssertErrorAsync(nameof(VBCompileErrorId.VariableNotDefined), root, line);
+
+    [TestMethod]
+    public async Task TheBaseClassesName_IsNotDefined_InAnotherModule()
+    {
+        var errors = await ErrorsAsync(UserControlRoot, "s = \"x\"", "Public Sub Main()\r\n    Debug.Print UserControl.BackColor\r\nEnd Sub");
+
+        StringAssert.StartsWith(Assert.ContainsSingle(errors, string.Join(" | ", errors)), nameof(VBCompileErrorId.VariableNotDefined));
+    }
+
+    [TestMethod]
+    public async Task AVariableNamedLikeTheBaseClass_IsWhatTheNameMeans()
+    {
+        var source = Root(UserControlRoot, "Dim UserControl As Collection", "Set UserControl = New Collection", "Set o = UserControl", "UserControl.Add 1");
+
+        var errors = await ErrorsOfAsync(UserControlRoot, source);
+
+        Assert.IsEmpty(errors, string.Join(" | ", errors));
+    }
 
     // what the Me rows above are errors against: Me reaches the class's own members.
     [TestMethod]
@@ -234,6 +281,39 @@ public sealed class VisualBasicUserControlLanguageTests
 
         Assert.IsNotNull(target, "BackColor names VB.UserControl's member");
         Assert.IsEmpty(target.Sites, "a member of the VB library, as VB.UserControl's is");
+    }
+
+    [TestMethod]
+    public void TheBaseClassesName_IsTheVBUserControl_AndIsNotRenamed()
+    {
+        const string Line = "s = UserControl.BackColor";
+        var source = Root(UserControlRoot, Line);
+        var context = Composed(source);
+
+        var target = SymbolNavigation.DefinitionsAt(context, ModuleUri, At(source, Line, "UserControl"));
+        Assert.IsNotNull(target);
+        Assert.AreEqual("UserControl", target.Symbol.Name);
+        Assert.IsEmpty(target.Sites, "a class of the VB library");
+        Assert.AreEqual(RenameRefusalKind.NotDeclaredByWorkspace, SymbolRename.Prepare(context, ModuleUri, At(source, Line, "UserControl")).Refusal?.Kind);
+    }
+
+    // the control declares a BackColor: the name is its own unqualified, and the base class's after UserControl and a dot.
+    [TestMethod]
+    public void ADeclarationNamedLikeABaseMember_IsRenamed_AndTheQualifiedMemberIsNot()
+    {
+        const string Declaration = "Private BackColor As Long", Own = "BackColor = 5", Qualified = "UserControl.BackColor = 6";
+        var source = Declared(UserControlRoot, [Declaration], [], Own, Qualified);
+        var context = Composed(source);
+        var declared = At(source, Declaration, "BackColor");
+
+        var qualified = SymbolNavigation.DefinitionsAt(context, ModuleUri, At(source, Qualified, "BackColor"));
+        var plan = SymbolRename.Plan(context, SymbolRename.Prepare(context, ModuleUri, declared).Target!, "Tint");
+
+        Assert.IsNotNull(qualified);
+        Assert.IsEmpty(qualified.Sites, "the VB library's member");
+        CollectionAssert.AreEquivalent(
+            new[] { declared.Line, At(source, "    " + Own, "BackColor").Line }, plan.Edits.Select(edit => edit.Range.Start.Line).ToArray(),
+            plan.Refusal?.ToString());
     }
 
     [TestMethod]

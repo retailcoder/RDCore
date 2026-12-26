@@ -25,6 +25,9 @@ public static class NameClassificationStaticSemantics
             VBCompileErrorId.ExpectedVariableOrProcedureNotModule, location, string.Format(Exceptions.VBCompileError_NameIsALibraryModule_Verbose, name, library)),
         VBStandardModuleSymbol => VBCompileErrorInfo.For(VBCompileErrorId.ExpectedVariableOrProcedureNotModule, location,
             string.Format(Exceptions.VBCompileError_NameIsAModule_Verbose, name)),
+        // the only class a value name binds is the base class of the module it is written in, which qualifies its members as a module does.
+        VBClassModuleSymbol baseClass => VBCompileErrorInfo.For(VBCompileErrorId.ExpectedVariableOrProcedureNotModule, location,
+            string.Format(Exceptions.VBCompileError_NameIsALibraryModule_Verbose, name, baseClass.GetProperty(SymbolProperties.Library))),
         VBEnumMemberSymbol => VBCompileErrorInfo.For(VBCompileErrorId.ExpectedVariableOrProcedureNotEnumType, location,
             string.Format(Exceptions.VBCompileError_NameIsAnEnumType_Verbose, name)),
         _ => null,
