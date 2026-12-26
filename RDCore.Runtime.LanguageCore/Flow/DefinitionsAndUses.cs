@@ -4,6 +4,7 @@ using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Declarations;
 using RDCore.SDK.Model.AST.Expressions;
 using RDCore.SDK.Model.AST.Statements;
+using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.VBProject;
@@ -100,6 +101,12 @@ public sealed class DefinitionsAndUses
     /// <param name="scopes">The scopes of the workspace, which tell what kind of variable each binding is.</param>
     public static DefinitionsAndUses Of(InstructionList instructions, ProcedureSemanticModel model, ScopeTree scopes)
         => new Finder(instructions, model, scopes).Find();
+
+    // these, with each use at one of the places a write as well, that may give the variable a value as an argument passed by reference may.
+    internal DefinitionsAndUses WithFilled(IReadOnlySet<SourceRange> places)
+        => places.Count == 0 ? this : new(Instructions, [.. Definitions, .. Uses.Where(use => places.Contains(use.Expression.SourceLocation.Range))
+            .Select(use => new VariableDefinition(use.Variable, use.Offset, VariableDefinitionKind.ByRefArgument, IsComplete: false, use.Expression))],
+            Uses, OutliveTheActivation);
 
     private sealed class Finder(InstructionList instructions, ProcedureSemanticModel model, ScopeTree scopes)
     {
