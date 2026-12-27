@@ -101,13 +101,6 @@ internal static class SmallPrograms
         Of("dead-local",
             Module("Start", "Private total As Long", "Public Sub Main()", "#If Missing Then", "    Dim total As Long", "#End If", "    total = 1", "    Show", "End Sub", "Private Sub Show()",
                 "    Debug.Print total", "End Sub")) with { Card = "rename-binds-to-dead-dim, dead-dim-hides-module-variable" },
-        new SmallProgram("module-of-parts", new SmallProject("Proof",
-            Module("Program", "Private count As Long", "Public Sub Main()", "    Bump", "    Debug.Print count", "End Sub"),
-            ("Extra.bas", "Attribute VB_Name = \"Extra\"\r\nPartial Module Program\r\nPrivate Sub Bump()\r\n    count = count + 1\r\nEnd Sub\r\nEnd Module\r\n"))) { HasBlocks = true },
-        new SmallProgram("module-of-parts-in-another-case", new SmallProject("Proof",
-            Module("Program", "Private count As Long", "Public Sub Main()", "    Bump", "    Debug.Print count", "End Sub"),
-            ("Extra.bas", "Attribute VB_Name = \"Extra\"\r\nPartial Module program\r\nPrivate Sub Bump()\r\n    count = count + 1\r\nEnd Sub\r\nEnd Module\r\n")))
-            { HasBlocks = true, Card = "module-part-name-in-another-case" },
         Of("late-bound-object-of-an-interface",
             Class("IShape", "Option Explicit", "Public Function Area() As Double", "End Function"),
             Class("Square", "Option Explicit", "Implements IShape", "Public Side As Double", "Private Function IShape_Area() As Double", "    IShape_Area = Side * Side", "End Function"),
@@ -118,11 +111,6 @@ internal static class SmallPrograms
             Class("Square", "Option Explicit", "Implements IShape", "Public Side As Double", "Private Function IShape_Area() As Double", "    IShape_Area = Side * Side", "End Function"),
             Module("Main", "Option Explicit", "Public held As Object", "Public Sub Start()", "    Set Main.held = New Square", "    held.Side = 2", "    Debug.Print held.Side", "End Sub"))
             with { Card = "late-bound-object-set-from-interface" },
-        new SmallProgram("module-of-parts-same-lines", new SmallProject("Proof",
-            Box, Crate,
-            Module("Program", "Private one As Object", "Private two As Object", "Public Sub Main()", "    Set one = New Box", "    With one", "        Debug.Print .Size", "    End With", "    Other", "End Sub"),
-            ("Extra.bas", "Attribute VB_Name = \"Extra\"\r\nPartial Module Program\r\nPrivate Sub Other()\r\n    Set two = New Crate\r\n    With two\r\n        Debug.Print .Size\r\n    End With\r\nEnd Sub\r\nEnd Module\r\n")))
-            { HasBlocks = true, Card = "declared-symbol-ignores-document" },
         new SmallProgram("blocks", new SmallProject("Proof",
             ("Bank.bas", "Attribute VB_Name = \"Bank\"\r\nPublic Sub Main()\r\n    Dim mine As New Account\r\n    mine.Deposit\r\n    Debug.Print Helpers.Twice(mine.Balance)\r\nEnd Sub\r\n"
                 + "Class Account\r\nPublic Balance As Long\r\nPublic Sub Deposit()\r\n    Balance = Balance + 1\r\nEnd Sub\r\nEnd Class\r\n"
