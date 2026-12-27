@@ -47,6 +47,21 @@ file statement or a `FileSystem` member raise error `76` (RD-VBA addition). A fu
 > On Linux and macOS, a file or folder whose name contains `\` cannot be reached through the VBA file functions.
 
 
+## Wildcards
+
+`Dir` matches `*` and `?` in the last part of a pattern as Windows does, on every platform and whatever the case of the names (recorded in Excel).
+
+|Pattern|Matches|
+|---|---|
+|`a?.txt`|`a.txt` and `ab.txt`: a `?` before a dot may stand for no character|
+|`a*.*`|every name that starts with `a`, one with no extension included|
+|`*.`, `a*.`|names with no extension|
+|`a.txt.`|`a.txt`: a pattern with no wildcard loses a dot at its end, unless a file has exactly that name (possible on Linux and macOS)|
+|`*.txt.`, `a*.*.`|`*.txt`, `a*.*`: a dot at the end is dropped when another comes before it|
+|`...`|nothing|
+
+**RD-VBA differs from MS-VBA:** a file has no 8.3 short name, so `*.htm` does not match `long.html`, which **MS-VBA** on Windows finds by its short name.
+
 ## 6.1.2.5.1 Public Functions
 
 > [!NOTE]
