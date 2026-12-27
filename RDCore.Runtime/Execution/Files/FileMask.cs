@@ -21,7 +21,7 @@ internal static class FileMask
     public static string Read(IFileSystem files, string? directory, string path, string name)
     {
         var written = LastPart(path);
-        if (!written.EndsWith('.') || !written.AsSpan().ContainsAnyExcept('.'))
+        if (!written.EndsWith('.') || NamesNothing(path))
         {
             return name;
         }
@@ -29,6 +29,9 @@ internal static class FileMask
         var drops = written.AsSpan().IndexOfAny('*', '?') >= 0 ? written.AsSpan(0, written.Length - 1).Contains('.') : !Exists(files, directory, written);
         return drops ? written[..^1] : written;
     }
+
+    // a name without the dots at its end, as Windows' path functions leave it; dots alone are kept, being no mask otherwise.
+    public static string WithoutDotAtEnd(string name) => name.AsSpan().ContainsAnyExcept('.') ? name.TrimEnd('.') : name;
 
     // whether a directory has an entry of exactly this name, whatever its case.
     public static bool Exists(IFileSystem files, string? directory, string name)
