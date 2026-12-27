@@ -36,7 +36,8 @@ internal interface ISymbolSyncService
     /// gained can declare the type another one names. The first sync of a workspace defines each module once.</param>
     /// <param name="onlyAffected">Whether the code of a module is loaded again only when what changed since it was loaded can change what it means, which an
     /// edit of a module asks for; every module is defined again all the same. Every module's code is loaded when what the host holds is not known to be of
-    /// this workspace: after a sync that asked for every module and did not finish, a module taken out or supplied by the client, a host started again.</param>
+    /// this workspace: after a sync that asked for every module and did not finish, a module taken out or supplied by the client, a host started again.
+    /// It is loaded too, each time, in a project that references another one.</param>
     /// <returns>Whether the sync ran to its end: <c>false</c> when it was cancelled or failed as a whole. A module that failed by itself does not make it
     /// <c>false</c>: it is in <see cref="Unsynced"/>.</returns>
     Task<bool> SyncWorkspaceAsync(

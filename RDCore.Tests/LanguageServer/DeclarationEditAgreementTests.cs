@@ -444,10 +444,14 @@ internal sealed class EditedWorkspace : IDisposable
     private int _requests;
     private Func<int, Task>? _onRequest;
 
-    /// <summary>The modules whose code the host was asked to load, in order, since the last edit began.</summary>
+    /// <summary>
+    /// The modules whose code the host was asked to load, in order, since the last edit began.
+    /// </summary>
     public ConcurrentQueue<string> Loaded { get; } = new();
 
-    /// <summary>What the process allocated while the host loaded that code.</summary>
+    /// <summary>
+    /// What the process allocated while the host loaded that code.
+    /// </summary>
     public long CodeBytes { get; private set; }
 
     public IReadOnlyList<(string Name, string Text)> Texts => _modules;
@@ -523,7 +527,9 @@ internal sealed class EditedWorkspace : IDisposable
         return workspace;
     }
 
-    /// <summary>Gives a module another text, and waits until the host has what follows from it.</summary>
+    /// <summary>
+    /// Gives a module another text, and waits until the host has what follows from it.
+    /// </summary>
     /// <param name="name">The module.</param>
     /// <param name="text">Its text.</param>
     /// <param name="next">The text it is given while the first is still being brought to the host, once that many requests were sent.</param>
@@ -570,7 +576,9 @@ internal sealed class EditedWorkspace : IDisposable
         _onRequest = null;
     }
 
-    /// <summary>Has every module defined and loaded again, as a workspace that is loaded again is.</summary>
+    /// <summary>
+    /// Has every module defined and loaded again, as a workspace that is loaded again is.
+    /// </summary>
     public async Task LoadEveryModuleAsync()
     {
         Loaded.Clear();
@@ -590,7 +598,9 @@ internal sealed class EditedWorkspace : IDisposable
         while (refreshed != _lifecycle.WhenRefreshedAsync(uri));
     }
 
-    /// <summary>What the host says of the workspace: each module's model, what each module's code failed to load with, and what the program prints.</summary>
+    /// <summary>
+    /// What the host says of the workspace: each module's model, what each module's code failed to load with, and what the program prints.
+    /// </summary>
     public async Task<Dictionary<string, string>> AnswersAsync()
     {
         var answers = new Dictionary<string, string>();
