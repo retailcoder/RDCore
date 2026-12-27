@@ -39,7 +39,7 @@ namespace RDCore.Tests.LanguageServer;
 /// <remarks>
 /// The edits go through the document lifecycle and the symbol sync of the language server into the host's own handler, in memory. What was not loaded again is
 /// told by loading every module again, in the same host: nothing it says is to change. A new session is asked too, and it also tells what the host itself keeps
-/// of an edit: a name a module no longer declares is still bound by the others (card removed-name-still-bound).
+/// of an edit: a name a module no longer declares is still bound by the others.
 /// </remarks>
 [TestClass]
 public sealed class DeclarationEditAgreementTests
@@ -209,7 +209,7 @@ public sealed class DeclarationEditAgreementTests
 
     // seed 2 takes back Kinds.Extra, which Caller's own Extra is still said to hide.
     [TestMethod]
-    [Ignore("a name a module no longer declares is still bound by the others: card removed-name-still-bound")]
+    [Ignore("a name a module no longer declares is still bound by the others")]
     public Task AfterANameIsTakenBack_EveryModuleIsAsANewSessionHasIt() => AgreeAsync(2, edits: 3, withNew: true);
 
     [TestMethod]
