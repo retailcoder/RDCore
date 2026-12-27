@@ -51,7 +51,7 @@ public sealed class EditedModuleLifetimeTests
 
     // the end of an evaluation may run the test on its own stack, which holds what the evaluation was given until the test leaves it: yields, and collects
     // until every version is gone. A version that something holds is still there when the time is up, and the test fails.
-    private static async Task CollectAsync(List<WeakReference> older)
+    internal static async Task CollectAsync(List<WeakReference> older)
     {
         var waited = Stopwatch.StartNew();
         do

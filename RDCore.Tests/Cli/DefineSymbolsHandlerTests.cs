@@ -443,9 +443,8 @@ public sealed class DefineSymbolsHandlerTests
         _ = await DefineAgainAsync(handler, sessionModules: false, modules);
         _ = await DefineAgainAsync(handler, sessionModules: false, modules);
 
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
+        // a definition cancels the evaluation of the version before it and does not wait for it to stop: until it does, it holds what it evaluates.
+        await EditedModuleLifetimeTests.CollectAsync([first]);
 
         Assert.IsFalse(first.IsAlive);
         GC.KeepAlive(provider);
@@ -485,9 +484,7 @@ public sealed class DefineSymbolsHandlerTests
     {
         var (session, held) = await SessionLetGoOfAsync();
 
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
+        await EditedModuleLifetimeTests.CollectAsync([session]);
 
         Assert.IsFalse(session.IsAlive);
         CollectionAssert.AreEqual(new[] { "F", "M" }, held.Members.Select(member => member.Name).ToArray(), "the type that was kept");
