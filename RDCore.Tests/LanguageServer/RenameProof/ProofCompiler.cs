@@ -128,7 +128,7 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
         Took("parse and bind", watch);
         foreach (var definition in SessionDefinitions.Of(workspace.RootUri, own, resolver, scope, replace: true, referenced))
         {
-            var written = definition.Module.Documents.Select(document => FileOf(files, document)).ToArray();
+            var written = DocumentsOf(definition.Module).Select(document => FileOf(files, document)).ToArray();
             var isCode = definition.Phase is SessionDefinitionPhase.Code;
             if (isCode && codeOf is not null && !written.Any(codeOf.Contains))
             {
@@ -176,6 +176,9 @@ internal sealed class ProofCompiler(ILibrarySource libraries)
 
         return files;
     }
+
+    /// <summary>The file a module is written in; none for a module that has no file of its own.</summary>
+    public static IReadOnlyList<Uri> DocumentsOf(ParsedModule module) => module.Document is { } document ? [document] : [];
 
     /// <summary>The file at an address, a block's of the file included; -1 for none of the program's.</summary>
     public static int FileOf(IReadOnlyDictionary<string, int> files, Uri? document)

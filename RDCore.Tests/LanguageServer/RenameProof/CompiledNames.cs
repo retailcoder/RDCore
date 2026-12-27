@@ -56,7 +56,7 @@ internal sealed class CompiledNames
 
         MarkDeadBranches();
         Declare();
-        foreach (var module in compiled.Modules.Where(module => module.Documents.Any(IsLoaded)))
+        foreach (var module in compiled.Modules.Where(module => ProofCompiler.DocumentsOf(module).Any(IsLoaded)))
         {
             ReadNodes(module);
         }
@@ -135,13 +135,13 @@ internal sealed class CompiledNames
         {
             if (_symbols.TryGetModule(module.Uri, out var symbol))
             {
-                Add(symbol, module.Documents);
+                Add(symbol, ProofCompiler.DocumentsOf(module));
             }
 
             var declared = scopes.TryGetScope(module.Uri, out var scope) ? scope.Declarations : _symbols.DeclaredIn(module.Uri);
             foreach (var member in declared.ToList())
             {
-                AddWithMembers(scopes, member, module.Documents);
+                AddWithMembers(scopes, member, ProofCompiler.DocumentsOf(module));
             }
         }
     }
@@ -424,7 +424,7 @@ internal sealed class CompiledNames
             return;
         }
 
-        foreach (var document in module.Documents)
+        foreach (var document in ProofCompiler.DocumentsOf(module))
         {
             var file = ProofCompiler.FileOf(_files, document);
             if (file < 0)
