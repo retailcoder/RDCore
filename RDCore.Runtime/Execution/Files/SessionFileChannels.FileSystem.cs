@@ -217,10 +217,6 @@ internal sealed partial class SessionFileChannels
         return found;
     }
 
-    // Kill's mask, matched as it is written: * is any run of characters and ? any one, whatever their case; *.* is anything.
-    private static bool Matches(string name, string mask)
-        => mask is "*" or "*.*" || System.IO.Enumeration.FileSystemName.MatchesWin32Expression(mask, name, ignoreCase: true);
-
     // the directory a pattern is in, and the mask of the names in it: a pattern ending in a separator is everything in the directory, and no pattern at all
     // is everything in the current one (D04, D07).
     private bool TrySplit(string pattern, out string directory, out string mask)
@@ -358,7 +354,10 @@ internal sealed partial class SessionFileChannels
             return VBRuntimeErrorId.FileNotFound.ToCode();
         }
 
-        var files = Entries(directory, entry => Matches(entry, mask), VBFileAttribute.VBNormal).Select(match => fileSystem.Path.Combine(directory, match)).ToList();
+        // unlike Dir, Kill drops the dot at the end before matching, on every platform (recorded in Excel): *. is *. A name a file has exactly is that file.
+        var exact = !HasWildcard(mask) && FileMask.Exists(fileSystem, directory, mask);
+        var matches = FileMask.Of(exact ? mask : FileMask.WithoutDotAtEnd(mask));
+        var files = Entries(directory, matches, VBFileAttribute.VBNormal).Select(match => fileSystem.Path.Combine(directory, match)).ToList();
         if (files.Count == 0)
         {
             return VBRuntimeErrorId.FileNotFound.ToCode();
