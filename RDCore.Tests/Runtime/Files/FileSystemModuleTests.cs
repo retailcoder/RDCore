@@ -65,6 +65,82 @@ public sealed class FileSystemModuleTests
     [DataRow("sub/,sub/x.txt", "P Dir(\"/ws/sub/\") ;; P Dir(\"/ws/sub/*.*\") ;; P Dir(\"/ws/sub/X.TXT\")", "x.txt|x.txt|x.txt|", DisplayName = "in a directory")]
     public void Dir_IsTheNamesThatMatch(string files, string body, string expected) => AssertPrinted(expected, files, body);
 
+    private const string Five = "a.txt,ab.txt,abc.txt,anoext,long.html";
+
+    // prints every name Dir gives for a mask, in brackets.
+    private static string Listing(string mask)
+        => $"s = \"\" ;; f = Dir(\"{mask}\") ;; Do While f <> \"\" ;; s = s & f & \" \" ;; f = Dir ;; Loop ;; P \"[\" & RTrim(s) & \"]\"";
+
+    // Excel (R5F5), but *.htm, which it matched by a short name. A relative mask is one a path function rewrites.
+    [TestMethod]
+    [DataRow("a?.txt", "[a.txt ab.txt]|")]
+    [DataRow("a??.txt", "[a.txt ab.txt abc.txt]|")]
+    [DataRow("a*.*", "[a.txt ab.txt abc.txt anoext]|")]
+    [DataRow("*.", "[anoext]|")]
+    [DataRow("a*.", "[anoext]|")]
+    [DataRow("/ws/*.", "[anoext]|")]
+    [DataRow("*.*", "[a.txt ab.txt abc.txt anoext long.html]|")]
+    [DataRow("?", "[]|")]
+    [DataRow("a.txt.", "[a.txt]|")]
+    [DataRow("*.htm", "[]|")]
+    public void Dir_MatchesWildcards_AsExcelDoes(string mask, string expected)
+        => AssertPrinted(expected, Five, $"Dim f As String, s As String ;; {Listing(mask)}");
+
+    // Kill does not match as Dir does: these are what it deletes on Windows, whose path functions drop the dot at the end of a relative path.
+    [TestMethod]
+    [DataRow("*.", "0|[]|")]
+    [DataRow("a*.", "0|[long.html]|")]
+    [DataRow("a?.txt", "0|[a.txt abc.txt anoext long.html]|")]
+    [DataRow("a??.txt", "0|[a.txt ab.txt anoext long.html]|")]
+    [DataRow("a*.*", "0|[anoext long.html]|")]
+    [DataRow("a.txt.", "0|[ab.txt abc.txt anoext long.html]|")]
+    [DataRow("anoext.", "0|[a.txt ab.txt abc.txt long.html]|")]
+    [DataRow("?", "53|[a.txt ab.txt abc.txt anoext long.html]|")]
+    [DataRow("*.htm", "53|[a.txt ab.txt abc.txt anoext long.html]|")]
+    [DataRow("zz*.", "53|[a.txt ab.txt abc.txt anoext long.html]|")]
+    public void Kill_DeletesItsMatches(string mask, string expected)
+    {
+        if (mask.EndsWith('.') && !OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows' path functions drop the dot at the end");
+        }
+
+        AssertPrinted(expected, Five, $"Dim f As String, s As String ;; Err.Clear ;; Kill \"{mask}\" ;; P Err.Number ;; {Listing("*")}");
+    }
+
+    // a full path keeps the dot at the end of DeleteFile's mask, which then finds nothing.
+    [TestMethod]
+    [DataRow("/ws/*.", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
+    [DataRow("/ws/a*.", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
+    [DataRow("/ws/a?.txt", "", "a.txt abc.txt anoext long.html")]
+    [DataRow("/ws/a??.txt", "", "a.txt ab.txt anoext long.html")]
+    [DataRow("/ws/a*.*", "", "anoext long.html")]
+    [DataRow("a.txt.", "", "ab.txt abc.txt anoext long.html")]
+    [DataRow("/ws/?", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
+    [DataRow("/ws/*.htm", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
+    public void DeleteFile_DeletesItsMatches(string spec, string error, string left)
+    {
+        if (spec == "a.txt." && !OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows' path functions drop the dot at the end");
+        }
+
+        var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>(), currentDirectory: new MockFileSystem().Path.GetFullPath(Root));
+        foreach (var name in Five.Split(','))
+        {
+            fileSystem.AddFile($"{Root}/{name}", new MockFileData(name));
+        }
+
+        var (session, _) = RuntimeSourceHarness.Run(fileSystem, [], new RuntimeOutputBuffer(), standardLibrary: true, []);
+        var scripting = RDCore.Runtime.Execution.External.Scripting.ScriptingFileSystem.Of(session)!;
+        var given = spec.StartsWith('/') ? fileSystem.Path.GetFullPath(Root) + fileSystem.Path.DirectorySeparatorChar + spec[(Root.Length + 1)..] : spec;
+
+        var raised = scripting.DeleteFile(given, force: false);
+
+        Assert.AreEqual(error, raised?.ToString() ?? string.Empty);
+        Assert.AreEqual(left, string.Join(" ", fileSystem.Directory.GetFiles(Root).Select(fileSystem.Path.GetFileName).Order(StringComparer.Ordinal)));
+    }
+
     // D06: a hidden file only with vbHidden.
     [TestMethod]
     public void Dir_OfAHiddenFile_IsOnlyWithvbHidden()
