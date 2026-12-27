@@ -1,5 +1,4 @@
 using System.IO.Abstractions;
-using System.IO.Enumeration;
 using System.Text;
 using RDCore.Runtime.Execution.Files;
 using RDCore.Runtime.LanguageCore.Errors;
@@ -277,13 +276,15 @@ internal sealed class ScriptingFileSystem
         return Attempt(() => Files.Directory.CreateDirectory(made));
     }
 
-    // the files or the folders a specification names: itself, or what the wildcards of its last part match in its folder, in the order of their names.
-    private List<string> Matching(string native, bool folders)
+    // the files or the folders a specification names: itself, or what the wildcards of its last part match in its folder, in the order of their names. The
+    // mask is the one written, as Dir's: with no wildcard, a dot at its end is not part of the name (recorded in Excel).
+    private List<string> Matching(string spec, string native, bool folders)
     {
-        var mask = Files.Path.GetFileName(native);
+        var mask = FileMask.AsWritten(spec, Files.Path.GetFileName(native));
         if (!HasWildcard(mask))
         {
-            return (folders ? Files.Directory.Exists(native) : Files.File.Exists(native)) ? [Full(native)] : [];
+            var named = FileMask.WithoutDotAtEnd(native);
+            return (folders ? Files.Directory.Exists(named) : Files.File.Exists(named)) ? [Full(named)] : [];
         }
 
         if (Files.Path.GetDirectoryName(Files.Path.GetFullPath(native)) is not { } directory || !Files.Directory.Exists(directory))
@@ -292,7 +293,8 @@ internal sealed class ScriptingFileSystem
         }
 
         var found = folders ? Files.Directory.EnumerateDirectories(directory) : Files.Directory.EnumerateFiles(directory);
-        return [.. found.Where(entry => FileSystemName.MatchesWin32Expression(mask, Files.Path.GetFileName(entry), ignoreCase: true))
+        var matches = FileMask.Of(mask);
+        return [.. found.Where(entry => matches(Files.Path.GetFileName(entry)))
             .Order(StringComparer.OrdinalIgnoreCase)];
     }
 
@@ -304,7 +306,7 @@ internal sealed class ScriptingFileSystem
             return VBRuntimeErrorId.PathNotFound;
         }
 
-        var matched = Matching(native, folders: false);
+        var matched = Matching(spec, native, folders: false);
         if (matched.Count == 0)
         {
             return VBRuntimeErrorId.FileNotFound;
@@ -328,7 +330,7 @@ internal sealed class ScriptingFileSystem
             return VBRuntimeErrorId.PathNotFound;
         }
 
-        var matched = Matching(native, folders: true);
+        var matched = Matching(spec, native, folders: true);
         if (matched.Count == 0)
         {
             return VBRuntimeErrorId.PathNotFound;
@@ -387,7 +389,7 @@ internal sealed class ScriptingFileSystem
             return VBRuntimeErrorId.PathNotFound;
         }
 
-        var matched = Matching(from, folders);
+        var matched = Matching(source, from, folders);
         if (matched.Count == 0)
         {
             return folders ? VBRuntimeErrorId.PathNotFound : VBRuntimeErrorId.FileNotFound;

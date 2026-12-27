@@ -86,45 +86,42 @@ public sealed class FileSystemModuleTests
     public void Dir_MatchesWildcards_AsExcelDoes(string mask, string expected)
         => AssertPrinted(expected, Five, $"Dim f As String, s As String ;; {Listing(mask)}");
 
-    // Kill does not match as Dir does: these are what it deletes on Windows, whose path functions drop the dot at the end of a relative path.
+    // Excel (R5F5, KW1), but *.htm: Kill drops a dot at the end of its mask, on every platform.
     [TestMethod]
     [DataRow("*.", "0|[]|")]
     [DataRow("a*.", "0|[long.html]|")]
-    [DataRow("a?.txt", "0|[a.txt abc.txt anoext long.html]|")]
-    [DataRow("a??.txt", "0|[a.txt ab.txt anoext long.html]|")]
-    [DataRow("a*.*", "0|[anoext long.html]|")]
+    [DataRow("/ws/*.", "0|[]|")]
+    [DataRow("a?.txt", "0|[abc.txt anoext long.html]|")]
+    [DataRow("a??.txt", "0|[anoext long.html]|")]
+    [DataRow("a*.*", "0|[long.html]|")]
     [DataRow("a.txt.", "0|[ab.txt abc.txt anoext long.html]|")]
     [DataRow("anoext.", "0|[a.txt ab.txt abc.txt long.html]|")]
     [DataRow("?", "53|[a.txt ab.txt abc.txt anoext long.html]|")]
     [DataRow("*.htm", "53|[a.txt ab.txt abc.txt anoext long.html]|")]
     [DataRow("zz*.", "53|[a.txt ab.txt abc.txt anoext long.html]|")]
     public void Kill_DeletesItsMatches(string mask, string expected)
-    {
-        if (mask.EndsWith('.') && !OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Windows' path functions drop the dot at the end");
-        }
+        => AssertPrinted(expected, Five, $"Dim f As String, s As String ;; Err.Clear ;; Kill \"{mask}\" ;; P Err.Number ;; {Listing("*")}");
 
-        AssertPrinted(expected, Five, $"Dim f As String, s As String ;; Err.Clear ;; Kill \"{mask}\" ;; P Err.Number ;; {Listing("*")}");
-    }
-
-    // a full path keeps the dot at the end of DeleteFile's mask, which then finds nothing.
+    // dots alone are not a name with a dot at its end: dropping them would leave no mask, which translates to every name. The path is full, so the in-memory
+    // file system keeps them.
     [TestMethod]
-    [DataRow("/ws/*.", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
-    [DataRow("/ws/a*.", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
-    [DataRow("/ws/a?.txt", "", "a.txt abc.txt anoext long.html")]
-    [DataRow("/ws/a??.txt", "", "a.txt ab.txt anoext long.html")]
-    [DataRow("/ws/a*.*", "", "anoext long.html")]
-    [DataRow("a.txt.", "", "ab.txt abc.txt anoext long.html")]
+    public void Kill_OfAFullPathEndingInDotsAlone_FindsNothing()
+        => AssertPrinted("53|[a.txt ab.txt abc.txt anoext long.html]|", Five,
+            $"Dim f As String, s As String ;; Err.Clear ;; Kill CurDir & \"\\...\" ;; P Err.Number ;; {Listing("*")}");
+
+    // Excel (KW2), but *.htm and ?: DeleteFile matches as Dir does. Excel raised nothing for ?, where RDCore raises 53 as before. a??.txt is as Kill's.
+    [TestMethod]
+    [DataRow("/ws/*.", "", "a.txt ab.txt abc.txt long.html")]
+    [DataRow("/ws/a*.", "", "a.txt ab.txt abc.txt long.html")]
+    [DataRow("*.", "", "a.txt ab.txt abc.txt long.html")]
+    [DataRow("/ws/a?.txt", "", "abc.txt anoext long.html")]
+    [DataRow("/ws/a??.txt", "", "anoext long.html")]
+    [DataRow("/ws/a*.*", "", "long.html")]
+    [DataRow("/ws/a.txt.", "", "ab.txt abc.txt anoext long.html")]
     [DataRow("/ws/?", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
     [DataRow("/ws/*.htm", "FileNotFound", "a.txt ab.txt abc.txt anoext long.html")]
     public void DeleteFile_DeletesItsMatches(string spec, string error, string left)
     {
-        if (spec == "a.txt." && !OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("Windows' path functions drop the dot at the end");
-        }
-
         var fileSystem = new MockFileSystem(new Dictionary<string, MockFileData>(), currentDirectory: new MockFileSystem().Path.GetFullPath(Root));
         foreach (var name in Five.Split(','))
         {
