@@ -45,6 +45,7 @@ namespace RDCore.Tests.LanguageServer;
 public sealed class DeclarationEditAgreementTests
 {
     // each edit is made when it is drawn, and taken back when it is drawn again; each is of its own words, so that any set of them can be made at once.
+    // the rows that compare with a new session draw from the first ones only (ComparedWithANewSession), so that an edit added here changes none of them.
     internal static readonly (string Module, string Old, string New)[] Edits =
     [
         ("Kinds", "Base As Long = 4", "Base As Long = 5"),
@@ -75,7 +76,16 @@ public sealed class DeclarationEditAgreementTests
         ("Program", "' a constant here", "Private Const Base As Long = 100"),
         ("Circle", "Private mRadius As Long", "Private mFirst As Date\r\nPublic Sub First()\r\nEnd Sub\r\nPrivate mRadius As Long"),
         ("Watcher", "Private WithEvents mCircle As Circle", "Private mBefore As String\r\nPrivate WithEvents mCircle As Circle"),
+        ("Native", "ByVal Shade As Color", "ByRef Shade As Color"),
+        ("Native", "Optional ByVal Count As Long", "Optional ByVal Unit As Long, Optional ByVal Count As Long"),
+        ("Records", "Option Explicit", "Option Explicit\r\nOption Base 1"),
+        ("Records", "Public Grid(1 To Twice)", "Public Tag As String * Base\r\nPublic Grid(1 To Twice)"),
+        ("Kinds", "Option Explicit", "Option Explicit\r\nDefInt A-C"),
+        ("Kinds", "Public Enum Color", "Public Enum [Color]"),
+        ("Circle", "Public Property Let Radius", "Friend Property Let Radius"),
     ];
+
+    private const int ComparedWithANewSession = 26;
 
     internal static readonly (string Name, string Text)[] Modules =
     [
@@ -331,18 +341,19 @@ public sealed class DeclarationEditAgreementTests
     private static async Task AgreeAsync(int seed, int edits, bool withNew)
     {
         var random = new Random(seed);
+        var drawn = withNew ? ComparedWithANewSession : Edits.Length;
         using var workspace = await EditedWorkspace.OpenAsync(Modules);
         var made = new SortedSet<int>();
         var said = new List<string>();
         for (var step = 0; step < edits; step++)
         {
-            var edit = random.Next(Edits.Length);
+            var edit = random.Next(drawn);
             var module = Edits[edit].Module;
             Toggle(edit);
             var text = TextOf(module, made);
 
             // one edit in three is followed by another of the same module while the others are being defined and loaded against it, which stops that.
-            var same = Enumerable.Range(0, Edits.Length).Where(other => Edits[other].Module == module).ToArray();
+            var same = Enumerable.Range(0, drawn).Where(other => Edits[other].Module == module).ToArray();
             string? next = null;
             var after = 0;
             if (random.Next(3) == 0)
