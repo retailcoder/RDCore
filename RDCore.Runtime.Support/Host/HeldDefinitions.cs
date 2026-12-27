@@ -370,7 +370,9 @@ internal static class HeldDefinitions
             var modules = requests.Select(request => request.Module).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var errors = requests.Select(request => request.LoadedAs).Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(name => name, _ => new List<string>(), StringComparer.OrdinalIgnoreCase);
-            foreach (var request in requests)
+            // code is loaded among what every module declares now, as the session was sent it: a module whose code was not sent again when the others were
+            // defined again has the older request, and nothing loads it after them. Those of one kind keep the order they came in.
+            foreach (var request in requests.OrderBy(request => request.LoadsCode))
             {
                 errors[request.LoadedAs].AddRange(request.Again());
             }
