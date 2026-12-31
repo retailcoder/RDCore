@@ -40,13 +40,6 @@ internal static class RDFormsUserForm
             {
                 throw new AutomationException(ClassNotRegistered, Message(ExternalMessages.UserFormActiveXControl, form, unmodelled.Name));
             }
-
-            // the option buttons of a container are one group in RDForms: several names in one container, or a name on some of them only, are several groups.
-            if (container.Contents.Where(control => ReferenceEquals(control.Class, ComponentClasses.OptionButton))
-                .Select(GroupNameOf).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
-            {
-                throw new AutomationException(ClassNotRegistered, Message(ExternalMessages.UserFormGroupNames, form, container.Name));
-            }
         }
     }
 
@@ -61,9 +54,6 @@ internal static class RDFormsUserForm
             throw new AutomationException(Failed, Message(ExternalMessages.FormStateUnreadable, form.Name, exception.Message));
         }
     }
-
-    private static string GroupNameOf(ComponentInstance button)
-        => button.UnmodelledProperties.FirstOrDefault(property => property.Name.Equals("GroupName", StringComparison.OrdinalIgnoreCase))?.Text ?? string.Empty;
 
     private static string Message(string format, params object[] arguments) => string.Format(CultureInfo.CurrentCulture, format, arguments);
 

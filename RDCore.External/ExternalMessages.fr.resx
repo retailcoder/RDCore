@@ -54,9 +54,6 @@
   <data name="UserFormActiveXControl" xml:space="preserve">
     <value>Le formulaire « {0} » ne peut pas être chargé : RDForms n'héberge pas son contrôle « {1} », un contrôle ActiveX. Réglez Forms:MSForms à Native pour que Microsoft Forms héberge le formulaire, sous Windows.</value>
   </data>
-  <data name="UserFormGroupNames" xml:space="preserve">
-    <value>Le formulaire « {0} » ne peut pas être chargé : les boutons d'option de « {1} » ont des valeurs de GroupName différentes, et RDForms en ferait un seul groupe. Réglez Forms:MSForms à Native pour que Microsoft Forms héberge le formulaire, sous Windows.</value>
-  </data>
   <data name="FormStateUnreadable" xml:space="preserve">
     <value>Le formulaire « {0} » n'a pas pu être chargé à partir de l'état de son concepteur : {1}</value>
   </data>

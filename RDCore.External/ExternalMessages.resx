@@ -54,9 +54,6 @@
   <data name="UserFormActiveXControl" xml:space="preserve">
     <value>The form '{0}' cannot be loaded: RDForms does not host its control '{1}', an ActiveX control. Set Forms:MSForms to Native to have Microsoft Forms host the form, on Windows.</value>
   </data>
-  <data name="UserFormGroupNames" xml:space="preserve">
-    <value>The form '{0}' cannot be loaded: the option buttons of '{1}' have different GroupName values, and RDForms would make one group of them. Set Forms:MSForms to Native to have Microsoft Forms host the form, on Windows.</value>
-  </data>
   <data name="FormStateUnreadable" xml:space="preserve">
     <value>The form '{0}' could not be loaded from its designer's state: {1}</value>
   </data>

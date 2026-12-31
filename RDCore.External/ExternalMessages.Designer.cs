@@ -151,15 +151,6 @@ namespace RDCore.External {
         }
 
         /// <summary>
-        ///   Looks up a localized string for UserFormGroupNames.
-        /// </summary>
-        internal static string UserFormGroupNames {
-            get {
-                return ResourceManager.GetString("UserFormGroupNames", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to Forms cannot be hosted on this platform: Microsoft Forms is a Windows library..
         /// </summary>
         internal static string FormsUnavailable {
