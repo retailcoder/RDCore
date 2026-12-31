@@ -1,7 +1,10 @@
 using NSubstitute;
+using RDCore.External;
 using RDCore.External.Automation;
+using RDCore.External.Client;
 using RDCore.External.Forms;
 using RDCore.External.Forms.RDForms;
+using RDCore.External.Native;
 using RDCore.Forms.Xaml;
 using RDCore.SDK.Runtime.Abstract.Execution;
 using RDCore.SDK.Runtime.Stdole;
@@ -10,7 +13,9 @@ using RDCore.SDK.Workspace.Forms;
 using RDCore.Tests.Cli;
 using RDCore.Tests.Runtime.Pictures;
 using RDCore.Tests.Workspace.Forms;
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Reflection;
 
 namespace RDCore.Tests.External;
 
@@ -145,6 +150,57 @@ public sealed class ControlsItemsInRDFormsTests
         finally
         {
             host.Destroy(form);
+        }
+    }
+
+    // an external host holds what it hands over until the session lets go of it, and the form with its collection: a program that makes forms would keep them all.
+    [TestMethod]
+    [DataRow(FormDesignerKind.MSForms)]
+    [DataRow(FormDesignerKind.VisualBasic6)]
+    [DataRow(FormDesignerKind.RDForms)]
+    public async Task AFormsControls_AreHeldAsLongAsTheForm_AndLetGoOfWithIt(FormDesignerKind kind)
+    {
+        var (automation, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance,
+            new FormsOptions { MSForms = MicrosoftFormsHost.RDForms, Headless = true });
+        var released = new ConcurrentQueue<object>();
+        using var external = ExternalHosts.InThisProcess(Releases.Of(automation, released), forms);
+        var servers = new RemoteAutomationServer(external);
+        var (form, libraries, language) = Of(kind);
+        string[] printed = [];
+        await ModuleWorkspace.InspectAsync([], UserFormInRDFormsTests.Program(
+            "Dim f As View", "Set f = New View", "Debug.Print Len(f.Caption) > 0", "Unload f", "Set f = Nothing"), (_, result, _) =>
+        {
+            printed = [.. result.Output.Select(line => line.Trim()), result.ErrorMessage ?? ""];
+            return Task.CompletedTask;
+        }, libraries: libraries with { Outside = new ExternalWorld(servers, UnavailableNativeLibraryHost.Instance) { Forms = servers, Host = external } },
+            language: language, forms: [form]);
+
+        Assert.AreEqual("True", string.Join(" ", printed).Trim());
+        Assert.AreEqual(1, released.OfType<RDFormsControls>().Count(), "the form's Controls, let go of");
+    }
+
+    // an automation server that says what is let go of.
+    public class Releases : DispatchProxy
+    {
+        private IAutomationServer _server = null!;
+        private ConcurrentQueue<object> _released = null!;
+
+        internal static IAutomationServer Of(IAutomationServer server, ConcurrentQueue<object> released)
+        {
+            var proxy = Create<IAutomationServer, Releases>();
+            ((Releases)(object)proxy)._server = server;
+            ((Releases)(object)proxy)._released = released;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? arguments)
+        {
+            if (method!.Name == "Release")
+            {
+                _released.Enqueue(arguments![0]!);
+            }
+
+            return method.Invoke(_server, BindingFlags.DoNotWrapExceptions, null, arguments, null);
         }
     }
 
