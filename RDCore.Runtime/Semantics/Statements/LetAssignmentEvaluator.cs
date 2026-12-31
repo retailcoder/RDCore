@@ -698,7 +698,7 @@ public sealed class LetAssignmentEvaluator(
     /// after the bang as its argument, as <c>d("Key") = value</c> does (<strong>MS-VBAL §5.6.14</strong>).
     /// </summary>
     /// <remarks>
-    /// What is no object is error 424, <c>Nothing</c> is error 91, and an object with no default member that can be assigned is error 438, as they are read.
+    /// As when it is read: a value that isn't an object is error 424, <c>Nothing</c> is error 91, and an object with no default member to assign is error 438.
     /// </remarks>
     /// <param name="session">The session the object lives in.</param>
     /// <param name="context">The scope of the assignment, and the object of the <c>With</c> block an access written with no owner is of.</param>

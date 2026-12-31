@@ -92,7 +92,7 @@ internal static class RDFormsUserForm
         return new(sides[0], sides[1], sides[2], sides[3]);
     }
 
-    // sets the sides that are given another value than they read, in points, and leaves the others as they are: a side of the designer's that is no whole number
+    // sets the sides that are given another value than they read, in points, and leaves the others as they are: a side of the designer's that isn't a whole number
     // of pixels is not rounded by it. A negative width or height is ignored, and a side that no pixel coordinate holds is an overflow (rows of FormSizeTests).
     // One Resize for a new size in pixels, once the sides are as given.
     public static void SetBounds(RDFormsForm form, FormBounds bounds)
