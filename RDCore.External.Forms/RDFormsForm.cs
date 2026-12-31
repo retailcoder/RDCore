@@ -5,6 +5,7 @@ using RDCore.Forms.Avalonia.Rendering;
 using RDCore.Forms.Menus;
 using RDCore.Forms.Model;
 using RDCore.Forms.Porting;
+using RDCore.SDK.Runtime;
 using Model = RDCore.Forms.Model;
 
 namespace RDCore.External.Forms.RDForms;
@@ -33,15 +34,17 @@ internal sealed class RDFormsForm : IComponentEventSink
     private readonly Dictionary<ComponentInstance, IAutomationEventSink> _sinks = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, RDFormsArray> _arrays = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, IAutomationEventSink> _arraySinks = new(ReferenceEqualityComparer.Instance);
+    private readonly ILetCoercion _letCoercion;
     private DispatcherFrame? _modal;
 
     // `program` is the RDForms program of the form's own program: another program's window taking the activation raises nothing on this one.
-    public RDFormsForm(Model.FormDefinition model, CodeUnit unit, RDFormsProgram program)
+    public RDFormsForm(Model.FormDefinition model, CodeUnit unit, RDFormsProgram program, ILetCoercion letCoercion)
     {
         Model = model;
         Unit = unit;
         Program = program;
-        Window = new RDFormsFormWindow(model) { UnloadRequestHandler = AskToUnload, Program = program };
+        _letCoercion = letCoercion;
+        Window = new RDFormsFormWindow(model, letCoercion) { UnloadRequestHandler = AskToUnload, Program = program };
         ShowCommonDialog = Window.ShowCommonDialogAsync;
         RDFormsControl.SetEventSink(Window, this);
         Handle = HandleOf(model.Root);
@@ -250,7 +253,7 @@ internal sealed class RDFormsForm : IComponentEventSink
         RDFormsUI.Raise(sink, name, raised, Program);
         for (var index = 0; index < arguments.Length; index++)
         {
-            arguments[index] = RDFormsValues.FromNeutral(raised[first + index], arguments[index]);
+            arguments[index] = RDFormsValues.FromNeutral(raised[first + index], arguments[index], _letCoercion);
         }
     }
 

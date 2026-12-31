@@ -396,6 +396,8 @@ public sealed class EnvironmentSessionProvider(
         SessionApplication.Of(_session).Runs(project.Name, SessionFolderOf(workspaceRoot) ?? string.Empty);
         // its forms' windows are an application named as App.Title is, the project's name until the program assigns another.
         Outside.Forms.ApplicationName = SessionApplication.Of(_session).Title;
+        // and its forms read and write numbers and dates as its own code does.
+        Outside.Forms.RegionalSettings = _session.Environment.Regional;
         // and its forms keep the system's theme as the project says, until the program says otherwise: the host knows it before it makes the first one.
         SessionApplication.Of(_session).KeepSystemTheme = project.KeepSystemTheme;
         Outside.Forms.KeepSystemTheme = project.KeepSystemTheme;
