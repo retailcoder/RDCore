@@ -59,7 +59,7 @@ internal sealed class ProgramOutput(IFileSystem fileSystem, string runtimeFolder
     private static readonly EnumerationOptions EveryEntry = new() { AttributesToSkip = 0, IgnoreInaccessible = true };
 
     // the program's executable, or null when no host was given; and the license documents the folder lacks, having none to copy. A program whose project has
-    // no Visual Basic 6.0 form (hostsForms) runs on nothing of RDForms: its folder holds none of it, nor what an earlier build of the folder copied of it.
+    // no form (hostsForms) runs on nothing of RDForms: its folder holds none of it, nor what an earlier build of the folder copied of it.
     public (string? Executable, IReadOnlyList<string> Lacking) Write(string folder, string program, byte[] assembly, byte[] pdb, string? host, string runtime,
         IReadOnlyList<LibraryDescription> libraries, bool hostsForms)
     {

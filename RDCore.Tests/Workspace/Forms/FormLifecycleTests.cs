@@ -7,9 +7,9 @@ using RDCore.Tests.Runtime.Libraries;
 namespace RDCore.Tests.Workspace.Forms;
 
 /// <summary>
-/// A UserForm's lifecycle, as MS-VBA has it (observed in Excel): what loads a form, what <c>Unload</c> does - its
-/// <c>QueryClose</c>, its <c>Terminate</c>, the object it leaves - and its default instance, made again after it is unloaded. None of it needs the form's window:
-/// these run on a platform that hosts no forms, and so on any.
+/// A UserForm's lifecycle, as MS-VBA has it (observed): what loads a form, what <c>Unload</c> does (its
+/// <c>QueryClose</c>, its <c>Terminate</c>, the object it leaves) and its default instance, made again after it is unloaded. Each row runs twice, on any
+/// platform: on one that hosts no forms, as none of it needs the form's window, and on RDForms, with a window made as the form loads.
 /// </summary>
 [TestClass]
 [TestCategory(TestCategories.Slow)]
@@ -18,7 +18,9 @@ public sealed class FormLifecycleTests
 {
     private static ILibrarySource Shipped => ShippedLibrariesTests.Platform;
 
-    private static ModuleWorkspace.WorkspaceLibraries Libraries => new(["MSForms"], Shipped, Outside: RDCore.External.ExternalWorld.None);
+    // a platform that hosts no forms, or RDForms.
+    private static ModuleWorkspace.WorkspaceLibraries Libraries(UserFormHost host)
+        => new(["MSForms"], Shipped, Outside: host == UserFormHost.RDForms ? HostedUserForms.On(host).World : RDCore.External.ExternalWorld.None);
 
     // a form with no controls, whose event procedures print the events, as s41's LifeForm logs them
     private static readonly FormDescriptor Designer = new(
@@ -47,48 +49,54 @@ public sealed class FormLifecycleTests
             .. more,
             string.Empty]);
 
-    private static Task<string[]> RunWithFormAsync(string form, params string[] body)
+    // on RDForms the form makes its window as it is loaded: the lifecycle is then the one of a form that has a window.
+    private static string OnHost(UserFormHost host, string form) => host == UserFormHost.RDForms
+        ? form.Replace("Private Sub UserForm_Initialize()", $"Private Sub UserForm_Initialize()\r\n{HostedUserForms.MakeWindow}", StringComparison.Ordinal)
+        : form;
+
+    private static Task<string[]> RunWithFormAsync(UserFormHost host, string form, params string[] body)
         => ModuleWorkspace.RunAsync(
             [],
             $"Attribute VB_Name = \"Program\"\r\nPublic CancelClose As Boolean\r\nPublic Sub Main()\r\n{string.Join("\r\n", body)}\r\nEnd Sub\r\n",
-            Libraries,
-            [("LifeForm", form, Designer)]);
+            Libraries(host),
+            [("LifeForm", OnHost(host, form), Designer)]);
 
-    private static Task<string[]> RunAsync(params string[] body) => RunWithFormAsync(LifeForm(), body);
+    private static Task<string[]> RunAsync(UserFormHost host, params string[] body) => RunWithFormAsync(host, LifeForm(), body);
 
     [TestMethod]
-    [DataRow(new[] { "LifeForm.Touch", "Debug.Print LifeForm.Counter" }, new[] { "Initialize", "1" },
+    [WindowlessRow(new[] { "LifeForm.Touch", "Debug.Print LifeForm.Counter" }, new[] { "Initialize", "1" },
         DisplayName = "a member of its code loads the default instance")]
-    [DataRow(new[] { "Dim f As LifeForm", "Debug.Print TypeName(f)" }, new[] { "Nothing" }, DisplayName = "a variable of its class loads nothing")]
-    [DataRow(new[] { "Dim f As LifeForm", "Set f = New LifeForm", "Debug.Print \"made\"" }, new[] { "Initialize", "made", "Terminate" },
+    [WindowlessRow(new[] { "Dim f As LifeForm", "Debug.Print TypeName(f)" }, new[] { "Nothing" }, DisplayName = "a variable of its class loads nothing")]
+    [WindowlessRow(new[] { "Dim f As LifeForm", "Set f = New LifeForm", "Debug.Print \"made\"" }, new[] { "Initialize", "made", "Terminate" },
         DisplayName = "New loads it at once (and the variable going out of scope lets it go)")]
-    public async Task WhatLoadsAForm_IsWhatMakesItsInstance(string[] body, string[] printed)
-        => CollectionAssert.AreEqual(printed, await RunAsync(body));
+    public async Task WhatLoadsAForm_IsWhatMakesItsInstance(UserFormHost host, string[] body, string[] printed)
+        => CollectionAssert.AreEqual(printed, await RunAsync(host, body));
 
     [TestMethod]
-    [DataRow(new[] { "Load LifeForm", "Unload LifeForm" }, new[] { "Initialize", "QueryClose1", "Terminate" },
+    [WindowlessRow(new[] { "Load LifeForm", "Unload LifeForm" }, new[] { "Initialize", "QueryClose1", "Terminate" },
         DisplayName = "Unload: QueryClose with vbFormCode, then Terminate")]
-    [DataRow(new[] { "Unload LifeForm" }, new[] { "Initialize", "QueryClose1", "Terminate" },
+    [WindowlessRow(new[] { "Unload LifeForm" }, new[] { "Initialize", "QueryClose1", "Terminate" },
         DisplayName = "a default instance that is not loaded is loaded to be unloaded")]
-    [DataRow(new[] { "LifeForm.CloseMe" }, new[] { "Initialize", "QueryClose1", "Terminate", "AfterUnloadMe" },
+    [WindowlessRow(new[] { "LifeForm.CloseMe" }, new[] { "Initialize", "QueryClose1", "Terminate", "AfterUnloadMe" },
         DisplayName = "Unload Me, and the code after it")]
-    [DataRow(new[] { "Dim f As LifeForm", "Set f = New LifeForm", "Set f = Nothing" }, new[] { "Initialize", "Terminate" },
+    [WindowlessRow(new[] { "Dim f As LifeForm", "Set f = New LifeForm", "Set f = Nothing" }, new[] { "Initialize", "Terminate" },
         DisplayName = "let go of without Unload: no QueryClose")]
-    public async Task Unload_AsksTheForm_ThenTerminatesIt(string[] body, string[] printed)
-        => CollectionAssert.AreEqual(printed, await RunAsync(body));
+    public async Task Unload_AsksTheForm_ThenTerminatesIt(UserFormHost host, string[] body, string[] printed)
+        => CollectionAssert.AreEqual(printed, await RunAsync(host, body));
 
     // L17: a form that cancels its QueryClose stays loaded: no Terminate.
     [TestMethod]
-    public async Task AFormThatCancelsItsQueryClose_StaysLoaded()
+    [WindowlessRow]
+    public async Task AFormThatCancelsItsQueryClose_StaysLoaded(UserFormHost host)
         => CollectionAssert.AreEqual(
             new[] { "Initialize", "QueryClose1", "kept 7" },
-            await RunAsync("CancelClose = True", "LifeForm.Counter = 7", "Unload LifeForm", "CancelClose = False", "Debug.Print \"kept\"; LifeForm.Counter"));
+            await RunAsync(host, "CancelClose = True", "LifeForm.Counter = 7", "Unload LifeForm", "CancelClose = False", "Debug.Print \"kept\"; LifeForm.Counter"));
 
     // observed in Excel: an error that leaves a handler of the form ends the program, whatever On Error the code that unloads the form has.
     [TestMethod]
-    [DataRow("    If CancelClose Then Cancel = True", new[] { "Initialize", "QueryClose1" }, DisplayName = "QueryClose")]
-    [DataRow("    Debug.Print \"Terminate\"", new[] { "Initialize", "QueryClose1" }, DisplayName = "Terminate")]
-    public async Task AnErrorInAHandlerOfAnUnload_EndsTheProgram(string failsAt, string[] printed)
+    [WindowlessRow("    If CancelClose Then Cancel = True", new[] { "Initialize", "QueryClose1" }, DisplayName = "QueryClose")]
+    [WindowlessRow("    Debug.Print \"Terminate\"", new[] { "Initialize", "QueryClose1" }, DisplayName = "Terminate")]
+    public async Task AnErrorInAHandlerOfAnUnload_EndsTheProgram(UserFormHost host, string failsAt, string[] printed)
     {
         var form = LifeForm().Replace(failsAt, "    Err.Raise 1000", StringComparison.Ordinal);
         await ModuleWorkspace.InspectAsync(
@@ -99,91 +107,97 @@ public sealed class FormLifecycleTests
                 Assert.AreEqual((ExecutionOutcome.RuntimeError, 1000), (result.Outcome, result.ErrorNumber), result.ErrorMessage);
                 CollectionAssert.AreEqual(printed, result.Output.Select(line => line.Trim()).ToArray());
                 return Task.CompletedTask;
-            }, libraries: Libraries, forms: [("LifeForm", form, Designer)]);
+            }, libraries: Libraries(host), forms: [("LifeForm", OnHost(host, form), Designer)]);
     }
 
     // Initialize is not an event of the form's: its error is the error of what made the form.
     [TestMethod]
-    public async Task AnErrorInInitialize_IsTheErrorOfWhatLoadedTheForm()
+    [WindowlessRow]
+    public async Task AnErrorInInitialize_IsTheErrorOfWhatLoadedTheForm(UserFormHost host)
         => CollectionAssert.AreEqual(
             new[] { "1000" },
-            await RunWithFormAsync(LifeForm().Replace("    Debug.Print \"Initialize\"", "    Err.Raise 1000", StringComparison.Ordinal),
+            await RunWithFormAsync(host, LifeForm().Replace("    Debug.Print \"Initialize\"", "    Err.Raise 1000", StringComparison.Ordinal),
                 "On Error Resume Next", "Load LifeForm", "Debug.Print Err.Number"));
 
     // L12, L55: the default instance, once unloaded, is let go of: the next reference loads another, and a variable that held the first holds it still.
     [TestMethod]
-    public async Task AnUnloadedDefaultInstance_IsMadeAgainByTheNextReference()
+    [WindowlessRow]
+    public async Task AnUnloadedDefaultInstance_IsMadeAgainByTheNextReference(UserFormHost host)
         => CollectionAssert.AreEqual(
             new[] { "Initialize", "QueryClose1", "Terminate", "Initialize", "False", "5", "0" },
-            await RunAsync("Dim f As LifeForm", "Set f = LifeForm", "LifeForm.Counter = 5", "Unload LifeForm", "Debug.Print f Is LifeForm", "Debug.Print f.Counter", "Debug.Print LifeForm.Counter"));
+            await RunAsync(host, "Dim f As LifeForm", "Set f = LifeForm", "LifeForm.Counter = 5", "Unload LifeForm", "Debug.Print f Is LifeForm", "Debug.Print f.Counter", "Debug.Print LifeForm.Counter"));
 
     // L15, L53, L54: the object an Unload leaves keeps its variables; unloading it again, or letting it go, raises nothing more.
     [TestMethod]
-    public async Task AnUnloadedForm_IsAnObjectStill_ThatIsTerminatedOnce()
+    [WindowlessRow]
+    public async Task AnUnloadedForm_IsAnObjectStill_ThatIsTerminatedOnce(UserFormHost host)
         => CollectionAssert.AreEqual(
             new[] { "Initialize", "QueryClose1", "Terminate", "3", "0", "released" },
-            await RunAsync("Dim f As LifeForm", "Set f = New LifeForm", "f.Counter = 3", "Unload f", "Debug.Print f.Counter",
+            await RunAsync(host, "Dim f As LifeForm", "Set f = New LifeForm", "f.Counter = 3", "Unload f", "Debug.Print f.Counter",
                 "On Error Resume Next", "Unload f", "Debug.Print Err.Number", "Set f = Nothing", "Debug.Print \"released\""));
 
     // L50: a form's lifecycle is the UserForm's; a Class_Initialize in its code is a procedure like any other.
     [TestMethod]
-    public async Task AFormsClassInitialize_DoesNotRun()
+    [WindowlessRow]
+    public async Task AFormsClassInitialize_DoesNotRun(UserFormHost host)
         => CollectionAssert.AreEqual(
             new[] { "Initialize", "QueryClose1", "Terminate" },
-            await RunWithFormAsync(LifeForm("Private Sub Class_Initialize()", "    Debug.Print \"ClassInitialize\"", "End Sub",
+            await RunWithFormAsync(host, LifeForm("Private Sub Class_Initialize()", "    Debug.Print \"ClassInitialize\"", "End Sub",
                 "Private Sub Class_Terminate()", "    Debug.Print \"ClassTerminate\"", "End Sub"), "Load LifeForm", "Unload LifeForm"));
 
     [TestMethod]
-    [DataRow(new[] { "Debug.Print TypeName(UserForms); VarType(UserForms); TypeOf UserForms Is Collection" }, new[] { "Object 9 False" },
+    [WindowlessRow(new[] { "Debug.Print TypeName(UserForms); VarType(UserForms); TypeOf UserForms Is Collection" }, new[] { "Object 9 False" },
         DisplayName = "an object of no class a program can name")]
-    [DataRow(new[] { "Dim a As Object, b As Object", "Set a = UserForms", "Set b = UserForms", "Debug.Print a Is b; a Is UserForms" }, new[] { "TrueTrue" },
+    [WindowlessRow(new[] { "Dim a As Object, b As Object", "Set a = UserForms", "Set b = UserForms", "Debug.Print a Is b; a Is UserForms" }, new[] { "TrueTrue" },
         DisplayName = "the same object every time")]
-    [DataRow(new[] { "Dim g As LifeForm", "Load LifeForm", "Set g = New LifeForm", "Debug.Print UserForms.Count; UserForms(0) Is LifeForm; UserForms.Item(1) Is g; UserForms(1).Name" },
+    [WindowlessRow(new[] { "Dim g As LifeForm", "Load LifeForm", "Set g = New LifeForm", "Debug.Print UserForms.Count; UserForms(0) Is LifeForm; UserForms.Item(1) Is g; UserForms(1).Name" },
         new[] { "Initialize", "Initialize", "2 TrueTrueLifeForm", "Terminate" }, DisplayName = "the loaded forms, in order, from 0")]
-    [DataRow(new[] { "On Error Resume Next", "Debug.Print UserForms(0).Name", "Debug.Print Err.Number" }, new[] { "9" },
+    [WindowlessRow(new[] { "On Error Resume Next", "Debug.Print UserForms(0).Name", "Debug.Print Err.Number" }, new[] { "9" },
         DisplayName = "a position that is no form's")]
-    [DataRow(new[] { "On Error Resume Next", "Load LifeForm", "Debug.Print UserForms(-1).Name", "Debug.Print Err.Number", "Err.Clear", "Debug.Print UserForms(1).Name", "Debug.Print Err.Number" },
+    [WindowlessRow(new[] { "On Error Resume Next", "Load LifeForm", "Debug.Print UserForms(-1).Name", "Debug.Print Err.Number", "Err.Clear", "Debug.Print UserForms(1).Name", "Debug.Print Err.Number" },
         new[] { "Initialize", "9", "9" }, DisplayName = "before the first, after the last")]
-    [DataRow(new[] { "On Error Resume Next", "Load LifeForm", "Debug.Print UserForms(\"LifeForm\").Name", "Debug.Print Err.Number" }, new[] { "Initialize", "13" },
+    [WindowlessRow(new[] { "On Error Resume Next", "Load LifeForm", "Debug.Print UserForms(\"LifeForm\").Name", "Debug.Print Err.Number" }, new[] { "Initialize", "13" },
         DisplayName = "a name is no position")]
-    [DataRow(new[] { "Load LifeForm", "Unload LifeForm", "Debug.Print UserForms.Count" }, new[] { "Initialize", "QueryClose1", "Terminate", "0" },
+    [WindowlessRow(new[] { "Load LifeForm", "Unload LifeForm", "Debug.Print UserForms.Count" }, new[] { "Initialize", "QueryClose1", "Terminate", "0" },
         DisplayName = "an unloaded form is not")]
-    [DataRow(new[] { "Dim x As Variant", "For Each x In UserForms", "Debug.Print \"item\"", "Next", "Debug.Print \"done\"" }, new[] { "done" },
+    [WindowlessRow(new[] { "Dim x As Variant", "For Each x In UserForms", "Debug.Print \"item\"", "Next", "Debug.Print \"done\"" }, new[] { "done" },
         DisplayName = "For Each, of none")]
-    [DataRow(new[] { "Dim f As LifeForm, x As Variant", "Load LifeForm", "Set f = New LifeForm", "For Each x In UserForms", "Debug.Print x Is f", "Next" },
+    [WindowlessRow(new[] { "Dim f As LifeForm, x As Variant", "Load LifeForm", "Set f = New LifeForm", "For Each x In UserForms", "Debug.Print x Is f", "Next" },
         new[] { "Initialize", "Initialize", "False", "True", "Terminate" }, DisplayName = "For Each, in order")]
-    [DataRow(new[] { "Dim f As LifeForm, g As LifeForm", "Set f = New LifeForm", "Set g = New LifeForm", "Unload f", "Debug.Print UserForms.Count; UserForms(0) Is g" },
+    [WindowlessRow(new[] { "Dim f As LifeForm, g As LifeForm", "Set f = New LifeForm", "Set g = New LifeForm", "Unload f", "Debug.Print UserForms.Count; UserForms(0) Is g" },
         new[] { "Initialize", "Initialize", "QueryClose1", "Terminate", "1 True", "Terminate" }, DisplayName = "an unloaded form leaves the others")]
-    public async Task UserForms_IsTheLoadedForms(string[] body, string[] printed)
-        => CollectionAssert.AreEqual(printed, await RunAsync(body), string.Join(" | ", await RunAsync(body)));
+    public async Task UserForms_IsTheLoadedForms(UserFormHost host, string[] body, string[] printed)
+        => CollectionAssert.AreEqual(printed, await RunAsync(host, body), string.Join(" | ", await RunAsync(host, body)));
 
     [TestMethod]
-    [DataRow("UserForms.Remove 0", "438", DisplayName = "a member it does not have")]
-    [DataRow("UserForms.Foo", "438", DisplayName = "late-bound, as any member is")]
-    [DataRow("Debug.Print UserForms", "450", DisplayName = "its default member takes a position")]
-    [DataRow("Dim c As Collection: Set c = UserForms", "13", DisplayName = "no Collection")]
-    [DataRow("UserForms.Add \"NoSuchForm\"", "424", DisplayName = "Add of a name that is no form's")]
-    public async Task UserForms_IsWhatItIs_AndNothingElse(string statement, string number)
-        => CollectionAssert.AreEqual(new[] { number }, await RunAsync("On Error Resume Next", statement, "Debug.Print Err.Number"));
+    [WindowlessRow("UserForms.Remove 0", "438", DisplayName = "a member it does not have")]
+    [WindowlessRow("UserForms.Foo", "438", DisplayName = "late-bound, as any member is")]
+    [WindowlessRow("Debug.Print UserForms", "450", DisplayName = "its default member takes a position")]
+    [WindowlessRow("Dim c As Collection: Set c = UserForms", "13", DisplayName = "no Collection")]
+    [WindowlessRow("UserForms.Add \"NoSuchForm\"", "424", DisplayName = "Add of a name that is no form's")]
+    public async Task UserForms_IsWhatItIs_AndNothingElse(UserFormHost host, string statement, string number)
+        => CollectionAssert.AreEqual(new[] { number }, await RunAsync(host, "On Error Resume Next", statement, "Debug.Print Err.Number"));
 
     // U05, U07: Add loads a new instance - not the default one - which stays loaded, held by the collection, with nothing else referring to it.
     [TestMethod]
-    public async Task UserFormsAdd_LoadsANewInstance_ThatItHolds()
+    [WindowlessRow]
+    public async Task UserFormsAdd_LoadsANewInstance_ThatItHolds(UserFormHost host)
         => CollectionAssert.AreEqual(
             new[] { "Initialize", "LifeForm", "1", "Initialize", "False", "2" },
-            await RunAsync("Debug.Print TypeName(UserForms.Add(\"LifeForm\"))", "Debug.Print UserForms.Count", "Debug.Print UserForms(0) Is LifeForm", "Debug.Print UserForms.Count"));
+            await RunAsync(host, "Debug.Print TypeName(UserForms.Add(\"LifeForm\"))", "Debug.Print UserForms.Count", "Debug.Print UserForms(0) Is LifeForm", "Debug.Print UserForms.Count"));
 
     // U15: a form that was unloaded is an object whose form is gone, which TypeName calls a UserForm.
     [TestMethod]
-    public async Task AnUnloadedFormsTypeName_IsUserForm()
+    [WindowlessRow]
+    public async Task AnUnloadedFormsTypeName_IsUserForm(UserFormHost host)
         => CollectionAssert.AreEqual(
             new[] { "Initialize", "QueryClose1", "Terminate", "0 UserForm" },
-            await RunAsync("Dim f As Object", "Load LifeForm", "Set f = UserForms(0)", "Unload LifeForm", "Debug.Print UserForms.Count; TypeName(f)"));
+            await RunAsync(host, "Dim f As Object", "Load LifeForm", "Set f = UserForms(0)", "Unload LifeForm", "Debug.Print UserForms.Count; TypeName(f)"));
 
     // L18, L19: Load and Unload of an object that is no form is error 361.
     [TestMethod]
-    [DataRow("Unload New Collection", DisplayName = "Unload")]
-    [DataRow("Load New Collection", DisplayName = "Load")]
-    public async Task LoadingOrUnloadingAnObjectThatIsNoForm_Is361(string statement)
-        => CollectionAssert.AreEqual(new[] { "361" }, await RunAsync("On Error Resume Next", statement, "Debug.Print Err.Number"));
+    [WindowlessRow("Unload New Collection", DisplayName = "Unload")]
+    [WindowlessRow("Load New Collection", DisplayName = "Load")]
+    public async Task LoadingOrUnloadingAnObjectThatIsNoForm_Is361(UserFormHost host, string statement)
+        => CollectionAssert.AreEqual(new[] { "361" }, await RunAsync(host, "On Error Resume Next", statement, "Debug.Print Err.Number"));
 }

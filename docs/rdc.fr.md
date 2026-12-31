@@ -246,8 +246,8 @@ cette extension tel que la plateforme l'a : son manifeste et les fichiers que le
 comme la plateforme, et ne charge aucune autre extension. Un programme dont le dossier ne la contient pas ne s'exécute pas, et son erreur nomme la
 bibliothèque. Le construire à nouveau dans un dossier qui contenait une extension que le programme ne référence pas la retire.
 
-Quand le projet a un formulaire Visual Basic 6.0, le dossier contient aussi RDForms, qui affiche les formulaires du programme, et les bibliothèques
-natives avec lesquelles RDForms dessine, pour la plateforme du programme. Un programme sans formulaire de ce genre est construit sans eux, et le
+Quand le projet a un formulaire, le dossier contient aussi RDForms, qui affiche les formulaires du programme, et les bibliothèques
+natives avec lesquelles RDForms dessine, pour la plateforme du programme. Un programme sans formulaire est construit sans eux, et le
 construire à nouveau dans un dossier qui les contenait les retire.
 
 Le dossier contient aussi les conditions de licence de ce sur quoi le programme s'exécute :
