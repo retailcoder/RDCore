@@ -1167,6 +1167,41 @@ public sealed class SymbolSyncServiceTests
             string.Join(" | ", done) + ": the scaffold's code is not loaded over the client's text while the client is between defining it and asking about it");
     }
 
+    // the pull of every module waits so before each: the sync under way first, whatever becomes of it, and then nothing keeps the next sync waiting.
+    [TestMethod]
+    [Timeout(600_000, CooperativeCancellation = true)]
+    [DataRow(false, DisplayName = "the sync ends")]
+    [DataRow(true, DisplayName = "the host is lost")]
+    public async Task AWaitForTheHost_EndsWithTheSyncUnderWay_AndHoldsNothing(bool fails)
+    {
+        var (sut, host) = Build(Parse("Public Sub Foo()\r\nEnd Sub"));
+        var defining = new TaskCompletionSource<DefineSymbolsResult>();
+        host.SendRequestAsync<DefineSymbolsParams, DefineSymbolsResult>(Arg.Any<DefineSymbolsParams>(), Arg.Any<CancellationToken>()).Returns(defining.Task);
+        var syncing = sut.SyncWorkspaceAsync(CancellationToken.None);
+
+        // whether each has to wait is decided before the call returns, by whether the sync has the hold.
+        using var cancelled = new CancellationTokenSource();
+        var given = sut.WhenNotHeldAsync(cancelled.Token);
+        var waiting = sut.WhenNotHeldAsync(CancellationToken.None);
+        Assert.IsFalse(given.IsCompleted || waiting.IsCompleted, "the host is being told of the module");
+
+        await cancelled.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => given.WaitAsync(Patience));
+
+        if (fails)
+        {
+            defining.SetException(new IOException("the host is gone"));
+        }
+        else
+        {
+            defining.SetResult(new DefineSymbolsResult { Defined = 1 });
+        }
+
+        await waiting.WaitAsync(Patience);
+        await syncing.WaitAsync(Patience);
+        Assert.IsTrue(sut.HoldAsync(CancellationToken.None).IsCompletedSuccessfully, "a wait that is over holds nothing");
+    }
+
     // ---- what a load failed with is said once ----
 
     private sealed class RecordingLogger : Microsoft.Extensions.Logging.ILogger<SymbolSyncService>

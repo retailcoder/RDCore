@@ -144,6 +144,19 @@ internal interface ISymbolSyncService
     Task<IAsyncDisposable> HoldAsync(CancellationToken token);
 
     /// <summary>
+    /// Waits for what holds the environment host at the call (<see cref="HoldAsync"/>) - a sync of the workspace, or of a document - to be done with it, however
+    /// it ends, and for what waited for the host before.
+    /// </summary>
+    /// <remarks>
+    /// Nothing is held once the wait is over: what the caller then asks the host keeps no sync waiting, and a sync may begin before the answer. A wait that
+    /// began first ends before a later sync begins, so syncs that keep coming don't put it off. A workspace that is being brought up is waited for only
+    /// while its modules are sent to the host, and not while they are parsed (<see cref="WorkspaceDefinedAsync"/>).
+    /// </remarks>
+    /// <param name="token">A token that cancels the wait.</param>
+    /// <returns>A task that completes once the host is free.</returns>
+    Task WhenNotHeldAsync(CancellationToken token);
+
+    /// <summary>
     /// Says that the workspace is being brought up: until the scope is disposed, what the client supplies - a module it runs or has analyzed
     /// (<see cref="SyncModuleAsync"/>), a document it opened or edited (<see cref="SyncDocumentAsync"/>), a hold (<see cref="HoldAsync"/>) - waits, and is sent
     /// once the workspace's own modules are defined in the host (<see cref="SyncWorkspaceAsync"/>).
@@ -240,6 +253,8 @@ internal sealed class SymbolSyncService(
         await _hold.WaitAsync(token).ConfigureAwait(false);
         return new Hold(_hold);
     }
+
+    public async Task WhenNotHeldAsync(CancellationToken token) => await (await TakeHoldAsync(token).ConfigureAwait(false)).DisposeAsync().ConfigureAwait(false);
 
     private sealed class Hold(SemaphoreSlim held) : IAsyncDisposable
     {

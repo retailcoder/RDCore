@@ -7,6 +7,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Workspace;
 using RDCore.LanguageServer.Progress;
 using RDCore.LanguageServer.Runtime;
 using RDCore.LanguageServer.Services.Diagnostics;
+using RDCore.LanguageServer.Symbols;
 using RDCore.LanguageServer.Workspace;
 using RDCore.LanguageServer.Workspace.Services;
 using RDCore.LanguageServer.Workspace.States;
@@ -41,12 +42,18 @@ namespace RDCore.LanguageServer.Diagnostics;
 /// for more edits started at once (<see cref="IDocumentLifecycleService.WhenAllSyncedAsync"/>). While a dialog of the program is open, the host has no other
 /// text to take, and the pull is declined (<see cref="OpenDialogs"/>).
 /// </para>
+/// <para>
+/// While the workspace is defined again, the pull waits before each module (<see cref="ISymbolSyncService.WhenNotHeldAsync"/>): each definition changes what
+/// the references of the whole project are counted from, so a module asked about in between has them counted again, and is asked about again after the sync. A
+/// document's own pull doesn't wait.
+/// </para>
 /// </remarks>
 internal sealed class WorkspaceDiagnosticHandler(
     IWorkspaceDocumentService documents,
     IDocumentStateProvider states,
     IDocumentDiagnosticsService diagnostics,
     IDocumentLifecycleService lifecycle,
+    ISymbolSyncService symbols,
     IWorkProgressReporter progress,
     IncomingDocumentChanges incoming,
     ILanguageServerFacade server,
@@ -82,6 +89,7 @@ internal sealed class WorkspaceDiagnosticHandler(
                     work.Report(new WorkProgressStep(string.Format(ProgressMessages.ItemOf, module.Name, index + 1, modules.Count), 100 * index / modules.Count));
                 }
 
+                await symbols.WhenNotHeldAsync(token);
                 Answer(await ReportOfAsync(module, previous.GetValueOrDefault(module.Id.Uri), token));
 
                 // the document of an RDForms form is not a module, and has findings of its own.

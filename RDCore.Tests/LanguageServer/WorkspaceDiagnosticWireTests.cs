@@ -8,6 +8,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using OmniSharp.Extensions.LanguageServer.Server;
 using RDCore.LanguageServer.Diagnostics;
 using RDCore.LanguageServer.Runtime;
+using RDCore.LanguageServer.Symbols;
 using RDCore.LanguageServer.Workspace;
 using RDCore.LanguageServer.Workspace.Services;
 using RDCore.LanguageServer.Workspace.States;
@@ -105,6 +106,7 @@ public sealed class WorkspaceDiagnosticWireTests
                 .AddSingleton<IDocumentStateProvider>(_states)
                 .AddSingleton(_diagnostics)
                 .AddSingleton(_lifecycle)
+                .AddSingleton(Substitute.For<ISymbolSyncService>())
                 .AddSingleton<IWorkProgressReporter>(new WorkProgressReporter())
                 .AddSingleton(_incoming)
                 .AddSingleton(_dialogs))
