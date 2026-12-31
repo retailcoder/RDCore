@@ -92,27 +92,50 @@ internal static class RDFormsUserForm
         return new(sides[0], sides[1], sides[2], sides[3]);
     }
 
-    // one Resize for a new size, once all four sides are as given.
+    // sets the sides that are given another value than they read, in points, and leaves the others as they are: a side of the designer's that is no whole number
+    // of pixels is not rounded by it. A negative width or height is ignored, and a side that no pixel coordinate holds is an overflow (rows of FormSizeTests).
+    // One Resize for a new size in pixels, once the sides are as given.
     public static void SetBounds(RDFormsForm form, FormBounds bounds)
     {
-        var root = form.Model.Root;
-        var (width, height) = (root.Get(Properties.Width), root.Get(Properties.Height));
-        var given = new[] { bounds.Left, bounds.Top, bounds.Width, bounds.Height };
+        double[] given = [bounds.Left, bounds.Top, bounds.Width, bounds.Height];
+        if (given.Any(side => !(Math.Abs(LengthUnits.PointsToPixels(side)) <= int.MaxValue)))
+        {
+            throw RDFormsAutomationServer.FormFailure(FormError.Overflow);
+        }
+
+        var now = BoundsOf(form);
+        double[] read = [now.Left, now.Top, now.Width, now.Height];
+        var before = SizeOf(form);
         try
         {
-            _ = form.Window.Invoke(root, Methods.Move,
-                Array.ConvertAll(given, side => (FormValue?)FormValue.FromSingle((float)LengthUnits.PointsToPixels(side))), form.Unit);
+            for (var index = 0; index < Sides.Length; index++)
+            {
+                // what a program reads of a side, and can give back, is a Single.
+                if ((float)given[index] != (float)read[index] && !(given[index] < 0 && IsSize(Sides[index])))
+                {
+                    form.Window.SetExtent(Sides[index], LengthUnits.PointsToPixels(given[index]), form.Unit);
+                }
+            }
         }
         catch (FormErrorException exception)
         {
             throw RDFormsAutomationServer.FormFailure(exception.Error);
         }
 
-        if (width != root.Get(Properties.Width) || height != root.Get(Properties.Height))
+        if (before != SizeOf(form))
         {
-            form.RaiseTo(root, FormWindowEvents.Resize, []);
+            form.RaiseTo(form.Model.Root, FormWindowEvents.Resize, []);
         }
     }
+
+    private static bool IsSize(PropertyDefinition<double> side) => ReferenceEquals(side, Properties.Width) || ReferenceEquals(side, Properties.Height);
+
+    // the window's size in whole pixels, as it is shown.
+    private static (double Width, double Height) SizeOf(RDFormsForm form)
+        => (Pixels(form, Properties.Width), Pixels(form, Properties.Height));
+
+    private static double Pixels(RDFormsForm form, PropertyDefinition<double> side)
+        => Math.Round(form.Window.ExtentOf(side, form.Unit), MidpointRounding.AwayFromZero);
 
     public static void SetStartUpPosition(RDFormsForm form, FormStartUpPosition position)
     {

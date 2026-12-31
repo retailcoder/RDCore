@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using NSubstitute;
 using RDCore.External.Automation;
 using RDCore.External.Forms;
 using RDCore.External.Forms.RDForms;
@@ -11,6 +12,7 @@ using RDCore.Forms.Model;
 using RDCore.SDK.Workspace.Forms;
 using RDCore.Tests.Cli;
 using System.Buffers.Binary;
+using System.Globalization;
 using FormDefinition = RDCore.External.Forms.FormDefinition;
 using FormModel = RDCore.Forms.Model.FormDefinition;
 
@@ -83,7 +85,8 @@ public sealed class UserFormInRDFormsTests
         }));
         try
         {
-            return await ModuleWorkspace.RunAsync([], Program("    View.Show", "    Debug.Print \"closed\""), Libraries, [View(caption, [.. Placed, .. code])])
+            return await ModuleWorkspace.RunAsync([], Program("    View.Show", "    Debug.Print \"closed\""), Libraries, [View(caption, [.. code.TakeWhile(line => line.Contains(" WithEvents ", StringComparison.Ordinal)), .. Placed,
+                    .. code.SkipWhile(line => line.Contains(" WithEvents ", StringComparison.Ordinal))])])
                 .WaitAsync(TimeSpan.FromSeconds(30));
         }
         finally
@@ -117,7 +120,13 @@ public sealed class UserFormInRDFormsTests
     {
         var at = MiddleOf(window, control);
         window.MouseDown(at, MouseButton.Left);
-        window.MouseUp(at, MouseButton.Left);
+
+        // the press moves the focus, and what that runs can unload the form: the desktop sends nothing more to a window that is closed.
+        if (window.IsVisible)
+        {
+            window.MouseUp(at, MouseButton.Left);
+        }
+
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -165,6 +174,38 @@ public sealed class UserFormInRDFormsTests
             "View.Show vbModeless", "View.Move 0, 0, 300, 210", "Debug.Print \"sized\"", "View.Left = 30", "Debug.Print \"moved\"", "Unload View");
 
         AssertPrinted(["Resize 300 210", "sized", "moved"], printed);
+    }
+
+    // the designer's size is 600.8 by 400.8 pixels. Resize is for another number of pixels, and what is written is read back (the rows of FormSizeTests and
+    // FormHostingTests, which Microsoft Forms runs).
+    [TestMethod]
+    public void ASideThatIsWritten_IsReadBack_AndOnlyAnotherSizeRunsResize()
+    {
+        var host = new RDFormsFormHost(new RDFormsAutomationServer(RDFormsPlatform.Headless));
+        var form = host.Create(Definition(AllControls) with { ClientLeft = 10, ClientTop = 10, ClientWidth = 450.6, ClientHeight = 300.6 });
+        try
+        {
+            var sizes = new List<float>();
+            var sink = Substitute.For<IAutomationEventSink>();
+            sink.When(heard => heard.OnEvent(Arg.Is<AutomationEvent>(raised => raised.Name == FormWindowEvents.Resize))).Do(_ => sizes.Add((float)host.GetBounds(form).Width));
+            host.Server.Advise(form, sink);
+            var designed = host.GetBounds(form);
+
+            host.SetBounds(form, designed);
+            host.SetBounds(form, designed with { Left = 99, Top = 51 });
+            host.SetBounds(form, host.GetBounds(form) with { Width = -10 });
+            Assert.AreEqual(designed with { Left = 99, Top = 51 }, host.GetBounds(form), "no size was given");
+            Assert.AreEqual(0, sizes.Count, "no size was given");
+
+            host.SetBounds(form, host.GetBounds(form) with { Width = 300 });
+            host.SetBounds(form, host.GetBounds(form) with { Width = 300.1 });
+            CollectionAssert.AreEqual(new[] { 300f }, sizes, "0.1 point is no other pixel");
+            Assert.AreEqual(300.1f, (float)host.GetBounds(form).Width);
+        }
+        finally
+        {
+            host.Destroy(form);
+        }
     }
 
     // Change, then Click, when the code changes a value; BeforeUpdate and AfterUpdate are for the user's.
@@ -341,6 +382,116 @@ public sealed class UserFormInRDFormsTests
             "Private Sub Toggle1_Enter()", "    Debug.Print \"Toggle1_Enter\"", "End Sub");
 
         AssertPrinted(["BeforeUpdate", "Exit True", "Exit False", "Toggle1_Enter", "closed"], printed);
+    }
+
+    // no MS-VBA row says what these do: the unload under way is not started again, nor is an event that waits for its handler, and each other event is raised once.
+    [TestMethod]
+    [DoNotParallelize]
+    [DataRow("Entry_Change", "Change QueryClose BeforeUpdate AfterUpdate Exit Terminate")]
+    [DataRow("Entry_BeforeUpdate", "Change BeforeUpdate QueryClose Exit Terminate")]
+    [DataRow("Entry_AfterUpdate", "Change BeforeUpdate AfterUpdate QueryClose Exit Terminate")]
+    [DataRow("Entry_Exit", "Change BeforeUpdate AfterUpdate Exit QueryClose Terminate")]
+    [DataRow("UserForm_QueryClose", "Change BeforeUpdate AfterUpdate Exit QueryClose Terminate")]
+    public async Task UnloadMe_InAHandler_UnloadsTheFormOnce(string handler, string expected)
+    {
+        var printed = await RunAsTheUserActsAsync($"Unloaded in {handler}", window =>
+            {
+                Click(window, "Entry");
+                foreach (var act in new Action[] { () => window.KeyTextInput("a"), () => Click(window, "Toggle1") })
+                {
+                    if (window.IsVisible)
+                    {
+                        act();
+                    }
+                }
+            },
+            [.. new[]
+            {
+                ("Entry", "Change", ""), ("Entry", "BeforeUpdate", "ByVal Cancel As MSForms.ReturnBoolean"), ("Entry", "AfterUpdate", ""),
+                ("Entry", "Exit", "ByVal Cancel As MSForms.ReturnBoolean"), ("UserForm", "QueryClose", "Cancel As Integer, CloseMode As Integer"), ("UserForm", "Terminate", ""),
+            }.SelectMany(raised => new[]
+            {
+                $"Private Sub {raised.Item1}_{raised.Item2}({raised.Item3})", $"    Debug.Print \"{raised.Item2}\"",
+                handler == $"{raised.Item1}_{raised.Item2}" ? "    Unload Me" : "", "End Sub",
+            })]);
+
+        AssertPrinted([.. expected.Split(' '), "closed"], printed);
+    }
+
+    // a tab that the user clicks: the event has the page's index, which Microsoft Forms declares too.
+    [TestMethod]
+    [DoNotParallelize]
+    public async Task ATabThatTheUserClicks_RunsTheMultiPagesClick_WithItsIndex()
+    {
+        var printed = await RunAsTheUserActsAsync("The user turns the page", window =>
+            {
+                Click(window, "Go");
+                window.KeyPress(Key.Tab, RawInputModifiers.Control, PhysicalKey.Tab, null);
+                Dispatcher.UIThread.RunJobs();
+            },
+            "Private WithEvents Pages1 As MSForms.MultiPage",
+            "Private Sub Go_Click()", "    Set Pages1 = Me.Controls.Add(\"Forms.MultiPage.1\")", "    Pages1.SetFocus", "End Sub",
+            "Private Sub Pages1_Click(ByVal Index As Long)", "    Debug.Print \"Click\"; Index", "End Sub");
+
+        AssertPrinted(["Click 1", "closed"], printed);
+    }
+
+    // an event raised with other parameters than its library declares is refused, by its name: none that RDForms raises on a UserForm is.
+    [TestMethod]
+    public void EveryEventThatIsRaised_HasTheParametersMicrosoftFormsDeclares()
+    {
+        var host = new RDFormsFormHost(new RDFormsAutomationServer(RDFormsPlatform.Headless));
+        var form = host.Create(Definition(AllControls));
+        try
+        {
+            var refused = RDFormsUI.Run(host.Server.Program, () =>
+            {
+                var hosted = RDFormsAutomationServer.HandleOf(form).Form;
+                foreach (var progId in new[] { "Image", "MultiPage", "TabStrip", "ToggleButton", "SpinButton", "ScrollBar" })
+                {
+                    _ = host.Server.Invoke(hosted.Controls, "Add", AutomationInvocation.Method, [$"Forms.{progId}.1"], [false], CultureInfo.InvariantCulture);
+                }
+
+                var messages = new List<string>();
+                var raised = 0;
+                foreach (var component in hosted.Model.Components.ToList())
+                {
+                    // a tab's click is of the control's window, not of its class.
+                    EventDefinition[] ofTabs = component.Class == ComponentClasses.MultiPage || component.Class == ComponentClasses.TabStrip ? [Events.TabClick] : [];
+                    foreach (var definition in component.Class.Events.Where(definition => definition.IsRaised).Union(ofTabs))
+                    {
+                        raised++;
+                        try
+                        {
+                            hosted.Raise(component, definition, [.. definition.Parameters.Select(ValueOf)]);
+                        }
+                        catch (AutomationException refusal)
+                        {
+                            messages.Add(refusal.Message);
+                        }
+                    }
+                }
+
+                Assert.AreNotEqual(0, raised);
+                return messages;
+            });
+
+            Assert.AreEqual(string.Empty, string.Join(Environment.NewLine, refused));
+        }
+        finally
+        {
+            host.Destroy(form);
+        }
+
+        static FormValue ValueOf(EventParameter parameter) => parameter.TypeName switch
+        {
+            "Integer" => FormValue.FromInteger(0),
+            "Long" => FormValue.FromLong(0),
+            "Single" => FormValue.FromSingle(0),
+            "Boolean" => FormValue.FromBoolean(false),
+            "String" => FormValue.FromString(string.Empty),
+            _ => FormValue.Nothing,
+        };
     }
 
     // KeyAscii is an object too, and 0 in it stops the character; the mouse is in points.

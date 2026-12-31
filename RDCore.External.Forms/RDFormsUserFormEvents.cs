@@ -36,6 +36,7 @@ internal sealed class RDFormsReturnValue(string className, object? value)
 // stands for, when, and in which order, and a name that both have is the same event. An event its library does not declare for the class is not raised.
 internal sealed class RDFormsUserFormEvents(RDFormsForm form)
 {
+    private const int NotImplemented = unchecked((int)0x80004001);
     private const string BeforeUpdate = "BeforeUpdate";
     private const string AfterUpdate = "AfterUpdate";
     private const string Exit = "Exit";
@@ -61,6 +62,10 @@ internal sealed class RDFormsUserFormEvents(RDFormsForm form)
 
     // the controls whose changed value is not updated yet.
     private readonly HashSet<ComponentInstance> _pending = new(ReferenceEqualityComparer.Instance);
+
+    // the events that ask whether a control can be updated or left, and wait for the answer: the event of a control that asks already is not asked again, by a
+    // handler of it that unloads the form or moves the focus.
+    private readonly HashSet<(ComponentInstance Source, string Name)> _asking = [];
 
     // the calls of the program's on the form's objects that are being made, which cause the events raised meanwhile; none inside a handler of one.
     private int _calls;
@@ -109,7 +114,7 @@ internal sealed class RDFormsUserFormEvents(RDFormsForm form)
             _ = _pending.Add(source);
         }
 
-        foreach (var (name, inPoints) in EventsOf(source, className, definition, arguments.Length))
+        foreach (var (name, inPoints) in EventsOf(source, className, definition))
         {
             RaiseOne(source, className, name, inPoints, arguments);
         }
@@ -175,11 +180,31 @@ internal sealed class RDFormsUserFormEvents(RDFormsForm form)
         return true;
     }
 
+    // whether the handlers refuse it. While they are being asked, it is not granted.
     private bool IsCancelled(ComponentInstance source, string className, string name)
     {
-        FormValue[] cancel = [FormValue.FromBoolean(false)];
-        RaiseOne(source, className, name, inPoints: false, cancel);
-        return cancel[0].AsBoolean();
+        if (!_asking.Add((source, name)))
+        {
+            return true;
+        }
+
+        try
+        {
+            FormValue[] cancel = [FormValue.FromBoolean(false)];
+            RaiseOne(source, className, name, inPoints: false, cancel);
+            return cancel[0].AsBoolean();
+        }
+        finally
+        {
+            _ = _asking.Remove((source, name));
+        }
+    }
+
+    // a control was removed from the form.
+    public void Forget(ComponentInstance removed)
+    {
+        _ = _entered.Remove(removed);
+        _ = _pending.Remove(removed);
     }
 
     // whether the focus enters the control, rather than comes back to it as its form is activated again.
@@ -207,7 +232,7 @@ internal sealed class RDFormsUserFormEvents(RDFormsForm form)
     }
 
     // the events an RDForms event stands for, in Microsoft Forms' order, and whether each has its coordinates in points.
-    private IEnumerable<(string Name, bool InPoints)> EventsOf(ComponentInstance source, string className, EventDefinition definition, int given)
+    private IEnumerable<(string Name, bool InPoints)> EventsOf(ComponentInstance source, string className, EventDefinition definition)
     {
         if (Ported.Contains((className, definition.Name)))
         {
@@ -222,7 +247,7 @@ internal sealed class RDFormsUserFormEvents(RDFormsForm form)
 
         // a name both have, unless a row says that Microsoft Forms' is another event of RDForms'.
         return FormsPortMap.MSForms.EventOf(className, definition.Name) is null
-            && Declared(source, className, definition.Name) is { } declared && declared.Parameters.Length == given
+            && Declared(source, className, definition.Name) is not null
                 ? [(definition.Name, false)]
                 : [];
     }
@@ -233,12 +258,20 @@ internal sealed class RDFormsUserFormEvents(RDFormsForm form)
     private int SelectedIndexOf(ComponentInstance source)
         => Convert.ToInt32(RDFormsValues.ToNeutral(form.Window.Invoke(source, Methods.SelectedIndex, [], form.Unit), form, source), CultureInfo.InvariantCulture);
 
-    // raises one event with the arguments its library declares, and gives back what the handlers left in the objects it was raised with.
+    // raises one event with the arguments its library declares, and gives back what the handlers left in the objects it was raised with. No handler can be
+    // written for an event the class does not declare. One declared with other parameters than RDForms gives is refused by its name: its handlers would
+    // never run, and nothing would say so.
     private void RaiseOne(ComponentInstance source, string className, string name, bool inPoints, FormValue[] arguments)
     {
-        if (Declared(source, className, name) is not { } declared || declared.Parameters.Length != arguments.Length)
+        if (Declared(source, className, name) is not { } declared)
         {
             return;
+        }
+
+        if (declared.Parameters.Length != arguments.Length)
+        {
+            throw new AutomationException(NotImplemented,
+                $"{source}: {className}.{name} is declared with {declared.Parameters.Length} parameter(s), and RDForms raises it with {arguments.Length}.");
         }
 
         var raised = new object?[arguments.Length];
