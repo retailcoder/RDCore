@@ -106,7 +106,7 @@ public static class BuiltProgram
     // program's session reads them there, and nowhere else.
     internal const string LibrariesFolder = PlatformEnvironment.SymbolsDirectory;
 
-    // the assembly that hosts Visual Basic 6.0 forms in RDForms, and what only it references: the program's folder holds them when its project has such a form.
+    // the assembly that hosts forms in RDForms, and what only it references: the program's folder holds them when its project has a form of any kind.
     // Named, and not read from its type, which would load it.
     internal const string FormsAssembly = "RDCore.External.Forms";
 

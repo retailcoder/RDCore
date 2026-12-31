@@ -138,7 +138,7 @@ internal sealed class BuildCommand(IConsoleMessageWriter writer, IFileSystem fil
         builder.Save(assembly, pdb, $"{name}.pdb");
         var folder = options.Output ?? fileSystem.Path.Combine(workspace.Root, own);
         var (executable, lacking) = Output.Write(folder, name, assembly.ToArray(), pdb.ToArray(), (hosts ?? (rid => AppHost.Find(rid)))(runtime), runtime,
-            built.Libraries, hostsForms: built.Provider.Image.Forms.Values.Any(form => form.HasVisualBasic6FormModel));
+            built.Libraries, hostsForms: built.Provider.Image.Forms.Count > 0);
 
         // the program's folder is its platform root, and its extensions folder is where a platform's is by default.
         var installed = copied.Length == 0
