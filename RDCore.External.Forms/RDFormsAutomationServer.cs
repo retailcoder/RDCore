@@ -903,8 +903,11 @@ public sealed class RDFormsAutomationServer : IAutomationServer
                 : string.Equals(handle.LegacyClass?.LegacyName, className, StringComparison.OrdinalIgnoreCase);
         }
 
+        // RDForms' Control is VB's: every control of a form, a menu and a page included, and not the form itself.
         return string.Equals(library, RDFormsLibrary, StringComparison.OrdinalIgnoreCase)
-            ? string.Equals(typeName, $"{RDFormsLibrary}.{className}", StringComparison.OrdinalIgnoreCase)
+            ? string.Equals(className, ControlClass, StringComparison.OrdinalIgnoreCase)
+                ? !handle.IsForm
+                : string.Equals(typeName, $"{RDFormsLibrary}.{className}", StringComparison.OrdinalIgnoreCase)
             : null;
     }
 
