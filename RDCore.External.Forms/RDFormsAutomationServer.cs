@@ -26,6 +26,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     private const int TypeMismatch = unchecked((int)0x80020005);
     private const int BadParameterCount = unchecked((int)0x8002000E);
     private const int NotImplemented = unchecked((int)0x80004001);
+    private const int Unexpected = unchecked((int)0x8000FFFF);
     private const int VisualBasicError = unchecked((int)0x800A0000);
     private const int ArgumentNotOptional = VisualBasicError | 449;
     private const int WrongNumberOfArguments = VisualBasicError | 450;
@@ -45,6 +46,9 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     // a control's font is a StdFont, and of the interfaces it implements, as TypeOf reads them in VB6.
     private static readonly string[] FontClasses = ["StdFont", "Font", "IFontDisp", "IFont"];
 
+    // Microsoft Forms' names for it.
+    private static readonly string[] MicrosoftFontClasses = ["NewFont", "Font"];
+
     // the names of the members each class of the VB library declares, RD-VBA's additions included.
     private static readonly Lazy<Dictionary<string, HashSet<string>>> VisualBasicMembers = new(() =>
         RDFormsLibraries.Instance.TryGet(RDFormsLibraries.VB, out var library)
@@ -58,9 +62,11 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             ? FontClasses.Contains(className, StringComparer.OrdinalIgnoreCase)
             : string.Equals(library, RDFormsLibrary, StringComparison.OrdinalIgnoreCase)
                 ? string.Equals(className, FontProperty, StringComparison.OrdinalIgnoreCase)
-                : null;
+                : string.Equals(library, RDFormsMicrosoftForms.Library, StringComparison.OrdinalIgnoreCase)
+                    ? MicrosoftFontClasses.Contains(className, StringComparer.OrdinalIgnoreCase)
+                    : null;
 
-    private const string DefaultMemberName = "_Default";
+    internal const string DefaultMemberName = "_Default";
 
     // DISPID_VALUE: the default member of an object of the program's.
     private const int DefaultDispatchId = 0;
@@ -99,7 +105,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     /// </summary>
     /// <param name="handle">The handle of the object.</param>
     public bool Owns(object handle) => handle is RDFormsObject or RDFormsControls or RDFormsControlsEnumerator or RDFormsArray or RDFormsFont
-        or RDFormsItemObject;
+        or RDFormsItemObject or RDFormsReturnValue;
 
     /// <inheritdoc/>
     public bool IsAvailable => true;
@@ -133,6 +139,11 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             return RDFormsUI.Run(Program, () => RDFormsItemsMembers.Invoke(this, items, member, invocation, arguments, culture));
         }
 
+        if (target is RDFormsReturnValue returned)
+        {
+            return returned.Invoke(member, invocation, arguments, culture);
+        }
+
         // a font is read after its control's form is gone, as VB6 reads it.
         if (target is RDFormsFont font)
         {
@@ -146,12 +157,15 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             Alive(handle);
             var component = handle.Component;
 
-            // FontBold and its kin are members of the control's Font.
-            if (component.Class.Property(member) is null && RDFormsFontMembers.TryShorthand(member, out var fontMember)
-                && component.Class.Property(FontProperty) is { } fontProperty && RDFormsFonts.IsFont(fontProperty))
+            // a UserForm's code has Microsoft Forms' members.
+            if (handle.Form.UserFormEvents is { } userForm)
             {
-                return RDFormsFontMembers.Invoke(handle.Form.Fonts.FontOf(component, fontProperty), fontMember, invocation,
-                    WithValueOf(handle, invocation, arguments, culture), culture);
+                return userForm.InCall(() => RDFormsUserFormMembers.Invoke(this, handle, member, invocation, arguments, byReference, culture));
+            }
+
+            if (InvokeFontShorthand(handle, member, invocation, arguments, culture, out var fontValue))
+            {
+                return fontValue;
             }
 
             // on a VB6 form, a name that only RDForms' class has is a control of the form, or nothing: error 438.
@@ -174,6 +188,23 @@ public sealed class RDFormsAutomationServer : IAutomationServer
                 ? InvokeLegacy(handle, port, member, invocation, arguments, byReference, culture)
                 : InvokeMember(handle, member, invocation, arguments, byReference, culture);
         });
+    }
+
+    // FontBold and its kin are members of the control's Font.
+    internal bool InvokeFontShorthand(RDFormsObject handle, string member, AutomationInvocation invocation, object?[] arguments, CultureInfo culture,
+        out object? result)
+    {
+        var component = handle.Component;
+        if (component.Class.Property(member) is null && RDFormsFontMembers.TryShorthand(member, out var fontMember)
+            && component.Class.Property(FontProperty) is { } fontProperty && RDFormsFonts.IsFont(fontProperty))
+        {
+            result = RDFormsFontMembers.Invoke(handle.Form.Fonts.FontOf(component, fontProperty), fontMember, invocation,
+                WithValueOf(handle, invocation, arguments, culture), culture);
+            return true;
+        }
+
+        result = null;
+        return false;
     }
 
     // the value of what a program assigns to a text, number or Boolean property, or gives a parameter of one of those types: an object stands for the value of
@@ -260,20 +291,20 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     // a member a program reaches on RDForms' class, and that the component's class of VB does not declare: a ListBox's SelectedIndex and Items, a scroll bar's
     // Orientation. What the server answers for by itself, such as Name, is not of the model's class, and what no program reads, a Timer's Left, is error 393.
     private static bool IsRDFormsAlone(RDFormsObject handle, string member)
-        => handle is { VisualBasicClass: { LegacyLibrary: VisualBasicLibrary, LegacyName: var className }, Component.Class: var modelled }
+        => handle is { LegacyClass: { LegacyLibrary: VisualBasicLibrary, LegacyName: var className }, Component.Class: var modelled }
             && (modelled.Method(member) is not null || modelled.Property(member) is { } property && !modelled.IsNotAvailableAtRunTime(property))
             && VisualBasicMembers.Value.TryGetValue(className, out var declared) && !declared.Contains(member);
 
     // the name VB has for a member the port map renames, a TextBox's Text for RDForms' Value, which an error gives the program; else the model's.
     private static string VisualBasicNameOf(RDFormsObject handle, string member)
         => FormsPortMap.VB6.Members.FirstOrDefault(port => port.IsRenamed
-            && string.Equals(port.LegacyClass, handle.VisualBasicClass?.LegacyName, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(port.LegacyClass, handle.LegacyClass?.LegacyName, StringComparison.OrdinalIgnoreCase)
             && string.Equals(port.RDFormsName, member, StringComparison.OrdinalIgnoreCase))?.LegacyName ?? member;
 
     // a member a VB6 form's code knows by another name, or with other values, than the model's, as the port map's row says: a form that is not ported keeps its
     // code. Every other member, a length among them, is the model's own.
     private static MemberPort? LegacyMemberOf(RDFormsObject handle, string member)
-        => handle is { VisualBasicClass: { } ported, Component.Class: var modelled }
+        => handle is { LegacyClass: { } ported, Component.Class: var modelled }
             && FormsPortMap.VB6.MemberOf(ported.LegacyName, member) is { } port
             && (port.Value is not null || port.IsRenamed && modelled.Method(member) is null && modelled.Property(member) is null)
                 ? port
@@ -376,7 +407,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     }
 
     // a member of a form or a control, by the name its model has for it; on the UI thread.
-    private object? InvokeMember(RDFormsObject handle, string member, AutomationInvocation invocation, object?[] arguments, bool[] byReference, CultureInfo culture)
+    internal object? InvokeMember(RDFormsObject handle, string member, AutomationInvocation invocation, object?[] arguments, bool[] byReference, CultureInfo culture)
     {
         var component = handle.Component;
 
@@ -688,7 +719,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         => new(VisualBasicError | 5, $"{handle}.{PopupMenuMember}: the argument is not a menu of the form.");
 
     // a control of the form, by its name: a control that is an element of an array is reached through the array, which its name alone names.
-    private static object? Control(RDFormsObject handle, string name)
+    internal static object? Control(RDFormsObject handle, string name)
         => !handle.IsForm ? null
             : handle.Form.Model.Find(name) is { } control && !ReferenceEquals(control, handle.Component) ? handle.Form.HandleOf(control)
             : handle.Form.ArrayOf(name);
@@ -808,8 +839,9 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         // the Controls collection and a control array are not of a library's class: a late-bound Object.
         => target is RDFormsFont ? StdFontClass
             : target is RDFormsItemObject items ? $"{RDFormsLibrary}.{items.ClassName}"
+            : target is RDFormsReturnValue returned ? $"{RDFormsMicrosoftForms.Library}.{returned.ClassName}"
             : target is RDFormsControls or RDFormsArray ? null
-            : HandleOf(target) is { Form.IsVisualBasic: true, VisualBasicClass: { } ported }
+            : HandleOf(target) is { LegacyClass: { } ported }
                 ? $"{ported.LegacyLibrary}.{ported.LegacyName}"
                 : HandleOf(target).Component.Class.TypeName;
 
@@ -817,7 +849,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     public bool IsFormHostObject(object target) => Owns(target);
 
     /// <inheritdoc/>
-    // a VB6 form's components are of VB's classes, and an RDForms form's of RDForms'.
+    // a VB6 form's components are of VB's classes, a UserForm's of Microsoft Forms', and an RDForms form's of RDForms'.
     public bool? IsInstanceOf(object target, string library, string className)
     {
         if (target is RDFormsFont)
@@ -837,6 +869,13 @@ public sealed class RDFormsAutomationServer : IAutomationServer
                 : null;
         }
 
+        if (target is RDFormsReturnValue returned)
+        {
+            return string.Equals(library, RDFormsMicrosoftForms.Library, StringComparison.OrdinalIgnoreCase)
+                ? string.Equals(className, returned.ClassName, StringComparison.OrdinalIgnoreCase)
+                : null;
+        }
+
         var handle = HandleOf(target);
         var typeName = handle.Component.Class.TypeName;
         if (handle.Form.IsVisualBasic)
@@ -852,8 +891,16 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             // VB's Control is the class of every control of a form, a menu included, and not of the form itself (measured in VB6).
             return string.Equals(className, ControlClass, StringComparison.OrdinalIgnoreCase)
                 ? !handle.IsForm
-                : handle.VisualBasicClass is { LegacyLibrary: VisualBasicLibrary } ported
+                : handle.LegacyClass is { LegacyLibrary: VisualBasicLibrary } ported
                     && string.Equals(ported.LegacyName, className, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (handle.Form.IsUserForm)
+        {
+            // Microsoft Forms' Control is the class of every control of a form, and not of the form itself.
+            return !string.Equals(library, RDFormsMicrosoftForms.Library, StringComparison.OrdinalIgnoreCase) ? null
+                : string.Equals(className, ControlClass, StringComparison.OrdinalIgnoreCase) ? !handle.IsForm
+                : string.Equals(handle.LegacyClass?.LegacyName, className, StringComparison.OrdinalIgnoreCase);
         }
 
         return string.Equals(library, RDFormsLibrary, StringComparison.OrdinalIgnoreCase)
@@ -888,7 +935,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             return;
         }
 
-        var handle = source is RDFormsControls or RDFormsItemObject
+        var handle = source is RDFormsControls or RDFormsItemObject or RDFormsReturnValue
             ? throw new AutomationException(NotImplemented, "A form's Controls collection, and the items of a control, raise no events.")
             : HandleOf(source);
         RDFormsUI.Run(Program, () => handle.Form.Advise(handle.Component, sink));
@@ -903,7 +950,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
             return;
         }
 
-        if (source is RDFormsControls or RDFormsItemObject)
+        if (source is RDFormsControls or RDFormsItemObject or RDFormsReturnValue)
         {
             return;
         }
@@ -992,14 +1039,16 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         // a control Controls.Remove took out of the form, or one a control it took out held: any use of it is 735, whatever still holds its object.
         if (!handle.IsForm && !IsPlaced(handle))
         {
-            throw FormFailure(FormError.ControlRemoved);
+            throw handle.Form.IsUserForm
+                ? new AutomationException(Unexpected, $"{handle} was removed from its form.")
+                : FormFailure(FormError.ControlRemoved);
         }
     }
 
     // what a form raises, as the program's Err has it.
     internal static AutomationException FormFailure(FormError error) => new(VisualBasicError | error.Number, error.Description);
 
-    private static bool IsDefaultMember(string member)
+    internal static bool IsDefaultMember(string member)
         => string.Equals(member, DefaultMemberName, StringComparison.OrdinalIgnoreCase) || string.Equals(member, RDFormsArrayMembers.DefaultMember, StringComparison.Ordinal);
 
     // whether a control is in its form: its containers lead to the form's root.

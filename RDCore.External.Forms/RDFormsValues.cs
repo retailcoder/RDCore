@@ -38,7 +38,7 @@ internal static class RDFormsValues
         return Math.Abs(number) <= float.MaxValue ? (float)number : throw new AutomationException(Overflow, "Overflow");
     }
 
-    private static double DoubleOf(object? value, CultureInfo culture) => Unwrapped(value) switch
+    public static double DoubleOf(object? value, CultureInfo culture) => Unwrapped(value) switch
     {
         null => 0d,
         DBNull => throw new AutomationException(InvalidUseOfNull, "Invalid use of Null"),

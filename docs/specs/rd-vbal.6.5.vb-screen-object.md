@@ -47,7 +47,7 @@ read each time the program asks, and needs no form.
 |A 1920 x 1080 screen at 100%|`28800` and `16200`.|`1920` and `1080`.|
 |A 1920 x 1080 screen at 150%|`19200` and `10800`.|`1280` and `720`.|
 |With `--unattended`, or with headless windows, whose screen is 1920 x 1280|`28800` and `19200`.|`1920` and `1280`.|
-|With no RDForms (a built program with no form, `Forms:VB` set to `Off`), or where its windows cannot be started|Error `429`.|Error `429`.|
+|With no RDForms (a built program with no form, or neither `Forms:VB` nor `Forms:MSForms` set to `RDForms`), or where its windows cannot be started|Error `429`.|Error `429`.|
 
 > [!NOTE]
 > **Not implemented.** The pointer on the screen does not change with `MousePointer`. `ActiveForm`, `ActiveControl`, `FontCount`, `Fonts` and `MouseIcon`

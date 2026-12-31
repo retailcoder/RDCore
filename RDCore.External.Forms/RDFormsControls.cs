@@ -35,13 +35,14 @@ internal sealed class RDFormsControlsEnumerator(IReadOnlyList<object> members, F
     public void Reset() => _next = 0;
 }
 
-// the members of a form's Controls collection, as VB6 has them: Count, Item (its default member, by index from 0 or by name), Add, Remove, and its enumerator. They
+// the members of a form's Controls collection, as VB6 has them, and a UserForm's as Microsoft Forms does: Count, Item (its default member, by index from 0 or by name), Add, Remove, and its enumerator. They
 // run on the UI thread. What the form refuses (a name taken, a control of the file removed) is the error VB6 raises, with its number and its description.
 internal static class RDFormsControlsMembers
 {
     private const int UnknownName = unchecked((int)0x80020006);
     private const int BadParameterCount = unchecked((int)0x8002000E);
     private const int BadIndex = unchecked((int)0x8002000B);
+    private const int InvalidClassString = unchecked((int)0x800401F3);
     private const int VisualBasicError = unchecked((int)0x800A0000);
     private const int TypeMismatch = VisualBasicError | 13;
 
@@ -74,6 +75,9 @@ internal static class RDFormsControlsMembers
                     return arguments[0] is string arrayName && form.ArrayOf(arrayName) is { } array
                         ? array
                         : form.HandleOf(ItemOf(form, arguments[0], culture));
+
+                case "ADD" when form.IsUserForm:
+                    return AddToUserForm(collection, member, arguments, culture);
 
                 case "ADD":
                     Takes(collection, member, arguments, 2, 3);
@@ -118,6 +122,31 @@ internal static class RDFormsControlsMembers
             throw new AutomationException(VisualBasicError | exception.Error.Number, exception.Error.Description);
         }
     }
+
+    // Microsoft Forms' Add ProgID, [Name], [Visible]: the control is of a class of its library, named after it when no name is given, shown unless Visible is
+    // False, and over the form's others.
+    private static RDFormsObject AddToUserForm(RDFormsControls collection, string member, object?[] arguments, CultureInfo culture)
+    {
+        Takes(collection, member, arguments, 1, 3);
+        var form = collection.Form;
+        var progId = (string)RDFormsValues.FromNeutral(arguments[0], typeof(string), culture)!;
+        var type = FormsPortMap.MSForms.ProgIdOf(progId) is { } ported ? ComponentClasses.ByTypeName(ported) : null;
+        if (type is not { Kind: ComponentKind.Control })
+        {
+            throw new AutomationException(InvalidClassString, $"{progId}: Microsoft Forms has no control of that name.");
+        }
+
+        var given = arguments.Length > 1 && arguments[1] is not (System.Reflection.Missing or null) ? arguments[1] : null;
+        var name = given is null ? FreeNameOf(form, type.ClassName) : (string)RDFormsValues.FromNeutral(given, typeof(string), culture)!;
+        var visible = arguments.Length < 3 || arguments[2] is System.Reflection.Missing || (bool)RDFormsValues.LetCoerced(arguments[2], typeof(bool), culture)!;
+        var added = form.Model.AddControl(type, name).Set(Properties.Visible, visible);
+        _ = form.Window.Invoke(added, Methods.ZOrder, [], form.Unit);
+        return form.HandleOf(added);
+    }
+
+    private static string FreeNameOf(RDFormsForm form, string stem)
+        => Enumerable.Range(1, int.MaxValue).Select(number => $"{stem}{number}")
+            .First(name => !form.Model.Controls.Any(control => string.Equals(control.Name, name, StringComparison.OrdinalIgnoreCase)));
 
     private static void Takes(RDFormsControls collection, string member, object?[] arguments, int fewest, int most)
     {

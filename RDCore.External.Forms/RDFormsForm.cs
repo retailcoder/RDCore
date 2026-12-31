@@ -17,9 +17,13 @@ internal sealed class RDFormsObject(RDFormsForm form, ComponentInstance componen
 
     public ComponentInstance Component { get; } = component;
 
-    // the class a VB6 form's code knows the component by (VB.TextBox), a scroll bar's by its orientation; none where VB6 has no such class. It is read as the
-    // handle is made, on the UI thread: TypeName and TypeOf ask from the program's own.
-    public TypePort? VisualBasicClass { get; } = FormsPortMap.VB6.LegacyTypeOf(component);
+    // the class the code of a form RDForms renders in place knows the component by (VB.TextBox, MSForms.TextBox), a VB scroll bar's by its orientation; none
+    // where that library has no such class, and on an RDForms form. It is read as the handle is made, on the UI thread: TypeName and TypeOf ask from the
+    // program's own.
+    public TypePort? LegacyClass { get; } = form.Legacy?.LegacyTypeOf(component);
+
+    // the access key of a UserForm's control as its program gave it, which its caption marks where it has the character; none while it is not asked for.
+    public string? Accelerator { get; set; }
 
     public bool IsForm => ReferenceEquals(Component, Form.Model.Root);
 
@@ -35,28 +39,42 @@ internal sealed class RDFormsForm : IComponentEventSink
     private readonly Dictionary<object, IAutomationEventSink> _arraySinks = new(ReferenceEqualityComparer.Instance);
     private DispatcherFrame? _modal;
 
+    // `legacy` is the port map of the library a form rendered in place is written for, none for an RDForms form.
     // `program` is the RDForms program of the form's own program: another program's window taking the activation raises nothing on this one.
-    public RDFormsForm(Model.FormDefinition model, CodeUnit unit, RDFormsProgram program)
+    public RDFormsForm(Model.FormDefinition model, FormsPortMap? legacy, RDFormsProgram program)
     {
         Model = model;
-        Unit = unit;
+        Legacy = legacy;
+        Unit = IsVisualBasic ? CodeUnit.VB6 : CodeUnit.Pixel;
         Program = program;
         Window = new RDFormsFormWindow(model) { UnloadRequestHandler = AskToUnload, Program = program };
+        // the user of a UserForm cannot size its window.
+        Window.CanResize = !IsUserForm;
         ShowCommonDialog = Window.ShowCommonDialogAsync;
         RDFormsControl.SetEventSink(Window, this);
         Handle = HandleOf(model.Root);
         Controls = new RDFormsControls(this);
         Items = new RDFormsItemHandles(this);
+        UserFormEvents = IsUserForm ? new RDFormsUserFormEvents(this) : null;
     }
 
     public Model.FormDefinition Model { get; }
 
-    // the unit the form's program reads and writes its components' positions and sizes in; the model holds them in pixels.
+    // the port map of the library a form that RDForms renders in place is written for, whose names its code keeps: Visual Basic 6.0's or Microsoft Forms'.
+    // None for an RDForms form, whose code has RDForms' own.
+    public FormsPortMap? Legacy { get; }
+
+    // the unit the form's window takes and gives its components' positions and sizes in, which the model holds in pixels: a VB6 form's code reads a control's
+    // in its container's scale (twips in a Frame), and the form's own, its window's, in twips; an RDForms form's code reads them in pixels. A UserForm's code
+    // has them in points, which its members convert.
     public CodeUnit Unit { get; }
 
     // whether the form is a VB6 form RDForms renders in place, whose code names its classes as VB's (VB.TextBox); an RDForms form's code names them
     // as RDForms' (RDForms.TextBox).
-    public bool IsVisualBasic { get; init; }
+    public bool IsVisualBasic => ReferenceEquals(Legacy, FormsPortMap.VB6);
+
+    // whether the form is a UserForm RDForms renders in place, whose code names its classes as Microsoft Forms' (MSForms.TextBox).
+    public bool IsUserForm => ReferenceEquals(Legacy, FormsPortMap.MSForms);
 
     // whether the program that made the form runs unattended: the form shows no dialog, which nobody would answer.
     public bool IsUnattended { get; init; }
@@ -76,6 +94,9 @@ internal sealed class RDFormsForm : IComponentEventSink
 
     // the items its components hold as data, as its program has them.
     public RDFormsItemHandles Items { get; }
+
+    // the events of a UserForm, as Microsoft Forms raises them; none for another form.
+    public RDFormsUserFormEvents? UserFormEvents { get; }
 
     // the program's pictures that its components' picture properties hold.
     public RDFormsPictures Pictures { get; } = new();
@@ -219,6 +240,12 @@ internal sealed class RDFormsForm : IComponentEventSink
             return;
         }
 
+        if (UserFormEvents is { } events)
+        {
+            events.Raise(source, definition, arguments);
+            return;
+        }
+
         // a VB6 form that is not ported is shown by the same controls, and hears the events VB6 raises, under VB6's names: Text1_Change, Check1_Click, and no Change
         // where VB6 has none or for a choice, and no event VB6 does not declare, such as Validated. An RDForms form hears the events its control's class declares, and
         // nothing else.
@@ -251,6 +278,15 @@ internal sealed class RDFormsForm : IComponentEventSink
         for (var index = 0; index < arguments.Length; index++)
         {
             arguments[index] = RDFormsValues.FromNeutral(raised[first + index], arguments[index]);
+        }
+    }
+
+    // an event of a UserForm, by the name its program knows it by: a handler of the one before can have destroyed the form.
+    public void RaiseTo(ComponentInstance source, string name, object?[] arguments)
+    {
+        if (!IsDestroyed && _sinks.TryGetValue(source, out var sink))
+        {
+            RDFormsUI.Raise(sink, name, arguments, Program);
         }
     }
 

@@ -1348,7 +1348,7 @@ public sealed class RDFormsFormHostTests
     [TestMethod]
     public void AnExternalHost_WithRDFormsTurnedOff_HostsNoVisualBasicForm()
     {
-        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { VB = VisualBasicFormsHost.Off });
+        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { VB = VisualBasicFormsHost.Off, MSForms = MicrosoftFormsHost.Off });
 
         var failure = Assert.ThrowsExactly<AutomationException>(() => forms.Create(VisualBasicForm()));
 
@@ -1393,7 +1393,7 @@ public sealed class RDFormsFormHostTests
     public void AnExternalHost_GivesKeepSystemTheme_ToTheRDFormsWindows_AndNotToTheUserFormsHost()
     {
         var userForms = NSubstitute.Substitute.For<IFormHost>();
-        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, userForms, new FormsOptions { Headless = true });
+        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, userForms, new FormsOptions { MSForms = MicrosoftFormsHost.Native, Headless = true });
 
         forms.KeepSystemTheme = true;
         var form = forms.Create(VisualBasicForm());
@@ -1415,7 +1415,7 @@ public sealed class RDFormsFormHostTests
     public void AnExternalHost_WithRDFormsTurnedOff_KeepsNoTheme()
     {
         var (_, forms) = RDFormsHosting.Compose(
-            UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { VB = VisualBasicFormsHost.Off });
+            UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { VB = VisualBasicFormsHost.Off, MSForms = MicrosoftFormsHost.Off });
 
         forms.KeepSystemTheme = true;
 
@@ -1493,7 +1493,7 @@ public sealed class RDFormsFormHostTests
     public void AnExternalHost_GivesTheApplicationName_ToTheRDFormsWindows_AndNotToTheUserFormsHost()
     {
         var userForms = NSubstitute.Substitute.For<IFormHost>();
-        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, userForms, new FormsOptions { Headless = true });
+        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, userForms, new FormsOptions { MSForms = MicrosoftFormsHost.Native, Headless = true });
 
         forms.ApplicationName = "Payroll";
         var form = forms.Create(VisualBasicForm());
@@ -1542,7 +1542,7 @@ public sealed class RDFormsFormHostTests
     public void AnExternalHost_ReadsTheScreensSize_WithRDForms()
     {
         var userForms = NSubstitute.Substitute.For<IFormHost>();
-        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, userForms, new FormsOptions { Headless = true });
+        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, userForms, new FormsOptions { MSForms = MicrosoftFormsHost.Native, Headless = true });
 
         Assert.AreEqual(new ScreenSize(1920, 1280), forms.GetScreenSize(unattended: false));
     }
@@ -1551,7 +1551,7 @@ public sealed class RDFormsFormHostTests
     public void AnExternalHost_WithRDFormsTurnedOff_CannotReadTheScreensSize()
     {
         var (_, forms) = RDFormsHosting.Compose(
-            UnavailableAutomationServer.Instance, NSubstitute.Substitute.For<IFormHost>(), new FormsOptions { VB = VisualBasicFormsHost.Off });
+            UnavailableAutomationServer.Instance, NSubstitute.Substitute.For<IFormHost>(), new FormsOptions { VB = VisualBasicFormsHost.Off, MSForms = MicrosoftFormsHost.Off });
 
         var refused = Assert.ThrowsExactly<AutomationException>(() => forms.GetScreenSize(unattended: false));
 
@@ -1580,7 +1580,7 @@ public sealed class RDFormsFormHostTests
     public void AnExternalHost_WithRDFormsTurnedOff_HasNoClipboard()
     {
         var (_, forms) = RDFormsHosting.Compose(
-            UnavailableAutomationServer.Instance, NSubstitute.Substitute.For<IFormHost>(), new FormsOptions { VB = VisualBasicFormsHost.Off });
+            UnavailableAutomationServer.Instance, NSubstitute.Substitute.For<IFormHost>(), new FormsOptions { VB = VisualBasicFormsHost.Off, MSForms = MicrosoftFormsHost.Off });
 
         Assert.AreEqual(unchecked((int)0x80040154), Assert.ThrowsExactly<AutomationException>(() => forms.ClipboardHasText(unattended: false)).HResult);
         Assert.AreEqual(unchecked((int)0x80040154), Assert.ThrowsExactly<AutomationException>(() => forms.GetClipboardText(unattended: false)).HResult);

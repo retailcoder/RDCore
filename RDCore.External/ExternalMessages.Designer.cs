@@ -133,6 +133,33 @@ namespace RDCore.External {
         }
 
         /// <summary>
+        ///   Looks up a localized string for UserFormsOff.
+        /// </summary>
+        internal static string UserFormsOff {
+            get {
+                return ResourceManager.GetString("UserFormsOff", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string for UserFormActiveXControl.
+        /// </summary>
+        internal static string UserFormActiveXControl {
+            get {
+                return ResourceManager.GetString("UserFormActiveXControl", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string for UserFormGroupNames.
+        /// </summary>
+        internal static string UserFormGroupNames {
+            get {
+                return ResourceManager.GetString("UserFormGroupNames", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Forms cannot be hosted on this platform: Microsoft Forms is a Windows library..
         /// </summary>
         internal static string FormsUnavailable {
