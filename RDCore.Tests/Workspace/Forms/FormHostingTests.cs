@@ -336,7 +336,7 @@ public sealed class FormHostingTests
         CollectionAssert.AreEqual(new[] { "Activate ExampleView", "Deactivate ExampleView", "Activate Other" }, printed, string.Join(" | ", printed));
     }
 
-    // observed in Excel: a modeless Show raises no Activate. It is raised at the program's next DoEvents, and not at all for a form hidden before.
+    // observed in MS-VBA: a modeless Show raises no Activate. The next DoEvents does, and a form hidden and unloaded with no DoEvents gets none.
     [TestMethod]
     [HostedRow(new[] { "Load ExampleView", "Debug.Print \"loaded\"", "ExampleView.Show vbModeless", "Debug.Print \"shown\"", "DoEvents", "Unload ExampleView" },
         new[] { "Initialize", "loaded", "shown", "Activate", "QueryClose 1", "Terminate" },
@@ -610,7 +610,7 @@ public sealed class FormHostingTests
     }
 
     // the Cancel argument is Microsoft Forms' object, in the external host, which the handler's assignment reaches across the process; the SetFocus whose move is
-    // cancelled fails, as Excel's does. The program has no recorded run of its own: it is made of the runs above, with their DoEvents after Show.
+    // cancelled fails, as in MS-VBA. The program has no recorded run of its own: it is made of the runs above, with their DoEvents after Show.
     [TestMethod]
     [HostedRow(DiffersInRDForms = RDFormsDifferences.ChangeElsewhere)]
     [TestCategory(TestCategories.Slow)]
