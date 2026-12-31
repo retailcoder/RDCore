@@ -23,7 +23,7 @@ namespace RDCore.Runtime.Support.Host;
 /// </remarks>
 /// <param name="logFileName">The file it logs to, in the platform's logs folder; none when null.</param>
 /// <param name="hostsRDForms">
-/// Whether it hosts Visual Basic 6.0 forms in RDForms. A built program with no such form is built without RDForms, and its host loads nothing of it.
+/// Whether it can host forms in RDForms. A built program with no form is built without RDForms, and its host loads nothing of it.
 /// </param>
 public sealed class MachineExternalHost(string? logFileName, bool hostsRDForms = true) : RDCorePlatformServerHost<ExternalHostApp>
 {
@@ -32,7 +32,7 @@ public sealed class MachineExternalHost(string? logFileName, bool hostsRDForms =
         Environment.GetEnvironmentVariable(RDCoreServerProcess.ModeEnvironmentVariable), RDCoreServerProcess.ExternalMode, StringComparison.OrdinalIgnoreCase);
 
     // this process run as that external host, with nothing to log to, until the process that started it stops it. It hosts RDForms' forms when the assembly
-    // that hosts them is beside it, which a built program with no such form leaves out.
+    // that hosts them is beside it, which a built program with no form leaves out.
     internal static async Task<int> RunThisProcessAsync(string[] args)
     {
         using var host = new MachineExternalHost(

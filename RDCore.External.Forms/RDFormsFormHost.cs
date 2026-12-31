@@ -2,6 +2,7 @@ using RDCore.External.Automation;
 using RDCore.Forms.Avalonia.Rendering;
 using RDCore.Forms.Import.VB6;
 using RDCore.Forms.Model;
+using RDCore.Forms.Porting;
 using RDCore.Forms.Xaml;
 using RDCore.SDK.Workspace.Forms;
 using Model = RDCore.Forms.Model;
@@ -9,8 +10,8 @@ using Model = RDCore.Forms.Model;
 namespace RDCore.External.Forms.RDForms;
 
 /// <summary>
-/// Hosts RDForms forms and Visual Basic 6.0 forms in RDForms windows: each form's model is read from its RDForms document, or from its designer's text and its
-/// <c>.frx</c>, and is an object of an <see cref="RDFormsAutomationServer"/>.
+/// Hosts RDForms forms, Visual Basic 6.0 forms and VBA UserForms in RDForms windows: each form's model is read from its RDForms document, or from its designer's
+/// text and its <c>.frx</c>, and is an object of an <see cref="RDFormsAutomationServer"/>.
 /// </summary>
 /// <remarks>
 /// The window raises the events of the form and of its controls through the server's sinks. A user's close does not close it: the form's sink is asked to
@@ -160,28 +161,27 @@ public sealed class RDFormsFormHost(RDFormsAutomationServer server) : IFormHost
     /// <inheritdoc/>
     public object Create(FormDefinition form)
     {
-        if (form.Kind is not (FormDesignerKind.VisualBasic6 or FormDesignerKind.RDForms))
+        var legacy = form.Kind switch
         {
-            throw new AutomationException(ClassNotRegistered, $"{form.Name}: RDForms hosts RDForms forms and Visual Basic 6.0 forms only.");
-        }
+            FormDesignerKind.VisualBasic6 => FormsPortMap.VB6,
+            FormDesignerKind.MSForms => FormsPortMap.MSForms,
+            FormDesignerKind.RDForms => null,
+            _ => throw new AutomationException(ClassNotRegistered, $"{form.Name}: RDForms hosts RDForms forms, Visual Basic 6.0 forms and UserForms only."),
+        };
 
         var root = RootOf(form);
         StartWindows(form.Unattended);
 
         return RDFormsUI.Run(Server.Program, () =>
         {
-            // a VB6 form's code reads a control's position and size in its container's scale (twips in a Frame), and the form's own, its window's, in twips; an
-            // RDForms form's code reads them in pixels.
-            var visualBasic = form.Kind == FormDesignerKind.VisualBasic6;
-            var hosted = new RDFormsForm(new Model.FormDefinition(root), visualBasic ? CodeUnit.VB6 : CodeUnit.Pixel, Server.Program)
+            var hosted = new RDFormsForm(new Model.FormDefinition(root), legacy, Server.Program)
             {
-                IsVisualBasic = visualBasic,
                 IsUnattended = form.Unattended,
             };
             // in the program's theme before anything shows it.
             hosted.Window.KeepSystemTheme = _keepSystemTheme;
-            // a VB6 form whose StartUpPosition is Manual opens where its file says, as in VB6: its window is there from its load.
-            if (visualBasic && root.Get(Properties.StartUpPosition) == StartUpPosition.Manual && root.IsSet(Properties.Left) && root.IsSet(Properties.Top))
+            // a VB6 form or a UserForm whose StartUpPosition is Manual opens where its file says: its window is there from its load.
+            if (legacy is not null && root.Get(Properties.StartUpPosition) == StartUpPosition.Manual && root.IsSet(Properties.Left) && root.IsSet(Properties.Top))
             {
                 foreach (var place in new[] { Properties.Left, Properties.Top })
                 {
@@ -198,6 +198,11 @@ public sealed class RDFormsFormHost(RDFormsAutomationServer server) : IFormHost
     // text, an empty form with the caption its designer gives it.
     private static ComponentInstance RootOf(FormDefinition form)
     {
+        if (form.Kind == FormDesignerKind.MSForms)
+        {
+            return RDFormsUserForm.Read(form);
+        }
+
         if (form.DesignerText is not { } text)
         {
             // a VB6 form is in twips, and a form is VB6's by what reads its file.
@@ -293,22 +298,51 @@ public sealed class RDFormsFormHost(RDFormsAutomationServer server) : IFormHost
         });
     }
 
-    // a Visual Basic 6.0 form's position and size are members of its own object model, which its server serves: only a UserForm's are its form host's,
-    // and RDForms hosts no UserForm.
+    // a Visual Basic 6.0 form's position and size, and an RDForms form's, are members of its own object model, which its server serves: only a UserForm's are its
+    // form host's.
     /// <inheritdoc/>
     public FormBounds GetBounds(object form)
     {
         var hosted = FormOf(form);
-        RDFormsUI.Run(Server.Program, () => RDFormsAutomationServer.Alive(hosted.Handle));
-        throw new AutomationException(MemberNotFound, "RDForms hosts Visual Basic 6.0 forms only: a form's Left, Top, Width and Height are its own members.");
+        return RDFormsUI.Run(Server.Program, () =>
+        {
+            RequireUserForm(hosted);
+            return RDFormsUserForm.BoundsOf(hosted);
+        });
     }
 
     /// <inheritdoc/>
     public void SetBounds(object form, FormBounds bounds)
     {
         var hosted = FormOf(form);
-        RDFormsUI.Run(Server.Program, () => RDFormsAutomationServer.Alive(hosted.Handle));
-        throw new AutomationException(MemberNotFound, "RDForms hosts Visual Basic 6.0 forms only: a form's Left, Top, Width and Height are its own members.");
+        RDFormsUI.Run(Server.Program, () =>
+        {
+            RequireUserForm(hosted);
+            RDFormsUserForm.SetBounds(hosted, bounds);
+        });
+    }
+
+    /// <inheritdoc/>
+    public void SetStartUpPosition(object form, FormStartUpPosition position)
+    {
+        var hosted = FormOf(form);
+        RDFormsUI.Run(Server.Program, () =>
+        {
+            RDFormsAutomationServer.Alive(hosted.Handle);
+            if (hosted.IsUserForm)
+            {
+                RDFormsUserForm.SetStartUpPosition(hosted, position);
+            }
+        });
+    }
+
+    private static void RequireUserForm(RDFormsForm hosted)
+    {
+        RDFormsAutomationServer.Alive(hosted.Handle);
+        if (!hosted.IsUserForm)
+        {
+            throw new AutomationException(MemberNotFound, "A form's Left, Top, Width and Height are its own members, unless it is a UserForm.");
+        }
     }
 
     /// <inheritdoc/>
@@ -318,6 +352,7 @@ public sealed class RDFormsFormHost(RDFormsAutomationServer server) : IFormHost
         RDFormsUI.Run(Server.Program, () =>
         {
             RDFormsAutomationServer.Alive(hosted.Handle);
+            hosted.UserFormEvents?.Leave();
             hosted.Hide();
         });
     }

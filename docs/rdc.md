@@ -232,8 +232,9 @@ the platform has it: its manifest and the files the manifest lists. The program 
 extension. A program whose folder does not hold it does not run, and its error names the library. Building it again into a folder that held an
 extension the program does not reference removes it.
 
-When the project has a Visual Basic 6.0 form, the folder also holds RDForms, which shows the program's forms, and the native libraries RDForms draws
-with for the program's runtime. A program with no such form is built without them, and building it again into a folder that held them removes them.
+When the project has a form, the folder also holds RDForms and the native libraries it draws with for the program's runtime. A UserForm is shown by
+Microsoft Forms on Windows and by RDForms on any other platform, as in `rdc run`, unless the `Forms:MSForms` setting says otherwise. A program with no
+form is built without them, and building it again into a folder that held them removes them.
 
 The folder also holds the license terms of what the program runs on:
 

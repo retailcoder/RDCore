@@ -172,7 +172,7 @@ internal sealed class SessionForms
     }
 
     /// <summary>
-    /// A Visual Basic 6.0 form begins to unload: one that is not loaded, or is being unloaded already, cannot.
+    /// A form begins to unload: one that is not loaded, or is being unloaded already, cannot.
     /// </summary>
     /// <param name="form">The instance of the form's class.</param>
     /// <returns>Whether it begins to unload.</returns>
@@ -185,7 +185,7 @@ internal sealed class SessionForms
     }
 
     /// <summary>
-    /// A Visual Basic 6.0 form's unload is over: unloaded, it leaves the loaded forms; cancelled, it stays among them.
+    /// A form's unload is over: unloaded, it leaves the loaded forms; cancelled, it stays among them.
     /// </summary>
     /// <param name="form">The instance of the form's class.</param>
     /// <param name="unloaded">Whether it was unloaded.</param>
@@ -805,7 +805,8 @@ internal static class FormHandlers
     /// <summary>
     /// Unloads a form, as <c>Unload</c> does and as its user closing it does (observed in Excel): its <c>QueryClose</c> first, which can cancel it;
     /// then the focus leaves it (<see cref="SessionForms.Leave"/>); then its <c>Terminate</c>, its window, its default instance - which the next reference makes
-    /// again - and the collection's hold on it, if <c>UserForms.Add</c> loaded it. The object stays, for whatever holds it, and its designer's members fail. A form that was unloaded already is left as it is.
+    /// again - and the collection's hold on it, if <c>UserForms.Add</c> loaded it. The object stays, for whatever holds it, and its designer's members fail. A form
+    /// that was unloaded already, or that a handler run by its own unload unloads again, is left as it is.
     /// </summary>
     /// <param name="session">The session.</param>
     /// <param name="bindings">What calls a procedure of the session's code.</param>
@@ -819,11 +820,24 @@ internal static class FormHandlers
             return UnloadVisualBasic6(session, bindings, form, closeMode);
         }
 
-        if (forms.IsUnloaded(form))
+        if (!forms.BeginUnload(form))
         {
             return RuntimeSemanticsEvaluationResult.Success(VBVoidValue.Void);
         }
 
+        try
+        {
+            return UnloadUserForm(session, bindings, form, closeMode);
+        }
+        finally
+        {
+            forms.EndUnload(form, unloaded: forms.IsUnloaded(form));
+        }
+    }
+
+    private static RuntimeSemanticsEvaluationResult UnloadUserForm(IRuntimeSession session, ICallableBindingFactory bindings, VBRuntimeObjectId form, short closeMode)
+    {
+        var forms = SessionForms.Of(session);
         var asked = QueryClose(session, bindings, form, closeMode, out var cancelled);
         if (!asked.IsSuccess || cancelled)
         {

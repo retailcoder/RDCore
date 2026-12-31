@@ -44,7 +44,7 @@ RDForms reads and writes the clipboard, with or without a form.
 |---|---|
 |On a desktop|The system's.|
 |With `--unattended`, or with headless windows|One in memory. The person's clipboard is neither read nor changed.|
-|With no RDForms (a built program with no form, `Forms:VB` set to `Off`), or where its windows cannot be started|Error `429`.|
+|With no RDForms (a built program with no form, or neither `Forms:VB` nor `Forms:MSForms` set to `RDForms`), or where its windows cannot be started|Error `429`.|
 
 Once the program has ended, Windows keeps the text. On Linux, the text stays only if the desktop has a clipboard manager that keeps it.
 

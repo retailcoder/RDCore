@@ -340,10 +340,25 @@ public sealed class BuildCommandTests
         "Option Explicit",
         string.Empty);
 
-    // a project of the program and the form.
-    private static MockFileSystem WithAVisualBasicForm(MockFileSystem fileSystem)
+    // a UserForm that the program does not use, with no companion file: its designer block is all there is of its designer.
+    private static readonly string UserForm = string.Join("\r\n",
+        "VERSION 5.00",
+        "Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} Form1 ",
+        "   Caption         =   \"Form1\"",
+        "   ClientHeight    =   3195",
+        "End",
+        "Attribute VB_Name = \"Form1\"",
+        "Attribute VB_GlobalNameSpace = False",
+        "Attribute VB_Creatable = False",
+        "Attribute VB_PredeclaredId = True",
+        "Attribute VB_Exposed = False",
+        "Option Explicit",
+        string.Empty);
+
+    // a project of the program and a form: a Visual Basic 6.0 one unless said otherwise.
+    private static MockFileSystem WithAForm(MockFileSystem fileSystem, string? form = null)
     {
-        fileSystem.File.WriteAllText(Path.Combine(Root, "Form1.frm"), VisualBasicForm);
+        fileSystem.File.WriteAllText(Path.Combine(Root, "Form1.frm"), form ?? VisualBasicForm);
         fileSystem.File.WriteAllText(Path.Combine(Root, ProjectFile.FileName),
             """{ "Version": "1.1", "ProjectInfo": { "Name": "Hello", "Modules": [ "Program.bas", "Form1.frm" ] } }""");
         return fileSystem;
@@ -401,12 +416,13 @@ public sealed class BuildCommandTests
     private static readonly string[] FormsFiles = [$"{BuiltProgram.FormsAssembly}.dll", "RDCore.Forms.dll", Path.Combine("fr", $"{BuiltProgram.FormsAssembly}.resources.dll")];
 
     [TestMethod]
-    [DataRow(false, DisplayName = "a portable rdc")]
-    [DataRow(true, DisplayName = "rdc published for win-x64")]
-    public async Task ABuiltProgramWithAVisualBasicForm_CarriesTheFormsHost_TheNativeLibrariesOfItsRuntime_AndTheirNotices(bool published)
+    [DataRow(false, false, DisplayName = "a portable rdc")]
+    [DataRow(true, false, DisplayName = "rdc published for win-x64")]
+    [DataRow(false, true, DisplayName = "a UserForm")]
+    public async Task ABuiltProgramWithAForm_CarriesTheFormsHost_TheNativeLibrariesOfItsRuntime_AndTheirNotices(bool published, bool userForm)
     {
         CompiledExecutionTests.RequirePayloads();
-        var fileSystem = WithTheFormsHost(WithAVisualBasicForm(Files(("Program.bas", Program))), published);
+        var fileSystem = WithTheFormsHost(WithAForm(Files(("Program.bas", Program)), userForm ? UserForm : null), published);
         var (command, messages) = Command(fileSystem);
 
         var exit = await command.ExecuteAsync([Root, "--name", "Hello", "--output", Output, "--runtime", "win-x64"], CancellationToken.None);
@@ -428,7 +444,7 @@ public sealed class BuildCommandTests
     public async Task ABuiltProgramForARuntimeRdcIsNotPublishedFor_CarriesNoNativeLibraryOfAnother()
     {
         CompiledExecutionTests.RequirePayloads();
-        var fileSystem = WithTheFormsHost(WithAVisualBasicForm(Files(("Program.bas", Program))), published: true);
+        var fileSystem = WithTheFormsHost(WithAForm(Files(("Program.bas", Program))), published: true);
         var (command, messages) = Command(fileSystem);
 
         Assert.AreEqual(0, await command.ExecuteAsync([Root, "--name", "Hello", "--output", Output, "--runtime", "linux-x64"], CancellationToken.None),
@@ -441,10 +457,10 @@ public sealed class BuildCommandTests
 
     // the same folder built again once the project has no form: what the earlier build copied of RDForms is not left there.
     [TestMethod]
-    public async Task ABuiltProgramWithNoVisualBasicForm_CarriesNothingOfRDForms_NorWhatAnEarlierBuildOfItsFolderCopied()
+    public async Task ABuiltProgramWithNoForm_CarriesNothingOfRDForms_NorWhatAnEarlierBuildOfItsFolderCopied()
     {
         CompiledExecutionTests.RequirePayloads();
-        var fileSystem = WithTheFormsHost(WithAVisualBasicForm(Files(("Program.bas", Program))), published: false);
+        var fileSystem = WithTheFormsHost(WithAForm(Files(("Program.bas", Program))), published: false);
         var (command, messages) = Command(fileSystem);
         string[] build = [Root, "--name", "Hello", "--output", Output, "--runtime", "win-x64"];
         Assert.AreEqual(0, await command.ExecuteAsync(build, CancellationToken.None), string.Join("; ", messages.Select(message => message.Text)));
@@ -785,7 +801,8 @@ public sealed class BuildCommandTests
         => BuildAndRunInAsync(fileSystem, null, BlocksAllowed, Root, folder, "Hello", []);
 
     private static async Task<(int Exit, string[] Output, string Error)> BuildAndRunInAsync(MockFileSystem fileSystem,
-        RDCore.SDK.Runtime.Libraries.ILibrarySource? libraries, IOptions<SdkAppOptions>? workspace, string from, string folder, string name, string[] args)
+        RDCore.SDK.Runtime.Libraries.ILibrarySource? libraries, IOptions<SdkAppOptions>? workspace, string from, string folder, string name, string[] args,
+        params string[] programArguments)
     {
         var (command, messages) = Command(fileSystem, libraries: libraries, workspace: workspace);
         Assert.AreEqual(0, await command.ExecuteAsync([from, "--name", name, .. args], CancellationToken.None),
@@ -799,7 +816,7 @@ public sealed class BuildCommandTests
             var error = new StringWriter();
             // the libraries the program reads from its own folder: the one it was built to, and not the folder the test runs it from.
             var own = new RDCore.SDK.Runtime.Libraries.DirectoryLibrarySource(fileSystem, Path.Combine(folder, BuiltProgram.LibrariesFolder));
-            var exit = await BuiltProgram.RunAsync(assembly, [], output, error, CancellationToken.None, libraries: own);
+            var exit = await BuiltProgram.RunAsync(assembly, programArguments, output, error, CancellationToken.None, libraries: own);
             return (exit, output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim()).ToArray(),
                 error.ToString());
         }
@@ -1315,13 +1332,18 @@ public sealed class BuildCommandTests
     }
 
     // the workspace is no folder of the disk the program runs on: the form's designer, its companion file with it, is what the build read, and the form the
-    // program loads has the controls that file describes, as rdc run's has.
+    // program loads has the controls that file describes, as rdc run's has. Each runs unattended: RDForms' windows then need no screen. Where Microsoft Forms hosts a
+    // UserForm unless the settings say otherwise, it takes a machine that has it.
     [TestMethod]
-    [OSCondition(OperatingSystems.Windows)]
-    [Ignore("a UserForm's controls are native MSForms controls, which need the MSForms COM library registered on the machine; the row runs once RDForms hosts the form")]
+    [TestCategory(TestCategories.Slow)]
     public async Task TheBuiltProgram_RunsWhereItsWorkspaceIsNot_ItsUserFormTheControlsItsCompanionFileDescribes()
     {
         CompiledExecutionTests.RequirePayloads();
+        if (OperatingSystem.IsWindows())
+        {
+            RDCore.Tests.Workspace.Forms.FormHostingTests.RequireMicrosoftForms();
+        }
+
         var (_, frm, _) = UnattendedRunTests.ExampleView(string.Empty);
         var fileSystem = Files(
             ("Program.bas", Module("Program", "Public Sub Main()", "    Debug.Print ExampleView.Controls.Count; ExampleView.AmountBox.Name", "    Unload ExampleView", "End Sub")),
@@ -1333,10 +1355,12 @@ public sealed class BuildCommandTests
             """);
         var shipped = RDCore.Tests.Runtime.Libraries.ShippedLibrariesTests.Platform;
         Assert.IsFalse(Directory.Exists(Root), "the workspace is not on the disk");
-        var run = await RunAsync(fileSystem, shipped, Root);
+        var run = await RunAsync(fileSystem, shipped, "--unattended", Root);
         Assert.AreEqual(0, run.Exit, run.Error);
+        CollectionAssert.AreEqual(new[] { "13 AmountBox" }, run.Output, run.Error);
 
-        var built = await BuildAndRunAsync(fileSystem, shipped, Path.Combine(Root, "bin", "Debug", AppHost.CurrentRuntime));
+        var built = await BuildAndRunInAsync(
+            fileSystem, shipped, null, Root, Path.Combine(Root, "bin", "Debug", AppHost.CurrentRuntime), "Hello", [], "--unattended");
 
         Assert.AreEqual(0, built.Exit, built.Error);
         CollectionAssert.AreEqual(run.Output, built.Output, built.Error);

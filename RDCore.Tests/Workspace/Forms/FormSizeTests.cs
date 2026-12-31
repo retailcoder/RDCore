@@ -8,8 +8,9 @@ using RDCore.Tests.External;
 namespace RDCore.Tests.Workspace.Forms;
 
 /// <summary>
-/// A form's <c>Left</c>, <c>Top</c>, <c>Width</c> and <c>Height</c>, which are its window's, against its <c>InsideWidth</c> and <c>InsideHeight</c>, as Excel
-/// (64-bit) has them. A size or position rounded to a pixel is Excel's at 96 DPI only, and so are these rows: at another DPI they are inconclusive.
+/// A form's <c>Left</c>, <c>Top</c>, <c>Width</c> and <c>Height</c>, which are its window's, against its <c>InsideWidth</c> and <c>InsideHeight</c>, as MS-VBA
+/// (64-bit) has them. A size or position rounded to a pixel is MS-VBA's at 96 DPI only, and so are these rows. Each runs twice: on Microsoft Forms, which is
+/// inconclusive without it or at another DPI, and on RDForms, headless, on any platform.
 /// </summary>
 /// <remarks>
 /// SizeForm is MVVM's ExampleView's designer state (InsideWidth 328.2, InsideHeight 235.8) under a designer block of the rows' own: ClientLeft 45 and ClientTop
@@ -18,22 +19,23 @@ namespace RDCore.Tests.Workspace.Forms;
 [TestClass]
 [TestCategory("MSForms")]
 [DoNotParallelize]
-// Windows only past RequireMicrosoftForms(), which is inconclusive on any other platform.
-[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class FormSizeTests
 {
     [DllImport("user32.dll")]
     private static extern uint GetDpiForSystem();
 
-    [DllImport("user32.dll")]
-    private static extern int GetSystemMetrics(int index);
-
-    private static void RequireMeasuredDpi()
+    // RDForms' headless windows are at 96 DPI on any machine.
+    private static void RequireMeasuredDpi(UserFormHost host)
     {
+        if (host == UserFormHost.RDForms)
+        {
+            return;
+        }
+
         FormHostingTests.RequireMicrosoftForms();
         if (GetDpiForSystem() != 96)
         {
-            Assert.Inconclusive("The sizes Excel was measured for are at 96 DPI.");
+            Assert.Inconclusive("The sizes measured in MS-VBA are at 96 DPI.");
         }
     }
 
@@ -90,22 +92,20 @@ public sealed class FormSizeTests
            + "    If VarType(x) <> vbString And IsNumeric(x) Then Debug.Print Trim$(Str$(x)) Else Debug.Print CStr(x)\r\nEnd Sub\r\n"
            + $"Public Sub Main()\r\n    On Error Resume Next\r\n    {string.Join("\r\n    ", body)}\r\n    Unload SizeForm\r\nEnd Sub\r\n";
 
-    private static async Task<string[]> RunAsync((string Name, string Source, FormDescriptor Designer) form, params string[] body)
+    private static async Task<string[]> RunAsync(UserFormHost host, (string Name, string Source, FormDescriptor Designer) form, params string[] body)
     {
-        var (world, apartment) = FormHostingTests.InProcess();
-        using var _ = apartment;
-        return await RunInAsync(world, form, body);
+        using var hosting = HostedUserForms.On(host);
+        return await RunInAsync(hosting.World, form, body);
     }
 
     private static Task<string[]> RunInAsync(ExternalWorld world, (string Name, string Source, FormDescriptor Designer) form, string[] body)
         => ModuleWorkspace.RunAsync([], Program(body), new ModuleWorkspace.WorkspaceLibraries(["MSForms"], FormHostingTests.Shipped, Outside: world), [form]);
 
     [TestMethod]
-    public async Task LeftTopWidthAndHeight_AreSingles()
+    [HostedRow]
+    public async Task LeftTopWidthAndHeight_AreSingles(UserFormHost host)
     {
-        FormHostingTests.RequireMicrosoftForms();
-
-        var printed = await RunAsync(SizeForm(),
+        var printed = await RunAsync(host, SizeForm(),
             "P TypeName(SizeForm.Left)", "P TypeName(SizeForm.Top)", "P TypeName(SizeForm.Width)", "P TypeName(SizeForm.Height)");
 
         CollectionAssert.AreEqual(new[] { "Single", "Single", "Single", "Single" }, printed, string.Join(" | ", printed));
@@ -114,11 +114,12 @@ public sealed class FormSizeTests
     // the window is the designer block's client area and the frame (12 points wide, 29.25 high), whatever size the designer's state gives the form, which is
     // InsideWidth and InsideHeight; the same once shown. Until it is shown, it is where ClientLeft and ClientTop put its client area.
     [TestMethod]
-    public async Task TheWindow_IsTheDesignerBlocksClientArea_AndTheFormItsOwnSize()
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.InsideSizeOfTheWindow)]
+    public async Task TheWindow_IsTheDesignerBlocksClientArea_AndTheFormItsOwnSize(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(),
+        var printed = await RunAsync(host, SizeForm(),
             "P SizeForm.Width", "P SizeForm.Height", "P SizeForm.InsideWidth", "P SizeForm.InsideHeight", "P SizeForm.Left", "P SizeForm.Top",
             "SizeForm.Show vbModeless", "DoEvents",
             "P SizeForm.Width", "P SizeForm.Height", "P SizeForm.InsideWidth", "P SizeForm.InsideHeight");
@@ -131,11 +132,12 @@ public sealed class FormSizeTests
     // with its designer block (6660 x 5700 twips is 333 x 285 points). Width and Height take in the window's frame: one written as an inside size plus
     // the frame gives the form that inside size, to the nearest pixel.
     [TestMethod]
-    public async Task AFormWithNoDesignerState_IsItsDesignerBlocksClientArea()
+    [HostedRow]
+    public async Task AFormWithNoDesignerState_IsItsDesignerBlocksClientArea(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(StatelessForm(clientWidth: 6660, clientHeight: 5700),
+        var printed = await RunAsync(host, StatelessForm(clientWidth: 6660, clientHeight: 5700),
             "P SizeForm.Width", "P SizeForm.InsideWidth", "P SizeForm.Height", "P SizeForm.InsideHeight",
             "SizeForm.Width = 444 + (SizeForm.Width - SizeForm.InsideWidth)", "P SizeForm.Width", "P SizeForm.InsideWidth",
             "SizeForm.Height = 392 + (SizeForm.Height - SizeForm.InsideHeight)", "P SizeForm.Height", "P SizeForm.InsideHeight");
@@ -145,11 +147,12 @@ public sealed class FormSizeTests
     }
 
     [TestMethod]
-    public async Task AnotherClientArea_SizesTheWindow_AndNotTheForm()
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.InsideSizeOfTheWindow)]
+    public async Task AnotherClientArea_SizesTheWindow_AndNotTheForm(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(clientWidth: 6000, clientHeight: 2000),
+        var printed = await RunAsync(host, SizeForm(clientWidth: 6000, clientHeight: 2000),
             "P SizeForm.InsideWidth", "P SizeForm.InsideHeight", "P SizeForm.Width", "P SizeForm.Height");
 
         CollectionAssert.AreEqual(new[] { "328.2", "235.8", "312", "129" }, printed, string.Join(" | ", printed));
@@ -157,14 +160,14 @@ public sealed class FormSizeTests
 
     // a size the program writes reads back as written; the form is sized to the client area the window has then, rounded to a pixel.
     [TestMethod]
-    [DataRow(false, DisplayName = "not shown")]
-    [DataRow(true, DisplayName = "shown")]
-    public async Task AWrittenSize_ReadsBackAsWritten_AndSizesTheForm(bool shown)
+    [HostedRow(false, DisplayName = "not shown")]
+    [HostedRow(true, DisplayName = "shown")]
+    public async Task AWrittenSize_ReadsBackAsWritten_AndSizesTheForm(UserFormHost host, bool shown)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
         string[] show = shown ? ["SizeForm.Show vbModeless", "DoEvents"] : [];
 
-        var printed = await RunAsync(SizeForm(), [.. show,
+        var printed = await RunAsync(host, SizeForm(), [.. show,
             "SizeForm.Width = 300", "P SizeForm.Width", "P SizeForm.InsideWidth",
             "SizeForm.Height = SizeForm.Height + 10", "P SizeForm.Height", "P SizeForm.InsideHeight", "P Err.Number"]);
 
@@ -172,11 +175,12 @@ public sealed class FormSizeTests
     }
 
     [TestMethod]
-    public async Task ASizeTheDesktopDoesNotAllow_ReadsBackAsTheWindows()
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.SmallestWindow)]
+    public async Task ASizeTheDesktopDoesNotAllow_ReadsBackAsTheWindows(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(),
+        var printed = await RunAsync(host, SizeForm(),
             "SizeForm.Width = 100.3", "P SizeForm.Width", "SizeForm.Width = 100.6", "P SizeForm.Width",
             "SizeForm.Show vbModeless", "DoEvents", "P SizeForm.Width",
             "SizeForm.Height = 0", "P Err.Number", "P SizeForm.Height", "P SizeForm.InsideHeight");
@@ -185,11 +189,12 @@ public sealed class FormSizeTests
     }
 
     [TestMethod]
-    public async Task ANegativeWidth_IsIgnored()
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.DesignersSizeInPixels)]
+    public async Task ANegativeWidth_IsIgnored(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(), "SizeForm.Width = -10", "P Err.Number", "P SizeForm.Width");
+        var printed = await RunAsync(host, SizeForm(), "SizeForm.Width = -10", "P Err.Number", "P SizeForm.Width");
 
         CollectionAssert.AreEqual(new[] { "0", "212.25" }, printed, string.Join(" | ", printed));
     }
@@ -197,11 +202,12 @@ public sealed class FormSizeTests
     // a written size is let-coerced to a Single, so a String that is not a number is a type mismatch. 1E+30 is a Single, and an overflow because no window's
     // pixels reach it. Neither changes the size.
     [TestMethod]
-    public async Task AWrittenSize_IsLetCoercedToASingle()
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.DesignersSizeInPixels)]
+    public async Task AWrittenSize_IsLetCoercedToASingle(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(),
+        var printed = await RunAsync(host, SizeForm(),
             "SizeForm.Width = (\"abc\")", "P Err.Number", "Err.Clear",
             "SizeForm.Width = 1E+30", "P Err.Number", "Err.Clear", "P SizeForm.Width",
             "SizeForm.Width = \"250\"", "P Err.Number", "P SizeForm.Width");
@@ -210,11 +216,12 @@ public sealed class FormSizeTests
     }
 
     [TestMethod]
-    public async Task AWrittenPosition_ReadsBackAsWritten()
+    [HostedRow]
+    public async Task AWrittenPosition_ReadsBackAsWritten(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(),
+        var printed = await RunAsync(host, SizeForm(),
             "SizeForm.Left = 100", "SizeForm.Top = 50", "P SizeForm.Left", "P SizeForm.Top",
             "SizeForm.Show vbModeless", "DoEvents",
             "SizeForm.Left = 100", "SizeForm.Top = 50", "P SizeForm.Left", "P SizeForm.Top");
@@ -223,13 +230,13 @@ public sealed class FormSizeTests
     }
 
     [TestMethod]
-    [DataRow(0, DisplayName = "Manual")]
-    [DataRow(3, DisplayName = "Windows Default")]
-    public async Task AFormThatIsNotCentered_StartsUpWhereItIs(int startUpPosition)
+    [HostedRow(0, DisplayName = "Manual")]
+    [HostedRow(3, DisplayName = "Windows Default", DiffersInRDForms = RDFormsDifferences.WindowsDefaultPlace)]
+    public async Task AFormThatIsNotCentered_StartsUpWhereItIs(UserFormHost host, int startUpPosition)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(startUpPosition),
+        var printed = await RunAsync(host, SizeForm(startUpPosition),
             "P SizeForm.Left", "P SizeForm.Top", "SizeForm.Show vbModeless", "DoEvents", "P SizeForm.Left", "P SizeForm.Top");
 
         var at = startUpPosition == 0 ? new[] { "-3.75", "-4.5" } : ["0", "0"];
@@ -238,70 +245,76 @@ public sealed class FormSizeTests
 
     // a form that places itself: Manual written in its Initialize keeps it where its Left and Top put it.
     [TestMethod]
-    public Task AFormThatWritesManualInInitialize_StartsUpWhereItPutsItself() => AFormThatWritesManualInInitialize_StartsUpThereAsync(false);
+    [HostedRow]
+    public Task AFormThatWritesManualInInitialize_StartsUpWhereItPutsItself(UserFormHost host) => AFormThatWritesManualInInitialize_StartsUpThereAsync(host, false);
 
     [TestMethod]
+    [HostedRow]
     [TestCategory(TestCategories.Slow)]
-    public Task AFormThatWritesManualInInitialize_StartsUpWhereItPutsItself_ThroughAnExternalHost()
-        => AFormThatWritesManualInInitialize_StartsUpThereAsync(true);
+    public Task AFormThatWritesManualInInitialize_StartsUpWhereItPutsItself_ThroughAnExternalHost(UserFormHost host)
+        => AFormThatWritesManualInInitialize_StartsUpThereAsync(host, true);
 
-    private static async Task AFormThatWritesManualInInitialize_StartsUpThereAsync(bool external)
+    private static async Task AFormThatWritesManualInInitialize_StartsUpThereAsync(UserFormHost host, bool external)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
         var form = SizeForm(initialize: "Me.StartUpPosition = 0: Me.Left = 100: Me.Top = 50");
         string[] body = ["SizeForm.Show vbModeless", "DoEvents", "P SizeForm.Left", "P SizeForm.Top"];
-        using var host = ExternalHosts.New();
+        using var hosting = HostedUserForms.On(host, external);
 
-        var printed = external ? await RunInAsync(ExternalHosts.WorldOf(host), form, body) : await RunAsync(form, body);
+        var printed = await RunInAsync(hosting.World, form, body);
 
         CollectionAssert.AreEqual(new[] { "100", "50" }, printed, string.Join(" | ", printed));
     }
 
     // the first Show places the form by the StartUpPosition it has then: the designer's, whatever Left and Top were written, or else the one written.
     [TestMethod]
-    [DataRow(2, "Me.Left = 100: Me.Top = 50", DisplayName = "the designer's CenterScreen, over a written Left and Top")]
-    [DataRow(1, "Me.StartUpPosition = 2", DisplayName = "a written CenterScreen, over the designer's CenterOwner")]
-    public async Task AFormsFirstShow_PlacesIt_ByTheStartUpPositionItHasThen(int designed, string initialize)
+    [HostedRow(2, "Me.Left = 100: Me.Top = 50", DisplayName = "the designer's CenterScreen, over a written Left and Top", DiffersInRDForms = RDFormsDifferences.CenteredInTheWorkArea)]
+    [HostedRow(1, "Me.StartUpPosition = 2", DisplayName = "a written CenterScreen, over the designer's CenterOwner", DiffersInRDForms = RDFormsDifferences.CenteredInTheWorkArea)]
+    public async Task AFormsFirstShow_PlacesIt_ByTheStartUpPositionItHasThen(UserFormHost host, int designed, string initialize)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(designed, initialize: initialize), "SizeForm.Show vbModeless", "DoEvents", "P SizeForm.Left", "P SizeForm.Top");
+        var printed = await RunAsync(host, SizeForm(designed, initialize: initialize), "SizeForm.Show vbModeless", "DoEvents", "P SizeForm.Left", "P SizeForm.Top");
 
-        CollectionAssert.AreEqual(CenteredOnTheScreen(), printed, string.Join(" | ", printed));
+        CollectionAssert.AreEqual(CenteredOnTheScreen(host), printed, string.Join(" | ", printed));
     }
 
     // written while the form is shown, it moves nothing, not even at a Show; the Show after a Hide places the form by it.
     [TestMethod]
-    public async Task AStartUpPositionWrittenWhileShown_PlacesTheForm_AtTheShowAfterHide()
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.CenteredOnce)]
+    public async Task AStartUpPositionWrittenWhileShown_PlacesTheForm_AtTheShowAfterHide(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(0),
+        var printed = await RunAsync(host, SizeForm(0),
             "SizeForm.Show vbModeless", "DoEvents", "SizeForm.StartUpPosition = 2", "SizeForm.Show vbModeless", "DoEvents",
             "P SizeForm.Left", "P SizeForm.Top", "SizeForm.Hide", "SizeForm.Show vbModeless", "DoEvents", "P SizeForm.Left", "P SizeForm.Top");
 
-        string[] expected = ["-3.75", "-4.5", .. CenteredOnTheScreen()];
+        string[] expected = ["-3.75", "-4.5", .. CenteredOnTheScreen(host)];
         CollectionAssert.AreEqual(expected, printed, string.Join(" | ", printed));
     }
 
     // the Left and Top of SizeForm's window centered on the screen: 212.25 x 179.25 points is 283 x 239 pixels at 96 DPI.
-    private static string[] CenteredOnTheScreen()
+    private static string[] CenteredOnTheScreen(UserFormHost host)
     {
-        var left = ((GetSystemMetrics(0) - 283) / 2) * 0.75;
-        var top = ((GetSystemMetrics(1) - 239) / 2) * 0.75;
+        using var hosting = HostedUserForms.On(host);
+        var (width, height) = hosting.Screen;
+        var left = ((width - 283) / 2) * 0.75;
+        var top = ((height - 239) / 2) * 0.75;
         return [left.ToString(System.Globalization.CultureInfo.InvariantCulture), top.ToString(System.Globalization.CultureInfo.InvariantCulture)];
     }
 
     // centered on the screen, whichever screen it is: the window's pixels, halved, from the screen's.
     [TestMethod]
-    public async Task ACenterScreenForm_StartsUpCenteredOnTheScreen()
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.CenteredInTheWorkArea)]
+    public async Task ACenterScreenForm_StartsUpCenteredOnTheScreen(UserFormHost host)
     {
-        RequireMeasuredDpi();
+        RequireMeasuredDpi(host);
 
-        var printed = await RunAsync(SizeForm(2),
+        var printed = await RunAsync(host, SizeForm(2),
             "P SizeForm.Left", "P SizeForm.Top", "SizeForm.Show vbModeless", "DoEvents", "P SizeForm.Left", "P SizeForm.Top");
 
-        string[] expected = ["-3.75", "-4.5", .. CenteredOnTheScreen()];
+        string[] expected = ["-3.75", "-4.5", .. CenteredOnTheScreen(host)];
         CollectionAssert.AreEqual(expected, printed, string.Join(" | ", printed));
     }
 }

@@ -13,8 +13,8 @@ namespace RDCore.Tests.Workspace.Forms;
 /// <summary>
 /// The members of the VBA form object of a UserForm (<see cref="FormObject"/>): each one declared on a form's class is answered, or is in the list here of those
 /// that are not answered; <c>Move</c> moves and sizes the form's window; <c>StartUpPosition</c> is the instance's, and the form host is told it; and a control
-/// named like one of them is the control. A stand-in server and form host have no window: these run on any platform. Each case is a workspace run of its
-/// own, so all but the test of the declared members are in the Slow category.
+/// named like one of them is the control. Each row runs twice, on any platform: with a stand-in server and form host, which have no window, and on RDForms. Each
+/// case is a workspace run of its own, so all but the test of the declared members are in the Slow category.
 /// </summary>
 [TestClass]
 public sealed class FormObjectMembersTests
@@ -38,12 +38,12 @@ public sealed class FormObjectMembersTests
     // the members of the form object that are declared and not answered: each raises 438.
     private static readonly string[] NotHosted = ["PrintForm Method", "WhatsThisMode Method"];
 
-    private static Task<string[]> RunAsync(StandInForms forms, FormControlDescriptor[] controls, params string[] body)
-        => RunPanelAsync(forms, controls, startUpPosition: null, code: [], body);
+    private static Task<string[]> RunAsync(UserFormHost host, StandInForms forms, FormControlDescriptor[] controls, params string[] body)
+        => RunPanelAsync(host, forms, controls, startUpPosition: null, code: [], body);
 
     // the same, of a Panel whose designer block says the StartUpPosition given, if any, and whose code has the procedures given.
     private static Task<string[]> RunPanelAsync(
-        StandInForms forms, FormControlDescriptor[] controls, string? startUpPosition, string[] code, params string[] body)
+        UserFormHost host, StandInForms forms, FormControlDescriptor[] controls, string? startUpPosition, string[] code, params string[] body)
     {
         var properties = new Dictionary<string, string> { ["Caption"] = "Panel" };
         if (startUpPosition is not null)
@@ -51,26 +51,31 @@ public sealed class FormObjectMembersTests
             properties["StartUpPosition"] = startUpPosition;
         }
 
-        return RunDesignedAsync(forms, controls, properties, code, body);
+        return RunDesignedAsync(host, forms, controls, properties, code, body);
     }
 
     private static Task<string[]> RunDesignedAsync(
-        StandInForms forms, FormControlDescriptor[] controls, Dictionary<string, string> properties, string[] code, params string[] body)
+        UserFormHost host, StandInForms forms, FormControlDescriptor[] controls, Dictionary<string, string> properties, string[] code, params string[] body)
     {
         var designer = new FormDescriptor(
             "Panel", FormDesignerKind.MSForms, new FormControlClass("MSForms", "UserForm", FormDesigner.MSFormsClassId), properties, controls);
-        var world = new ExternalWorld(new StandInServer(), UnavailableNativeLibraryHost.Instance) { Forms = forms };
+        // the form's window is made as the form is loaded, so that every row is one of a form that RDForms hosts.
+        var (world, loaded) = host == UserFormHost.RDForms
+            ? (HostedUserForms.On(host).World, HostedUserForms.MakesItsWindow)
+            : (new ExternalWorld(new StandInServer(), UnavailableNativeLibraryHost.Instance) { Forms = forms }, []);
         return ModuleWorkspace.RunAsync(
             [],
             ModuleWorkspace.StandardModule("Program", ["Public Sub Main()", .. body, "End Sub"]),
             new ModuleWorkspace.WorkspaceLibraries([], Shipped, Outside: world),
-            [("Panel", Panel + string.Join("\r\n", code), designer)]);
+            [("Panel", Panel + string.Join("\r\n", [.. code, .. loaded, string.Empty]), designer)]);
     }
 
     private static string AccessorOf(MemberDescription member) => $"{member.Name} {member.Kind}";
 
     private static string StatementOf(MemberDescription member) => member.Kind switch
     {
+        // modal, it would wait for a user.
+        MemberKind.Method when member.Name == "Show" => "f.Show vbModeless",
         MemberKind.PropertyGet => $"v = f.{member.Name}",
         MemberKind.PropertyLet => $"f.{member.Name} = " + member.Parameters[0].Type switch { "String" => "\"x\"", "Boolean" => "False", _ => "0" },
         _ => $"f.{member.Name} {string.Join(", ", member.Parameters.Where(parameter => !parameter.IsOptional).Select(_ => "1"))}".TrimEnd(),
@@ -78,12 +83,13 @@ public sealed class FormObjectMembersTests
 
     // one statement for each accessor the form object declares, each on a new form.
     [TestMethod]
-    public async Task EveryMemberTheFormObjectDeclares_IsAnswered()
+    [WindowlessRow]
+    public async Task EveryMemberTheFormObjectDeclares_IsAnswered(UserFormHost host)
     {
         var members = FormObject.Description.Classes.SelectMany(described => described.Members).ToArray();
         CollectionAssert.IsSubsetOf(NotHosted, members.Select(AccessorOf).ToArray(), "the list names only what is declared");
 
-        var printed = await RunAsync(new StandInForms(), [],
+        var printed = await RunAsync(host, new StandInForms(), [],
             ["Dim f As Panel, v As Variant", "On Error Resume Next",
                 .. members.SelectMany(member => new[] { "Set f = New Panel", "Err.Clear", StatementOf(member), $"Debug.Print \"{AccessorOf(member)} \" & Err.Number" })]);
 
@@ -91,53 +97,71 @@ public sealed class FormObjectMembersTests
         CollectionAssert.AreEqual(expected, printed, string.Join(" | ", printed));
     }
 
-    // the stand-in's window is at 10, 20 and is 300 by 200.
+    // a new Panel, whose window is at 10, 20 and is 300 by 200: the stand-in's is made there.
+    private static string[] OnAPanelAt10And20(UserFormHost host) =>
+    [
+        "Dim f As Panel, o As Object", "On Error Resume Next", "Set f = New Panel", .. host == UserFormHost.RDForms ? new[] { "f.Move 10, 20, 300, 200" } : [],
+    ];
+
+    // where a window is read from the form RDForms hosts; the stand-in says what it was called for.
+    private static string[] WhereItIs(UserFormHost host)
+        => host == UserFormHost.RDForms ? ["Debug.Print f.Left & \" \" & f.Top & \" \" & f.Width & \" \" & f.Height"] : [];
+
+    private static void AssertMoved(UserFormHost host, StandInForms forms, string error, string bounds, string[] printed, string[] calls)
+    {
+        string[] expected = host == UserFormHost.RDForms ? [error, bounds] : [error];
+        CollectionAssert.AreEqual(expected, printed, string.Join(" | ", printed));
+        AssertCalls(host, forms, calls);
+    }
+
+    private static void AssertCalls(UserFormHost host, StandInForms forms, params string[] calls)
+        => CollectionAssert.AreEqual(host == UserFormHost.RDForms ? [] : calls, forms.Calls, string.Join(" | ", forms.Calls));
+
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
-    [DataRow("f.Move 100", "Set 100 20 300 200", DisplayName = "Left alone")]
-    [DataRow("f.Move 100, 50", "Set 100 50 300 200", DisplayName = "Left and Top")]
-    [DataRow("f.Move 100, 50, 310", "Set 100 50 310 200", DisplayName = "three")]
-    [DataRow("f.Move 100, 50, 310, 220", "Set 100 50 310 220", DisplayName = "all four")]
-    [DataRow("f.Move 130, , 310", "Set 130 20 310 200", DisplayName = "a gap")]
-    [DataRow("f.Move Left:=140, Height:=230", "Set 140 20 300 230", DisplayName = "named")]
-    [DataRow("f.Move \"150\", \"60\"", "Set 150 60 300 200", DisplayName = "numbers in strings")]
-    [DataRow("Set o = f: o.Move 100, 50", "Set 100 50 300 200", DisplayName = "late bound")]
-    [DataRow("f.Move 10, 20, 0, 0", "Set 10 20 0 0", DisplayName = "a size of nothing")]
-    [DataRow("f.Move Empty", "Set 0 20 300 200", DisplayName = "Empty")]
-    public async Task Move_SizesTheWindowOnce_AndLeavesOutWhatItIsNotGiven(string statement, string set)
+    [WindowlessRow("f.Move 100", "Set 100 20 300 200", DisplayName = "Left alone")]
+    [WindowlessRow("f.Move 100, 50", "Set 100 50 300 200", DisplayName = "Left and Top")]
+    [WindowlessRow("f.Move 100, 50, 310", "Set 100 50 310 200", DisplayName = "three")]
+    [WindowlessRow("f.Move 100, 50, 310, 220", "Set 100 50 310 220", DisplayName = "all four")]
+    [WindowlessRow("f.Move 130, , 310", "Set 130 20 310 200", DisplayName = "a gap")]
+    [WindowlessRow("f.Move Left:=140, Height:=230", "Set 140 20 300 230", DisplayName = "named")]
+    [WindowlessRow("f.Move \"150\", \"60\"", "Set 150 60 300 200", DisplayName = "numbers in strings")]
+    [WindowlessRow("Set o = f: o.Move 100, 50", "Set 100 50 300 200", DisplayName = "late bound")]
+    [DataRow(UserFormHost.Windowless, "f.Move 10, 20, 0, 0", "Set 10 20 0 0", DisplayName = "a size of nothing")]
+    [WindowlessRow("f.Move Empty", "Set 0 20 300 200", DisplayName = "Empty")]
+    public async Task Move_SizesTheWindowOnce_AndLeavesOutWhatItIsNotGiven(UserFormHost host, string statement, string set)
     {
         var forms = new StandInForms();
 
-        var printed = await RunAsync(forms, [], "Dim f As Panel, o As Object", "On Error Resume Next", "Set f = New Panel", statement, "Debug.Print Err.Number");
+        var printed = await RunAsync(host, forms, [], [.. OnAPanelAt10And20(host), statement, "Debug.Print Err.Number", .. WhereItIs(host)]);
 
-        CollectionAssert.AreEqual(new[] { "0" }, printed, string.Join(" | ", printed));
-        CollectionAssert.AreEqual(new[] { "Get", set }, forms.Calls, string.Join(" | ", forms.Calls));
+        AssertMoved(host, forms, "0", set["Set ".Length..], printed, ["Get", set]);
     }
 
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
-    [DataRow("f.Move \"abc\"", "13", DisplayName = "the first is no number")]
-    [DataRow("f.Move 10, 20, \"abc\"", "13", DisplayName = "the third is no number")]
-    [DataRow("f.Move 10, Null", "94", DisplayName = "Null")]
-    [DataRow("f.Move 10, 20, 1E+300", "6", DisplayName = "past a Single")]
-    [DataRow("f.Move 10, New Collection", "13", DisplayName = "an object")]
-    [DataRow("f.Move 10, 20, -5, 100", "5", DisplayName = "a negative width")]
-    [DataRow("f.Move 10, 20, 100, -5", "5", DisplayName = "a negative height")]
-    public async Task Move_WithAnArgumentItCannotTake_RaisesItsError_AndLeavesTheWindowAsItWas(string statement, string error)
+    [WindowlessRow("f.Move \"abc\"", "13", DisplayName = "the first is no number")]
+    [WindowlessRow("f.Move 10, 20, \"abc\"", "13", DisplayName = "the third is no number")]
+    [WindowlessRow("f.Move 10, Null", "94", DisplayName = "Null")]
+    [WindowlessRow("f.Move 10, 20, 1E+300", "6", DisplayName = "past a Single")]
+    [WindowlessRow("f.Move 10, New Collection", "13", DisplayName = "an object")]
+    [WindowlessRow("f.Move 10, 20, -5, 100", "5", DisplayName = "a negative width")]
+    [WindowlessRow("f.Move 10, 20, 100, -5", "5", DisplayName = "a negative height")]
+    public async Task Move_WithAnArgumentItCannotTake_RaisesItsError_AndLeavesTheWindowAsItWas(UserFormHost host, string statement, string error)
     {
         var forms = new StandInForms();
 
-        var printed = await RunAsync(forms, [], "Dim f As Panel, o As Object", "On Error Resume Next", "Set f = New Panel", statement, "Debug.Print Err.Number");
+        var printed = await RunAsync(host, forms, [], [.. OnAPanelAt10And20(host), statement, "Debug.Print Err.Number", .. WhereItIs(host)]);
 
-        CollectionAssert.AreEqual(new[] { error }, printed, string.Join(" | ", printed));
-        Assert.IsEmpty(forms.Calls, string.Join(" | ", forms.Calls));
+        AssertMoved(host, forms, error, "10 20 300 200", printed, []);
     }
 
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task StartUpPosition_IsWhatWasWrittenToTheInstance_AndTheDesignersForAnother()
+    public async Task StartUpPosition_IsWhatWasWrittenToTheInstance_AndTheDesignersForAnother(UserFormHost host)
     {
-        var printed = await RunPanelAsync(new StandInForms(), [], "2", [],
+        var printed = await RunPanelAsync(host, new StandInForms(), [], "2", [],
             "Dim a As Panel, b As Panel", "Set a = New Panel", "Set b = New Panel",
             "Debug.Print a.StartUpPosition", "a.StartUpPosition = 0", "Debug.Print a.StartUpPosition", "Debug.Print b.StartUpPosition");
 
@@ -145,29 +169,32 @@ public sealed class FormObjectMembersTests
     }
 
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task StartUpPosition_OfADesignerThatSaysNone_IsCenterOwner()
+    public async Task StartUpPosition_OfADesignerThatSaysNone_IsCenterOwner(UserFormHost host)
     {
-        var printed = await RunAsync(new StandInForms(), [], "Dim f As Panel", "Set f = New Panel", "Debug.Print f.StartUpPosition");
+        var printed = await RunAsync(host, new StandInForms(), [], "Dim f As Panel", "Set f = New Panel", "Debug.Print f.StartUpPosition");
 
         CollectionAssert.AreEqual(new[] { "1" }, printed, string.Join(" | ", printed));
     }
 
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task StartUpPosition_OfADefaultInstanceMadeAgainAfterUnload_IsTheDesigners()
+    public async Task StartUpPosition_OfADefaultInstanceMadeAgainAfterUnload_IsTheDesigners(UserFormHost host)
     {
-        var printed = await RunPanelAsync(new StandInForms(), [], "2", [],
+        var printed = await RunPanelAsync(host, new StandInForms(), [], "2", [],
             "Panel.StartUpPosition = 0", "Debug.Print Panel.StartUpPosition", "Unload Panel", "Debug.Print Panel.StartUpPosition");
 
         CollectionAssert.AreEqual(new[] { "0", "2" }, printed, string.Join(" | ", printed));
     }
 
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task StartUpPosition_InUserFormTerminate_IsTheDesigners_NotTheWrittenOne()
+    public async Task StartUpPosition_InUserFormTerminate_IsTheDesigners_NotTheWrittenOne(UserFormHost host)
     {
-        var printed = await RunPanelAsync(new StandInForms(), [], null,
+        var printed = await RunPanelAsync(host, new StandInForms(), [], null,
             ["Private Sub UserForm_Terminate()", "    Debug.Print Me.StartUpPosition", "End Sub", string.Empty],
             "Dim f As Panel", "Set f = New Panel", "f.StartUpPosition = 3", "Set f = Nothing", "Debug.Print \"gone\"");
 
@@ -177,32 +204,32 @@ public sealed class FormObjectMembersTests
     // the value reads back as written, and the host is told it.
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
-    [DataRow("f.StartUpPosition = 0", "Manual", "0", DisplayName = "Manual")]
-    [DataRow("f.StartUpPosition = \"3\"", "WindowsDefault", "3", DisplayName = "a numeric string")]
-    [DataRow("Set o = f: o.StartUpPosition = 2", "CenterScreen", "2", DisplayName = "late bound")]
-    public async Task StartUpPosition_Written_IsGivenToTheFormHost(string statement, string told, string reads)
+    [WindowlessRow("f.StartUpPosition = 0", "Manual", "0", DisplayName = "Manual")]
+    [WindowlessRow("f.StartUpPosition = \"3\"", "WindowsDefault", "3", DisplayName = "a numeric string")]
+    [WindowlessRow("Set o = f: o.StartUpPosition = 2", "CenterScreen", "2", DisplayName = "late bound")]
+    public async Task StartUpPosition_Written_IsGivenToTheFormHost(UserFormHost host, string statement, string told, string reads)
     {
         var forms = new StandInForms();
 
-        var printed = await RunAsync(forms, [],
+        var printed = await RunAsync(host, forms, [],
             "Dim f As Panel, o As Object", "On Error Resume Next", "Set f = New Panel", statement, "Debug.Print Err.Number & \" \" & f.StartUpPosition");
 
         CollectionAssert.AreEqual(new[] { $"0 {reads}" }, printed, string.Join(" | ", printed));
-        CollectionAssert.AreEqual(new[] { $"Start {told}" }, forms.Calls, string.Join(" | ", forms.Calls));
+        AssertCalls(host, forms, $"Start {told}");
     }
 
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
-    [DataRow("f.StartUpPosition = (\"x\")", "13", DisplayName = "no number")]
-    [DataRow("f.StartUpPosition = (Null)", "94", DisplayName = "Null")]
-    [DataRow("f.StartUpPosition = 40000", "6", DisplayName = "past an Integer")]
-    [DataRow("f.StartUpPosition = 4", "380", DisplayName = "past the last position")]
-    [DataRow("f.StartUpPosition = -1", "380", DisplayName = "before the first")]
-    public async Task StartUpPosition_WrittenWithNoPosition_RaisesItsError_AndStaysAsItWas(string statement, string error)
+    [WindowlessRow("f.StartUpPosition = (\"x\")", "13", DisplayName = "no number")]
+    [WindowlessRow("f.StartUpPosition = (Null)", "94", DisplayName = "Null")]
+    [WindowlessRow("f.StartUpPosition = 40000", "6", DisplayName = "past an Integer")]
+    [WindowlessRow("f.StartUpPosition = 4", "380", DisplayName = "past the last position")]
+    [WindowlessRow("f.StartUpPosition = -1", "380", DisplayName = "before the first")]
+    public async Task StartUpPosition_WrittenWithNoPosition_RaisesItsError_AndStaysAsItWas(UserFormHost host, string statement, string error)
     {
         var forms = new StandInForms();
 
-        var printed = await RunAsync(forms, [],
+        var printed = await RunAsync(host, forms, [],
             "Dim f As Panel", "On Error Resume Next", "Set f = New Panel", statement, "Debug.Print Err.Number & \" \" & f.StartUpPosition");
 
         CollectionAssert.AreEqual(new[] { $"{error} 1" }, printed, string.Join(" | ", printed));
@@ -211,12 +238,13 @@ public sealed class FormObjectMembersTests
 
     // the value reaches the form host whatever the variable it is written from holds it as, assigned or through CallByName.
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task StartUpPosition_WrittenFromAVariableOfAnyType_IsGivenToTheFormHost()
+    public async Task StartUpPosition_WrittenFromAVariableOfAnyType_IsGivenToTheFormHost(UserFormHost host)
     {
         var forms = new StandInForms();
 
-        var printed = await RunAsync(forms, [],
+        var printed = await RunAsync(host, forms, [],
             "Dim f As Panel, o As Object, n As Integer, l As Long, s As String, v As Variant",
             "On Error Resume Next", "Set f = New Panel", "Set o = f", "n = 2: l = 3: s = \"0\": v = 2",
             "f.StartUpPosition = n: Debug.Print Err.Number & \" \" & f.StartUpPosition",
@@ -230,20 +258,16 @@ public sealed class FormObjectMembersTests
             "o.StartUpPosition = s: Debug.Print Err.Number & \" \" & f.StartUpPosition");
 
         CollectionAssert.AreEqual(new[] { "0 2", "0 3", "0 0", "0 2", "0 3", "0 0", "0 2", "0 3", "0 0" }, printed, string.Join(" | ", printed));
-        CollectionAssert.AreEqual(
-            new[]
-            {
-                "Start CenterScreen", "Start WindowsDefault", "Start Manual", "Start CenterScreen",
-                "Start WindowsDefault", "Start Manual", "Start CenterScreen", "Start WindowsDefault", "Start Manual",
-            },
-            forms.Calls, string.Join(" | ", forms.Calls));
+        AssertCalls(host, forms,
+            "Start CenterScreen", "Start WindowsDefault", "Start Manual", "Start CenterScreen",
+            "Start WindowsDefault", "Start Manual", "Start CenterScreen", "Start WindowsDefault", "Start Manual");
     }
 
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
     public async Task StartUpPosition_TheHostRefuses_IsNotKept()
     {
-        var printed = await RunAsync(new StandInForms { RefusesStartUpPosition = true }, [],
+        var printed = await RunAsync(UserFormHost.Windowless, new StandInForms { RefusesStartUpPosition = true }, [],
             "Dim f As Panel", "On Error Resume Next", "Set f = New Panel", "f.StartUpPosition = 0",
             "Debug.Print (Err.Number <> 0) & \" \" & f.StartUpPosition");
 
@@ -254,19 +278,19 @@ public sealed class FormObjectMembersTests
     // WhatsThisButton and WhatsThisHelp, as the block writes them.
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
-    [DataRow("designed", "7", "-1", "0", "0", "[designed] 7 False False False", DisplayName = "right to left, which is never read")]
-    [DataRow("other", "8", "0", "-1", "0", "[other] 8 False True False", DisplayName = "the What's This button")]
-    [DataRow("", "0", "0", "0", "-1", "[] 0 False False True", DisplayName = "What's This help")]
-    [DataRow(null, null, null, null, null, "[] 0 False False False", DisplayName = "a designer that says none")]
+    [WindowlessRow("designed", "7", "-1", "0", "0", "[designed] 7 False False False", DisplayName = "right to left, which is never read")]
+    [WindowlessRow("other", "8", "0", "-1", "0", "[other] 8 False True False", DisplayName = "the What's This button")]
+    [WindowlessRow("", "0", "0", "0", "-1", "[] 0 False False True", DisplayName = "What's This help")]
+    [WindowlessRow(null, null, null, null, null, "[] 0 False False False", DisplayName = "a designer that says none")]
     public async Task APropertyThatNeedsNoWindow_IsTheDesigners_UntilWritten(
-        string? tag, string? helpContextId, string? rightToLeft, string? button, string? help, string reads)
+        UserFormHost host, string? tag, string? helpContextId, string? rightToLeft, string? button, string? help, string reads)
     {
         var properties = new (string Name, string? Value)[]
         {
             ("Tag", tag), ("HelpContextID", helpContextId), ("RightToLeft", rightToLeft), ("WhatsThisButton", button), ("WhatsThisHelp", help),
         }.Where(property => property.Value is not null).ToDictionary(property => property.Name, property => property.Value!);
 
-        var printed = await RunDesignedAsync(new StandInForms { CreatesNoForm = true }, [], properties, [],
+        var printed = await RunDesignedAsync(host, new StandInForms { CreatesNoForm = true }, [], properties, [],
             "Dim f As Panel", "Set f = New Panel",
             "Debug.Print \"[\" & f.Tag & \"] \" & f.HelpContextID & \" \" & f.RightToLeft & \" \" & f.WhatsThisButton & \" \" & f.WhatsThisHelp");
 
@@ -276,10 +300,11 @@ public sealed class FormObjectMembersTests
     // each value is written as its property's type, early or late bound, and is the instance's own; one that is not a value of the type leaves it as it was.
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
-    public async Task APropertyThatNeedsNoWindow_Written_IsTheInstances()
+    [WindowlessRow]
+    public async Task APropertyThatNeedsNoWindow_Written_IsTheInstances(UserFormHost host)
     {
         var printed = await RunDesignedAsync(
-            new StandInForms { CreatesNoForm = true }, [], new() { ["Tag"] = "designed", ["HelpContextID"] = "7" }, [],
+            host, new StandInForms { CreatesNoForm = true }, [], new() { ["Tag"] = "designed", ["HelpContextID"] = "7" }, [],
             "Dim a As Panel, b As Panel, o As Object, n As Integer", "On Error Resume Next", "Set a = New Panel", "Set b = New Panel", "Set o = a", "n = 5",
             "a.Tag = \"a\": a.HelpContextID = \"12\": a.RightToLeft = 3",
             "Debug.Print a.Tag & \" \" & a.HelpContextID & \" \" & a.RightToLeft",
@@ -294,10 +319,11 @@ public sealed class FormObjectMembersTests
 
     // in UserForm_Terminate what was written is gone, however the form ends; the window's members are gone too in the one that Unload runs.
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task Tag_InUserFormTerminate_IsTheDesigners_HoweverTheFormEnds()
+    public async Task Tag_InUserFormTerminate_IsTheDesigners_HoweverTheFormEnds(UserFormHost host)
     {
-        var printed = await RunDesignedAsync(new StandInForms(), [], new() { ["Tag"] = "designed" },
+        var printed = await RunDesignedAsync(host, new StandInForms(), [], new() { ["Tag"] = "designed" },
             ["Private Sub UserForm_Terminate()", "    Dim t As String, x As Single", "    On Error Resume Next", "    t = Me.Tag",
                 "    Debug.Print \"[\" & t & \"] \" & Err.Number", "    x = Me.Left", "    Debug.Print Err.Number", "End Sub", string.Empty],
             "Dim f As Panel", "Set f = New Panel", "f.Tag = \"kept\"", "f.Show vbModeless", "f.Hide", "Debug.Print f.Tag", "Set f = Nothing",
@@ -309,10 +335,11 @@ public sealed class FormObjectMembersTests
 
     // a default instance that is made again is a new object, with the designer's values.
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task Tag_OfADefaultInstanceMadeAgainAfterUnload_IsTheDesigners()
+    public async Task Tag_OfADefaultInstanceMadeAgainAfterUnload_IsTheDesigners(UserFormHost host)
     {
-        var printed = await RunDesignedAsync(new StandInForms(), [], new() { ["Tag"] = "designed" }, [],
+        var printed = await RunDesignedAsync(host, new StandInForms(), [], new() { ["Tag"] = "designed" }, [],
             "Panel.Tag = \"a\"", "Debug.Print Panel.Tag", "Unload Panel", "Debug.Print Panel.Tag");
 
         CollectionAssert.AreEqual(new[] { "a", "designed" }, printed, string.Join(" | ", printed));
@@ -329,7 +356,7 @@ public sealed class FormObjectMembersTests
     {
         var control = new FormControlDescriptor(name, new FormControlClass("VBA", "Collection"), null, null, []);
 
-        var printed = await RunAsync(new StandInForms(), [control],
+        var printed = await RunAsync(UserFormHost.Windowless, new StandInForms(), [control],
             "Dim f As Panel, c As Object", "On Error Resume Next", "Set f = New Panel", $"Set c = f.{name}", "Debug.Print Err.Number");
 
         CollectionAssert.AreEqual(new[] { "5" }, printed, string.Join(" | ", printed));
@@ -337,12 +364,13 @@ public sealed class FormObjectMembersTests
 
     // Excel compiles a form's own Private variable of the name of one of these properties, which is then what the bare name means in the form's code.
     [TestMethod]
+    [WindowlessRow]
     [TestCategory(TestCategories.Slow)]
-    public async Task AVariableOfTheFormNamedLikeAProperty_IsTheVariable()
+    public async Task AVariableOfTheFormNamedLikeAProperty_IsTheVariable(UserFormHost host)
     {
         var forms = new StandInForms();
 
-        var printed = await RunPanelAsync(forms, [], "2",
+        var printed = await RunPanelAsync(host, forms, [], "2",
             ["Private StartUpPosition As Long", "Private Left As Single",
                 "Public Sub Fill()", "    StartUpPosition = 70000", "    Left = 1.5",
                 "    Debug.Print StartUpPosition & \" \" & Left", "End Sub", string.Empty],
