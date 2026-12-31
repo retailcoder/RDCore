@@ -52,7 +52,6 @@ internal static class RDFormsUserFormMembers
     private const string CaptionMember = "Caption";
     private const string ControlsMember = "Controls";
     private const string MoveMember = "Move";
-    private const string ListMember = "List";
     private const string FrameClass = "Frame";
 
     // the members that name a range, of which RDForms reads no value: they are read, and none is assigned.
@@ -86,6 +85,14 @@ internal static class RDFormsUserFormMembers
             || assigns && Ranges.Contains(member))
         {
             throw Unknown(handle, member);
+        }
+
+        // a list's columns, which RDForms' own members do not have: the form's window answers them as Microsoft Forms does, in its types.
+        if (FormsPortMap.MSForms.HostedMemberOf(className, member) is { } hosted)
+        {
+            return assigns
+                ? server.AssignThroughWindow(handle, hosted, invocation, WithRows(server, handle, invocation, arguments, culture), culture)
+                : server.Call(handle, hosted, arguments, culture);
         }
 
         if (Is(member, ControlsMember) && !handle.IsForm)
@@ -150,7 +157,6 @@ internal static class RDFormsUserFormMembers
             return server.InvokeFontShorthand(handle, name, invocation, arguments, culture, out var font) ? font : throw Unknown(handle, member);
         }
 
-        arguments = WithoutFirstColumn(handle, member, assigns, arguments, culture);
         var isLength = port?.Unit is PortUnit.Length or PortUnit.ScaleLength;
         if (assigns && arguments.Length > 0 && (isLength || port?.Value is not null))
         {
@@ -195,24 +201,18 @@ internal static class RDFormsUserFormMembers
         return active.Form.HandleOf(component);
     }
 
-    // List(row, 0) is the item's text, which is all RDForms has of a row; another column, and the whole list, are not there.
-    private static object?[] WithoutFirstColumn(RDFormsObject handle, string member, bool assigns, object?[] arguments, CultureInfo culture)
+    // the value a program assigns to a member of a list that takes a Variant, as the window takes it: an object given without Set (ComboBox1 = TextBox1) is
+    // its value, and an array is the rows of the whole List or Column. A copy: the caller writes the array it gave back into the variables passed by reference.
+    private static object?[] WithRows(RDFormsAutomationServer server, RDFormsObject handle, AutomationInvocation invocation, object?[] arguments,
+        CultureInfo culture)
     {
-        if (!Is(member, ListMember))
+        if (arguments.Length == 0)
         {
             return arguments;
         }
 
-        var value = assigns ? arguments[^1..] : [];
-        var indexes = (assigns ? arguments[..^1] : arguments).ToList();
-        while (indexes is [.., System.Reflection.Missing])
-        {
-            indexes.RemoveAt(indexes.Count - 1);
-        }
-
-        return indexes.Count == 1 || indexes.Count == 2 && RDFormsValues.DoubleOf(indexes[1], culture) == 0
-            ? [indexes[0], .. value]
-            : throw Unknown(handle, member);
+        var value = invocation is AutomationInvocation.Let ? server.ValueOf(handle, arguments[^1], culture) : arguments[^1];
+        return [.. arguments[..^1], value is Array rows ? RDFormsValues.RowsOf(rows) : value];
     }
 
     // Move Left, Top, Width, Height, Layout, any of them left out: RDForms' Move takes none after one left out. Layout asks for a Layout event, which is not raised.

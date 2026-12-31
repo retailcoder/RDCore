@@ -34,7 +34,8 @@ internal static class RDFormsDifferences
     public const string NoFocusUnlessShown = "MS-VBA moves the focus among the controls of a form that is not shown, and raises their events. In RDForms, the SetFocus is error 5.";
     public const string ChangeElsewhere = "MS-VBA updates a control that the program changed while another had the focus, once the control is entered and exited, when no message was dispatched in between. RDForms does not count that change.";
     public const string ConnectedSink = "MS-VBA calls an object that ConnectToConnectionPoint connected to a control for the control's events. In RDForms the connection succeeds, and the object is not called.";
-    public const string NameTwice = "MS-VBA adds a control under a name that another control of the form has. In RDForms, that is error 727.";
+    public const string AddItemPastTheEnd = "MS-VBA refuses an AddItem at a row past the end of a UserForm's list with the system error -2147024809. In RDForms, that is error 5.";
+    public const string ComboBoxLineCount = "MS-VBA answers the LineCount of a ComboBox that does not have the focus with error 2185. In RDForms, it is 1.";
     public const string InsideSizeOfTheWindow = "MS-VBA reads InsideWidth and InsideHeight from the form's own state, which can differ from its window's client area. RDForms reads the client area.";
     public const string DesignersSizeInPixels = "MS-VBA rounds the size that a form's designer gives its window to a pixel. RDForms keeps the fraction.";
     public const string CenteredInTheWorkArea = "MS-VBA centers a form on the whole screen. RDForms centers it in the part of the screen that the taskbar leaves.";

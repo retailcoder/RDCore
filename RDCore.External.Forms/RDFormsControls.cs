@@ -120,7 +120,7 @@ internal static class RDFormsControlsMembers
         }
         catch (FormErrorException exception)
         {
-            throw new AutomationException(VisualBasicError | exception.Error.Number, exception.Error.Description);
+            throw RDFormsAutomationServer.FormFailure(exception.Error);
         }
     }
 
@@ -141,6 +141,12 @@ internal static class RDFormsControlsMembers
         var name = given is null ? FreeNameOf(form, type.ClassName) : (string)RDFormsValues.FromNeutral(given, typeof(string), culture)!;
         var visible = arguments.Length < 3 || arguments[2] is System.Reflection.Missing || (bool)RDFormsValues.LetCoerced(arguments[2], typeof(bool), culture)!;
         var added = form.Model.AddControl(type, name).Set(Properties.Visible, visible);
+        if (type.Has(Properties.EnterKeyBehavior))
+        {
+            // Enter leaves a text box of Microsoft Forms, and is typed in one of RDForms.
+            added.Set(Properties.EnterKeyBehavior, false);
+        }
+
         _ = form.Window.Invoke(added, Methods.ZOrder, [], form.Unit);
         return form.HandleOf(added);
     }

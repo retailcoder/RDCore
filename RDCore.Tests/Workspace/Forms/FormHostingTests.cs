@@ -431,7 +431,7 @@ public sealed class FormHostingTests
     [HostedRow(new[] { "ExampleView.Controls.Remove 0", "Debug.Print Err.Number", "Debug.Print ExampleView.Controls.Count" },
         new[] { "444", "13" }, DisplayName = "by its position either")]
     [HostedRow(new[] { "ExampleView.AddCheck", "ExampleView.AddCheck", "Debug.Print Err.Number", "Debug.Print ExampleView.Controls.Count" },
-        new[] { "0", "15" }, DisplayName = "a name a control has is no error", DiffersInRDForms = RDFormsDifferences.NameTwice)]
+        new[] { "0", "15" }, DisplayName = "a name a control has is no error")]
     [HostedRow(new[] { "ExampleView.Controls.Add \"Forms.Nope.1\"", "Debug.Print Err.Number" }, new[] { "-2147221005" }, DisplayName = "a class that is not registered")]
     [HostedRow(new[] { "Dim c As Object", "Set c = ExampleView.Controls.Add(\"Forms.CheckBox.1\")", "Debug.Print c.Name", "Set c = ExampleView.Controls.Add(\"Forms.CheckBox.1\")", "Debug.Print c.Name" },
         new[] { "CheckBox1", "CheckBox2" }, DisplayName = "named after its class")]

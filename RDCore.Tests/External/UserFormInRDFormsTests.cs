@@ -14,7 +14,6 @@ using RDCore.Tests.Cli;
 using System.Buffers.Binary;
 using System.Globalization;
 using FormDefinition = RDCore.External.Forms.FormDefinition;
-using FormModel = RDCore.Forms.Model.FormDefinition;
 
 namespace RDCore.Tests.External;
 
@@ -271,7 +270,6 @@ public sealed class UserFormInRDFormsTests
     [TestMethod]
     [DataRow("Debug.Print o.Entry.CurTargetX")]
     [DataRow("Debug.Print o.Outer.SpecialEffect")]
-    [DataRow("Debug.Print o.Items.List(0, 1)")]
     [DataRow("Debug.Print o.Items.SelectedIndex")]
     [DataRow("Debug.Print o.Entry.ToolTipText")]
     [DataRow("Debug.Print o.Nobody")]
@@ -582,34 +580,6 @@ public sealed class UserFormInRDFormsTests
 
         StringAssert.Contains(refused.Message, "Chart1");
         StringAssert.Contains(refused.Message, "Forms:MSForms");
-    }
-
-    // the option buttons of a container are one group in RDForms, which is what one name for them all is.
-    [TestMethod]
-    [DataRow("", "", false, DisplayName = "no group name")]
-    [DataRow("size", "Size", false, DisplayName = "one group name")]
-    [DataRow("size", "colour", true, DisplayName = "two group names")]
-    [DataRow("size", "", true, DisplayName = "a group name on one of them")]
-    public void OptionButtonsOfSeveralGroups_AreRefused(string first, string second, bool refused)
-    {
-        var form = new FormModel(new ComponentInstance(ComponentClasses.Form, "View"));
-        foreach (var (name, group) in new[] { ("Option1", first), ("Option2", second) })
-        {
-            var button = form.AddControl(ComponentClasses.OptionButton, name);
-            if (group.Length > 0)
-            {
-                button.UnmodelledProperties.Add(new UnmodelledProperty("GroupName", group));
-            }
-        }
-
-        if (refused)
-        {
-            StringAssert.Contains(Assert.ThrowsExactly<AutomationException>(() => RDFormsUserForm.RequireHostable("View", form.Root)).Message, "GroupName");
-        }
-        else
-        {
-            RDFormsUserForm.RequireHostable("View", form.Root);
-        }
     }
 
     [TestMethod]

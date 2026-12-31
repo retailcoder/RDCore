@@ -24,6 +24,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     private const int UnknownName = unchecked((int)0x80020006);
     private const int MemberNotFound = unchecked((int)0x80020003);
     private const int TypeMismatch = unchecked((int)0x80020005);
+    private const int InvalidArgument = unchecked((int)0x80070057);
     private const int BadParameterCount = unchecked((int)0x8002000E);
     private const int NotImplemented = unchecked((int)0x80004001);
     private const int Unexpected = unchecked((int)0x8000FFFF);
@@ -560,7 +561,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     // a method runs on the form's window, which checks the arguments as VB6 does and raises what the method raises. An argument left out is none, and one for a
     // typed parameter is let-coerced to its type first, as a typed parameter's argument is before the call. A property the window answers is read the same way,
     // and returns its value.
-    private object? Call(RDFormsObject handle, MethodDefinition method, object?[] arguments, CultureInfo culture)
+    internal object? Call(RDFormsObject handle, MethodDefinition method, object?[] arguments, CultureInfo culture)
     {
         // a control's items, given arguments, give them to their default member: o.Items(0), late bound in one call.
         if (method is { IsProperty: true, Parameters.Count: 0 } && arguments.Length > 0 && Call(handle, method, [], culture) is RDFormsItems read)
@@ -632,7 +633,7 @@ public sealed class RDFormsAutomationServer : IAutomationServer
     }
 
     // a property the form's window answers, assigned: its arguments come first, and the value last, let-coerced to the property's type (List(0) = 5 assigns "5").
-    private object? AssignThroughWindow(
+    internal object? AssignThroughWindow(
         RDFormsObject handle, MethodDefinition property, AutomationInvocation invocation, object?[] arguments, CultureInfo culture)
     {
         if (arguments.Length == 0)
@@ -1064,8 +1065,11 @@ public sealed class RDFormsAutomationServer : IAutomationServer
         }
     }
 
-    // what a form raises, as the program's Err has it.
-    internal static AutomationException FormFailure(FormError error) => new(VisualBasicError | error.Number, error.Description);
+    // what a form raises, as the program's Err has it: a VB error by its number, and a system one, which is negative, by the HRESULT it is. A type mismatch and an
+    // invalid argument that are system errors are Microsoft Forms' own. It names itself with them, which keeps their numbers from being read as VB's 13 and 5.
+    internal static AutomationException FormFailure(FormError error)
+        => error.Number >= 0 ? new(VisualBasicError | error.Number, error.Description)
+            : new(error.Number, error.Description, error.Number is TypeMismatch or InvalidArgument ? RDFormsMicrosoftForms.Library : null);
 
     internal static bool IsDefaultMember(string member)
         => string.Equals(member, DefaultMemberName, StringComparison.OrdinalIgnoreCase) || string.Equals(member, RDFormsArrayMembers.DefaultMember, StringComparison.Ordinal);

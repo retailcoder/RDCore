@@ -64,10 +64,48 @@ internal static class RDFormsValues
         ErrorWrapper error => FormValue.FromError(error.ErrorCode),
         RDFormsObject held => FormValue.FromObject(held.Component),
         RDFormsItem held => FormValue.FromObject(held.Item),
+        FormArray rows => FormValue.FromArray(rows),
         _ when IsNothing(value) => FormValue.FromObject(null),
         _ when Unwrapped(value) is decimal currency => FormValue.FromCurrency(currency),
         _ => FormValue.FromObject(value),
     };
+
+    // an array a program gives a list of a UserForm, as the form's window takes it: of one dimension, or of two from 0, which the window reads by position.
+    // One of more dimensions is no list's, which the window says (380).
+    public static object RowsOf(Array array)
+    {
+        // in the order of .NET's enumeration, the last subscript varies fastest.
+        var values = array.Cast<object?>().Select(VariantOf);
+        if (array.Rank != 2)
+        {
+            return array.Rank == 1 ? new FormArray(FormValueKind.Empty, array.GetLowerBound(0), [.. values]) : array;
+        }
+
+        var rows = new FormValue[array.GetLength(0), array.GetLength(1)];
+        var at = 0;
+        foreach (var value in values)
+        {
+            rows[at / rows.GetLength(1), at % rows.GetLength(1)] = value;
+            at++;
+        }
+
+        return rows;
+    }
+
+    // a list's rows and columns, as an array of Variant from 0.
+    private static object?[,] VariantsOf(FormValue[,] cells, RDFormsForm form, ComponentInstance source)
+    {
+        var variants = new object?[cells.GetLength(0), cells.GetLength(1)];
+        for (var row = 0; row < variants.GetLength(0); row++)
+        {
+            for (var column = 0; column < variants.GetLength(1); column++)
+            {
+                variants[row, column] = ToNeutral(cells[row, column], form, source);
+            }
+        }
+
+        return variants;
+    }
 
     // a property's value, as a server answers it: an enumeration is its number, and a colour its OLE_COLOR. A value of a type no program can hold yet is no value.
     public static bool TryToNeutral(object? value, out object? neutral)
@@ -217,6 +255,8 @@ internal static class RDFormsValues
             ComponentInstance component => form.HandleOf(component),
             ItemCollection items => form.Items.HandleOf(items),
             ComponentItem item => form.Items.HandleOf(source, item),
+            // the List or the Column of a UserForm's list, whole.
+            FormValue[,] cells => VariantsOf(cells, form, source),
             // a DataGrid's ItemsSource: a copy of the program's rows.
             Array rows => rows,
             null => Nothing,

@@ -86,7 +86,6 @@ internal static class RDFormsArrayMembers
 {
     private const int UnknownName = unchecked((int)0x80020006);
     private const int BadParameterCount = unchecked((int)0x8002000E);
-    private const int VisualBasicError = unchecked((int)0x800A0000);
 
     // DISPID_VALUE and DISPID_NEWENUM, as a late-bound call names them.
     public const string DefaultMember = "[DISPID=0]";
@@ -140,7 +139,7 @@ internal static class RDFormsArrayMembers
         }
         catch (FormErrorException exception)
         {
-            throw new AutomationException(VisualBasicError | exception.Error.Number, exception.Error.Description);
+            throw RDFormsAutomationServer.FormFailure(exception.Error);
         }
     }
 
