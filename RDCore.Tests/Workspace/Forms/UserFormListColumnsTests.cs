@@ -226,6 +226,7 @@ public sealed class UserFormListColumnsTests
     [HostedRow(ComboBox, new[] { "L.Text = \"four\": Debug.Print S(L.TextLength)" }, new[] { "Long 4" }, DisplayName = "ComboBox.TextLength")]
     [HostedRow(ComboBox, new[] { "Debug.Print S(L.LineCount): E" }, new[] { "2185" }, DisplayName = "ComboBox.LineCount, without the focus",
         DiffersInRDForms = RDFormsDifferences.ComboBoxLineCount)]
+    [HostedRow(ComboBox, new[] { "L.DropDown: E" }, new[] { "0" }, DisplayName = "ComboBox.DropDown, before the form is shown")]
     [HostedRow(ComboBox, new[] { "Debug.Print S(L.List)" }, new[] { "Null" }, DisplayName = "ComboBox.List, with no rows")]
     [HostedRow(ListBox, new[] { "Debug.Print L.MatchEntry", "L.MatchEntry = 1: Debug.Print L.MatchEntry" }, new[] { "0", "1" }, DisplayName = "ListBox.MatchEntry")]
     [HostedRow("OptionButton", new[] { "Debug.Print S(L.GroupName)", "L.GroupName = \"size\": Debug.Print S(L.GroupName)" },
