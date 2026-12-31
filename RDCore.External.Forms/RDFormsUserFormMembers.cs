@@ -80,7 +80,9 @@ internal static class RDFormsUserFormMembers
                 : throw Unknown(handle, member);
         }
 
-        if (assigns && !declared.Any(accessor => accessor.Kind is MemberKind.PropertyLet or MemberKind.PropertySet)
+        // Controls is not assigned, but what is given for an item of it is the item's.
+        var assignsAnItem = Is(member, ControlsMember) && RDFormsAutomationServer.AssignsAnItem(RDFormsAutomationServer.DefaultMemberName, invocation, arguments);
+        if (assigns && !assignsAnItem && !declared.Any(accessor => accessor.Kind is MemberKind.PropertyLet or MemberKind.PropertySet)
             || assigns && Ranges.Contains(member))
         {
             throw Unknown(handle, member);

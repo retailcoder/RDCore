@@ -56,6 +56,8 @@ internal sealed class RDFormsForm : IComponentEventSink
         Controls = new RDFormsControls(this);
         Items = new RDFormsItemHandles(this);
         UserFormEvents = IsUserForm ? new RDFormsUserFormEvents(this) : null;
+        model.ControlRemoved += (_, removed) => Forget(removed.Control);
+        FormMenu.Of(model.Root).ItemUnloaded += (_, unloaded) => Forget(unloaded.Item.Component);
     }
 
     public Model.FormDefinition Model { get; }
@@ -111,10 +113,29 @@ internal sealed class RDFormsForm : IComponentEventSink
         if (!_handles.TryGetValue(component, out var handle))
         {
             handle = new RDFormsObject(this, component);
-            _handles[component] = handle;
+
+            // a removed control can still be asked for, by the focus that leaves it: the form does not keep it for that.
+            if (RDFormsAutomationServer.IsPlaced(handle))
+            {
+                _handles[component] = handle;
+            }
         }
 
         return handle;
+    }
+
+    // a control was removed from the form, with those in it: what the form keeps for each goes, or a program that adds and removes controls would pile them up.
+    // A program that has one's object keeps it.
+    private void Forget(ComponentInstance removed)
+    {
+        foreach (var component in removed.Descendants().Prepend(removed))
+        {
+            _ = _handles.Remove(component);
+            _ = _sinks.Remove(component);
+            Fonts.Forget(component);
+            Pictures.Forget(component);
+            UserFormEvents?.Forget(component);
+        }
     }
 
     // the handle of one of the form's control arrays, of menu items or of other controls, where it has one of that name.
