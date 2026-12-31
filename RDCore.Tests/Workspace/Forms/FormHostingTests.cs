@@ -319,7 +319,7 @@ public sealed class FormHostingTests
 
     // Observed in Excel: Show activates the form; showing another deactivates the first, then activates the other.
     [TestMethod]
-    [HostedRow(DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
+    [HostedRow]
     public async Task ShowingAForm_ActivatesIt_AndDeactivatesTheOneBefore(UserFormHost host)
     {
         using var hosting = HostedUserForms.On(host);
@@ -330,10 +330,35 @@ public sealed class FormHostingTests
         ];
 
         var printed = await RunWithCodeAsync(hosting.World, code,
-            "ExampleView.Show vbModeless", "Dim other As ExampleView", "Set other = New ExampleView", "other.Caption = \"Other\"", "other.Show vbModeless",
-            "Unload other", "Unload ExampleView");
+            "ExampleView.Show vbModeless", "DoEvents", "Dim other As ExampleView", "Set other = New ExampleView", "other.Caption = \"Other\"",
+            "other.Show vbModeless", "DoEvents", "Unload other", "DoEvents", "Unload ExampleView");
 
         CollectionAssert.AreEqual(new[] { "Activate ExampleView", "Deactivate ExampleView", "Activate Other" }, printed, string.Join(" | ", printed));
+    }
+
+    // observed in Excel: a modeless Show raises no Activate. It is raised at the program's next DoEvents, and not at all for a form hidden before.
+    [TestMethod]
+    [HostedRow(new[] { "Load ExampleView", "Debug.Print \"loaded\"", "ExampleView.Show vbModeless", "Debug.Print \"shown\"", "DoEvents", "Unload ExampleView" },
+        new[] { "Initialize", "loaded", "shown", "Activate", "QueryClose 1", "Terminate" },
+        DisplayName = "Activate comes at DoEvents", DiffersInMicrosoftForms = MicrosoftFormsDifferences.ActivateInsideShow)]
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "Debug.Print ExampleView.Visible", "ExampleView.Hide", "Debug.Print ExampleView.Visible",
+        "Debug.Print UserForms.Count", "Unload ExampleView" },
+        new[] { "Initialize", "True", "False", "1", "QueryClose 1", "Terminate" },
+        DisplayName = "a form hidden before any DoEvents is not activated", DiffersInMicrosoftForms = MicrosoftFormsDifferences.ActivateInsideShow)]
+    public async Task AModelessShow_ReturnsBeforeActivate(UserFormHost host, string[] body, string[] printed)
+    {
+        using var hosting = HostedUserForms.On(host);
+        string[] code =
+        [
+            "Private Sub UserForm_Initialize()", "    Debug.Print \"Initialize\"", "End Sub",
+            "Private Sub UserForm_Activate()", "    Debug.Print \"Activate\"", "End Sub",
+            "Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)", "    Debug.Print \"QueryClose\"; CloseMode", "End Sub",
+            "Private Sub UserForm_Terminate()", "    Debug.Print \"Terminate\"", "End Sub",
+        ];
+
+        var actual = await RunWithCodeAsync(hosting.World, code, body);
+
+        CollectionAssert.AreEqual(printed, actual, string.Join(" | ", actual));
     }
 
     // the close button asks the form (QueryClose, vbFormControlMenu = 0), which unloads it as Unload does - which ends a modal Show; a QueryClose that cancels keeps it.
@@ -487,58 +512,60 @@ public sealed class FormHostingTests
 
     // Observed in Excel: the extender's events as the focus moves, in the order Excel raises them - by Microsoft Forms itself, and by the host when the form is unloaded.
     [TestMethod]
-    [HostedRow(new[] { "ExampleView.Show vbModeless", "Debug.Print ExampleView.ActiveControl.Name", "Unload ExampleView" },
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "DoEvents", "Debug.Print ExampleView.ActiveControl.Name", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountBox", "QueryClose 1", "AmountExit", "Terminate" },
-        DisplayName = "Show enters the first control before Activate, Unload exits it after QueryClose", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.Show vbModeless", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"", "ExampleView.Go \"AmountBox\"", "Unload ExampleView" },
+        DisplayName = "Show enters the first control before Activate, Unload exits it after QueryClose", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"", "ExampleView.Go \"AmountBox\"", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountExit", "ComboEnter", "ComboExit", "AmountEnter", "QueryClose 1", "AmountExit", "Terminate" },
-        DisplayName = "a move exits one control and enters the next", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.Show vbModeless", "ExampleView.Go \"AmountBox\"", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"", "Unload ExampleView" },
+        DisplayName = "a move exits one control and enters the next", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"AmountBox\"", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountChange", "AmountBeforeUpdate", "AmountAfterUpdate", "AmountExit", "ComboEnter", "QueryClose 1",
             "ComboExit", "Terminate" },
-        DisplayName = "a changed control is updated before it is exited", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"", "Debug.Print ExampleView.ActiveControl.Name",
+        DisplayName = "a changed control is updated before it is exited", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"",
+        "Debug.Print ExampleView.ActiveControl.Name",
         "ExampleView.CancelExit = False", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountExit", "AmountBox", "QueryClose 1", "AmountExit", "Terminate" },
-        DisplayName = "Exit cancelled keeps the focus", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.CancelUpdate = True", "ExampleView.Show vbModeless", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"",
+        DisplayName = "Exit cancelled keeps the focus", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.CancelUpdate = True", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"AmountBox\"", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"",
         "Debug.Print ExampleView.ActiveControl.Name", "Debug.Print ExampleView.AmountBox.Text", "ExampleView.CancelUpdate = False", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountChange", "AmountBeforeUpdate", "AmountBox", "5", "QueryClose 1", "AmountBeforeUpdate", "AmountAfterUpdate",
             "AmountExit", "Terminate" },
-        DisplayName = "BeforeUpdate cancelled keeps the focus, and the update pending", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.Show vbModeless", "ExampleView.Hide", "ExampleView.Show vbModeless", "Unload ExampleView" },
+        DisplayName = "BeforeUpdate cancelled keeps the focus, and the update pending", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"AmountBox\"", "ExampleView.Hide", "DoEvents",
+        "ExampleView.Show vbModeless", "DoEvents", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "Activate", "QueryClose 1", "AmountExit", "Terminate" },
-        DisplayName = "Hide and Show again enter and exit nothing", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
+        DisplayName = "Hide and Show again enter and exit nothing", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
     [HostedRow(new[] { "Load ExampleView", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "AmountExit", "ComboEnter", "0", "QueryClose 1", "ComboExit", "Terminate" },
         DisplayName = "a form that is not shown", DiffersInRDForms = RDFormsDifferences.NoFocusUnlessShown)]
-    [HostedRow(new[] { "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "Unload ExampleView", "Debug.Print Err.Number" },
+    [HostedRow(new[] { "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "DoEvents", "Unload ExampleView", "Debug.Print Err.Number" },
         new[] { "Initialize", "AmountEnter", "Activate", "QueryClose 1", "AmountExit", "Terminate", "0" },
-        DisplayName = "Exit cancelled at Unload changes nothing", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.CancelUpdate = True", "ExampleView.Show vbModeless", "ExampleView.AmountBox.Text = \"5\"", "Unload ExampleView", "Debug.Print Err.Number" },
+        DisplayName = "Exit cancelled at Unload changes nothing", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.CancelUpdate = True", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.AmountBox.Text = \"5\"", "Unload ExampleView", "Debug.Print Err.Number" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountChange", "QueryClose 1", "AmountBeforeUpdate", "AmountBeforeUpdate", "AmountExit", "Terminate", "0" },
-        DisplayName = "BeforeUpdate cancelled at Unload is asked once more, then not made", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.Show vbModeless", "ExampleView.Hide", "ExampleView.Go \"ComboBox1\"", "Debug.Print ExampleView.ActiveControl.Name", "Debug.Print \"shown\"",
-        "ExampleView.Show vbModeless", "Unload ExampleView" },
+        DisplayName = "BeforeUpdate cancelled at Unload is asked once more, then not made", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Hide", "ExampleView.Go \"ComboBox1\"", "Debug.Print ExampleView.ActiveControl.Name", "Debug.Print \"shown\"",
+        "ExampleView.Show vbModeless", "DoEvents", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountExit", "ComboEnter", "ComboBox1", "shown", "Activate", "QueryClose 1", "ComboExit", "Terminate" },
         DisplayName = "the focus moves on a hidden form too", DiffersInRDForms = RDFormsDifferences.NoFocusUnlessShown)]
-    [HostedRow(new[] { "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"", "ExampleView.AmountBox.Text = \"7\"", "DoEvents", "ExampleView.Go \"AmountBox\"",
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"ComboBox1\"", "ExampleView.AmountBox.Text = \"7\"", "DoEvents", "ExampleView.Go \"AmountBox\"",
         "ExampleView.Go \"ComboBox1\"", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountExit", "ComboEnter", "AmountChange", "ComboExit", "AmountEnter", "AmountExit", "ComboEnter", "QueryClose 1",
             "ComboExit", "Terminate" },
-        DisplayName = "a change while the focus is elsewhere, pumped at once, is no update", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "Load ExampleView", "ExampleView.AmountBox.Text = \"1\"", "DoEvents", "Debug.Print \"pumped\"", "ExampleView.Show vbModeless", "Unload ExampleView" },
+        DisplayName = "a change while the focus is elsewhere, pumped at once, is no update", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "Load ExampleView", "ExampleView.AmountBox.Text = \"1\"", "DoEvents", "Debug.Print \"pumped\"", "ExampleView.Show vbModeless", "DoEvents", "Unload ExampleView" },
         new[] { "Initialize", "AmountChange", "pumped", "AmountEnter", "Activate", "QueryClose 1", "AmountExit", "Terminate" },
-        DisplayName = "nothing is entered before Show, and a change pumped before it is no update", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "ExampleView.Controls(\"ComboBox1\").SetFocus", "Debug.Print Err.Number",
+        DisplayName = "nothing is entered before Show, and a change pumped before it is no update", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Controls(\"ComboBox1\").SetFocus", "Debug.Print Err.Number",
         "Debug.Print Err.Description", "Err.Clear", "Debug.Print ExampleView.ActiveControl.Name", "ExampleView.CancelExit = False", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountExit", "-2147467259", "Unspecified error.", "AmountBox", "QueryClose 1", "AmountExit", "Terminate" },
-        DisplayName = "the SetFocus whose move Exit cancels fails", DiffersInRDForms = RDFormsDifferences.SetFocusReturnsFirst)]
-    [HostedRow(new[] { "ExampleView.CancelUpdate = True", "ExampleView.Show vbModeless", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Controls(\"ComboBox1\").SetFocus",
+        DisplayName = "the SetFocus whose move Exit cancels fails", DiffersInRDForms = RDFormsDifferences.CancelledSetFocus)]
+    [HostedRow(new[] { "ExampleView.CancelUpdate = True", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Controls(\"ComboBox1\").SetFocus",
         "Debug.Print Err.Number", "Debug.Print Err.Description", "Err.Clear", "ExampleView.CancelUpdate = False", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountChange", "AmountBeforeUpdate", "-2147467259", "Unspecified error.", "QueryClose 1", "AmountBeforeUpdate",
             "AmountAfterUpdate", "AmountExit", "Terminate" },
-        DisplayName = "the SetFocus whose move BeforeUpdate cancels fails", DiffersInRDForms = RDFormsDifferences.SetFocusReturnsFirst)]
+        DisplayName = "the SetFocus whose move BeforeUpdate cancels fails", DiffersInRDForms = RDFormsDifferences.CancelledSetFocus)]
     public async Task TheExtendersEvents_FollowTheFocus_AsMSVBARaisesThem(UserFormHost host, string[] body, string[] printed)
     {
         using var hosting = HostedUserForms.On(host);
@@ -551,16 +578,17 @@ public sealed class FormHostingTests
     // or the program's end, and Microsoft Forms then counts the change as the focused control's.
     // MS-VBA dispatches no message while a program runs: a change Microsoft Forms posts, nothing pumped, is the next focused control's update (E09, E12, against E14, E15).
     [TestMethod]
-    [HostedRow(new[] { "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"", "ExampleView.AmountBox.Text = \"7\"", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"",
+    [HostedRow(new[] { "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"ComboBox1\"", "ExampleView.AmountBox.Text = \"7\"", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"",
         "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "AmountExit", "ComboEnter", "AmountChange", "ComboExit", "AmountEnter", "AmountBeforeUpdate",
             "AmountAfterUpdate", "AmountExit", "ComboEnter", "QueryClose 1", "ComboExit", "Terminate" },
         DisplayName = "a change while the focus is elsewhere is updated when the control is next exited", DiffersInRDForms = RDFormsDifferences.ChangeElsewhere)]
     [HostedRow(new[] { "Load ExampleView", "Debug.Print \"afterLoad\"", "ExampleView.AmountBox.Text = \"1\"", "Debug.Print \"afterText\"", "ExampleView.Show vbModeless",
-        "Debug.Print \"afterShow\"", "Unload ExampleView" },
+        "DoEvents", "Debug.Print \"afterShow\"", "Unload ExampleView" },
         new[] { "Initialize", "afterLoad", "AmountChange", "afterText", "AmountEnter", "AmountBeforeUpdate", "AmountAfterUpdate", "Activate", "afterShow", "QueryClose 1",
             "AmountExit", "Terminate" },
-        DisplayName = "a change before Show, not pumped, is updated when Show enters the control", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
+        DisplayName = "a change before Show, not pumped, is updated when Show enters the control",
+        DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter + " It also raises no BeforeUpdate and AfterUpdate for the change made before Show.")]
     public async Task TheExtendersEvents_OfAChangeNothingPumped_AreMSVBAs(UserFormHost host, string[] body, string[] printed)
     {
         using var hosting = HostedUserForms.On(host);
@@ -578,11 +606,11 @@ public sealed class FormHostingTests
         using var hosting = HostedUserForms.On(host);
         string[] code = ["Private Sub AmountBox_Exit(ByVal Cancel As MSForms.ReturnBoolean)", "    Debug.Print TypeName(Cancel)", "End Sub"];
 
-        CollectionAssert.AreEqual(new[] { "IReturnBoolean" }, await RunWithCodeAsync(hosting.World, code, "ExampleView.Show vbModeless", "Unload ExampleView"));
+        CollectionAssert.AreEqual(new[] { "IReturnBoolean" }, await RunWithCodeAsync(hosting.World, code, "ExampleView.Show vbModeless", "DoEvents", "Unload ExampleView"));
     }
 
     // the Cancel argument is Microsoft Forms' object, in the external host, which the handler's assignment reaches across the process; the SetFocus whose move is
-    // cancelled fails, as Excel's does.
+    // cancelled fails, as Excel's does. The program has no recorded run of its own: it is made of the runs above, with their DoEvents after Show.
     [TestMethod]
     [HostedRow(DiffersInRDForms = RDFormsDifferences.ChangeElsewhere)]
     [TestCategory(TestCategories.Slow)]
@@ -591,7 +619,7 @@ public sealed class FormHostingTests
         // E09 where the forms are: the external host holds their messages while the program runs, and DoEvents (Go's) dispatches them.
         using var hosting = HostedUserForms.On(host, external: true);
 
-        var actual = await RunWithCodeAsync(hosting.World, Focus, "On Error Resume Next", "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"",
+        var actual = await RunWithCodeAsync(hosting.World, Focus, "On Error Resume Next", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"ComboBox1\"",
             "ExampleView.AmountBox.Text = \"7\"", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"", "Unload ExampleView");
 
         CollectionAssert.AreEqual(new[]
@@ -648,7 +676,7 @@ public sealed class FormHostingTests
         using var host = ExternalHosts.New(() => canStart.IsSet);
 
         var world = ExternalHosts.WorldOf(host, servers => new StartedByTheFirstForm(servers, canStart.Set));
-        var actual = await RunWithCodeAsync(world, Focus, "On Error Resume Next", "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"",
+        var actual = await RunWithCodeAsync(world, Focus, "On Error Resume Next", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"ComboBox1\"",
             "ExampleView.AmountBox.Text = \"7\"", "ExampleView.Go \"AmountBox\"", "ExampleView.Go \"ComboBox1\"", "Unload ExampleView");
 
         CollectionAssert.AreEqual(new[]
@@ -659,14 +687,14 @@ public sealed class FormHostingTests
     }
 
     [TestMethod]
-    [HostedRow(DiffersInRDForms = RDFormsDifferences.SetFocusReturnsFirst)]
+    [HostedRow(DiffersInRDForms = RDFormsDifferences.CancelledSetFocus)]
     [TestCategory(TestCategories.Slow)]
     public async Task TheExtendersEvents_ThroughAnExternalHost_AreCancelled(UserFormHost host)
     {
         using var hosting = HostedUserForms.On(host, external: true);
 
         var actual = await RunWithCodeAsync(hosting.World, Focus, "On Error Resume Next",
-            "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Err.Clear",
+            "ExampleView.CancelExit = True", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Err.Clear",
             "Debug.Print ExampleView.ActiveControl.Name", "ExampleView.CancelExit = False",
             "ExampleView.CancelUpdate = True", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Err.Clear",
             "Debug.Print ExampleView.ActiveControl.Name", "ExampleView.CancelUpdate = False",
@@ -713,33 +741,33 @@ public sealed class FormHostingTests
 
     // Observed in Excel: what a connected sink is called for, and when, and what ConnectToConnectionPoint returns.
     [TestMethod]
-    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 0)", "Debug.Print p.CookieValue <> 0", "ExampleView.Show vbModeless",
+    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 0)", "Debug.Print p.CookieValue <> 0", "ExampleView.Show vbModeless", "DoEvents",
         "ExampleView.Go \"ComboBox1\"", "ExampleView.Go \"AmountBox\"", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"", "Debug.Print p.Disconnect",
         "ExampleView.Go \"AmountBox\"", "Unload ExampleView" },
         new[] { "Initialize", "0", "True", "AmountEnter", "P:Enter", "Activate", "AmountExit", "P:Exit", "ComboEnter", "ComboExit", "AmountEnter", "P:Enter", "AmountChange",
             "P:Change", "AmountBeforeUpdate", "P:BeforeUpdate", "AmountAfterUpdate", "P:AfterUpdate", "AmountExit", "P:Exit", "ComboEnter", "0", "ComboExit", "AmountEnter",
             "QueryClose 1", "AmountExit", "Terminate" },
         DisplayName = "the extender's events and the control's own, after the form's handler, until it is disconnected", DiffersInRDForms = RDFormsDifferences.ConnectedSink)]
-    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 1)", "Debug.Print p.CookieValue", "ExampleView.Show vbModeless",
+    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 1)", "Debug.Print p.CookieValue", "ExampleView.Show vbModeless", "DoEvents",
         "ExampleView.Go \"ComboBox1\"", "Unload ExampleView" },
         new[] { "Initialize", "-2147467262", "0", "AmountEnter", "Activate", "AmountExit", "ComboEnter", "QueryClose 1", "ComboExit", "Terminate" },
-        DisplayName = "an interface other than IDispatch is E_NOINTERFACE", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
-    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.Controls(\"AmountBox\"), 0)", "p.CancelExit = True", "ExampleView.Show vbModeless",
+        DisplayName = "an interface other than IDispatch is E_NOINTERFACE", DiffersInRDForms = RDFormsDifferences.ActivateBeforeEnter)]
+    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.Controls(\"AmountBox\"), 0)", "p.CancelExit = True", "ExampleView.Show vbModeless", "DoEvents",
         "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Err.Clear", "Debug.Print ExampleView.ActiveControl.Name", "p.CancelExit = False", "Unload ExampleView" },
         new[] { "Initialize", "0", "AmountEnter", "P:Enter", "Activate", "AmountExit", "P:Exit", "-2147467259", "AmountBox", "QueryClose 1", "AmountExit", "P:Exit", "Terminate" },
         DisplayName = "the sink cancels Exit", DiffersInRDForms = RDFormsDifferences.ConnectedSink)]
-    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 0)", "p.CancelUpdate = True", "ExampleView.Show vbModeless",
+    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 0)", "p.CancelUpdate = True", "ExampleView.Show vbModeless", "DoEvents",
         "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Err.Clear", "p.CancelUpdate = False", "Unload ExampleView" },
         new[] { "Initialize", "0", "AmountEnter", "P:Enter", "Activate", "AmountChange", "P:Change", "AmountBeforeUpdate", "P:BeforeUpdate", "-2147467259", "QueryClose 1",
             "AmountBeforeUpdate", "P:BeforeUpdate", "AmountAfterUpdate", "P:AfterUpdate", "AmountExit", "P:Exit", "Terminate" },
         DisplayName = "the sink cancels BeforeUpdate", DiffersInRDForms = RDFormsDifferences.ConnectedSink)]
     [HostedRow(new[] { "Dim p As New Punk", "Dim q As New Punk", "p.Tag = \"P:\"", "q.Tag = \"Q:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 0)",
-        "Debug.Print q.Connect(ExampleView.AmountBox, 0)", "Debug.Print p.CookieValue <> q.CookieValue", "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"",
+        "Debug.Print q.Connect(ExampleView.AmountBox, 0)", "Debug.Print p.CookieValue <> q.CookieValue", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"ComboBox1\"",
         "Unload ExampleView" },
         new[] { "Initialize", "0", "0", "True", "AmountEnter", "P:Enter", "Q:Enter", "Activate", "AmountExit", "P:Exit", "Q:Exit", "ComboEnter", "QueryClose 1", "ComboExit",
             "Terminate" },
         DisplayName = "two sinks, in the order they were connected", DiffersInRDForms = RDFormsDifferences.ConnectedSink)]
-    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "ExampleView.Show vbModeless", "Debug.Print p.Connect(ExampleView.AmountBox, 0)", "ExampleView.Go \"ComboBox1\"",
+    [HostedRow(new[] { "Dim p As New Punk", "p.Tag = \"P:\"", "ExampleView.Show vbModeless", "DoEvents", "Debug.Print p.Connect(ExampleView.AmountBox, 0)", "ExampleView.Go \"ComboBox1\"",
         "Set p = Nothing", "ExampleView.Go \"AmountBox\"", "Unload ExampleView" },
         new[] { "Initialize", "AmountEnter", "Activate", "0", "AmountExit", "P:Exit", "ComboEnter", "ComboExit", "AmountEnter", "P:Enter", "QueryClose 1", "AmountExit", "P:Exit",
             "Terminate" },
@@ -760,6 +788,7 @@ public sealed class FormHostingTests
     }
 
     // MVVM's ControlEventsPunk keeps the interface and the cookie in the fields of a record (`This`), which ConnectToConnectionPoint reads and writes by reference.
+    // Its events have no recorded run of their own: they are a connected sink's, with the DoEvents after Show that those runs have.
     private static readonly (string Name, string Source) RecordPunk = ("RecordPunk", ModuleWorkspace.ClassModule("RecordPunk",
         "Option Explicit",
         "Private Type GUID", "    Data1 As Long", "    Data2 As Integer", "    Data3 As Integer", "    Data4(0 To 7) As Byte", "End Type",
@@ -782,13 +811,14 @@ public sealed class FormHostingTests
         using var hosting = HostedUserForms.On(host);
 
         var actual = await ModuleWorkspace.RunAsync([RecordPunk], Program(["On Error Resume Next", "Dim p As New RecordPunk", "Debug.Print p.Connect(ExampleView.AmountBox)",
-            "Debug.Print p.CookieValue <> 0", "ExampleView.Show vbModeless", "ExampleView.Go \"ComboBox1\"", "Debug.Print p.Disconnect", "ExampleView.Go \"AmountBox\"",
+            "Debug.Print p.CookieValue <> 0", "ExampleView.Show vbModeless", "DoEvents", "ExampleView.Go \"ComboBox1\"", "Debug.Print p.Disconnect", "ExampleView.Go \"AmountBox\"",
             "Debug.Print Err.Number", "Unload ExampleView"]),
             new ModuleWorkspace.WorkspaceLibraries(["MSForms", "stdole"], Shipped, Outside: hosting.World), [ExampleView(Focus)]);
         CollectionAssert.AreEqual(new[] { "Initialize", "0", "True", "AmountEnter", "R:Enter", "Activate", "AmountExit", "ComboEnter", "0", "ComboExit", "AmountEnter",
             "0", "QueryClose 1", "AmountExit", "Terminate" }, actual, string.Join(" | ", actual));
     }
 
+    // no recorded run of its own: a connected sink's, with the DoEvents after Show that those runs have.
     // the dispatch identifier an event is raised with crosses from the external host with it, and the sink's Cancel is Microsoft Forms' object there.
     [TestMethod]
     [HostedRow(DiffersInRDForms = RDFormsDifferences.ConnectedSink)]
@@ -800,7 +830,7 @@ public sealed class FormHostingTests
         var actual = await ModuleWorkspace.RunAsync(
             [Punk],
             Program("On Error Resume Next", "Dim p As New Punk", "p.Tag = \"P:\"", "Debug.Print p.Connect(ExampleView.AmountBox, 0)", "p.CancelExit = True",
-                "ExampleView.Show vbModeless", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Err.Clear", "p.CancelExit = False",
+                "ExampleView.Show vbModeless", "DoEvents", "ExampleView.AmountBox.Text = \"5\"", "ExampleView.Go \"ComboBox1\"", "Debug.Print Err.Number", "Err.Clear", "p.CancelExit = False",
                 "Debug.Print p.Disconnect", "Unload ExampleView"),
             new ModuleWorkspace.WorkspaceLibraries(["MSForms", "stdole"], Shipped, Outside: hosting.World), [ExampleView(Focus)]);
 
@@ -929,9 +959,10 @@ public sealed class FormHostingTests
     // form shown modal is hidden for it.
     [TestMethod]
     [TestCategory(TestCategories.Slow)]
+    // the modeless row has no recorded run: its DoEvents is the one that raises Activate (FMU1).
     [HostedRow("ExampleView.Width = 300", "Resize", DisplayName = "a size set by Main")]
     [HostedRow("ExampleView.Show vbModal", "Activate | Resize", DisplayName = "a size set in UserForm_Activate, shown modal")]
-    [HostedRow("ExampleView.Show vbModeless", "Activate | Resize", DisplayName = "a size set in UserForm_Activate, shown modeless", DiffersInRDForms = RDFormsDifferences.ShowReturnsFirst)]
+    [HostedRow("ExampleView.Show vbModeless: DoEvents", "Activate | Resize", DisplayName = "a size set in UserForm_Activate, shown modeless")]
     public async Task AnErrorInUserFormResize_EndsTheProgram(UserFormHost host, string raises, string expected)
     {
         string[] code =
