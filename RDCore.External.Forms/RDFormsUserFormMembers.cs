@@ -55,12 +55,6 @@ internal static class RDFormsUserFormMembers
     private const string ListMember = "List";
     private const string FrameClass = "Frame";
 
-    // the members RDForms' class has by the same name for something else, or whose value RDForms does not have.
-    private static readonly HashSet<string> Others = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "UserForm.BorderStyle", "Frame.BorderStyle", "Frame.SpecialEffect",
-    };
-
     // the members that name a range, of which RDForms reads no value: they are read, and none is assigned.
     private static readonly HashSet<string> Ranges = new(StringComparer.OrdinalIgnoreCase) { "ControlSource", "RowSource" };
 
@@ -87,8 +81,7 @@ internal static class RDFormsUserFormMembers
         }
 
         if (assigns && !declared.Any(accessor => accessor.Kind is MemberKind.PropertyLet or MemberKind.PropertySet)
-            || assigns && Ranges.Contains(member)
-            || Others.Contains($"{className}.{member}"))
+            || assigns && Ranges.Contains(member))
         {
             throw Unknown(handle, member);
         }
