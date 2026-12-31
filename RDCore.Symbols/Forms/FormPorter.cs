@@ -53,6 +53,9 @@ public sealed record FormPort(WorkspaceEdit Edit, RefactorNotice? Refusal, IRead
     /// </summary>
     public bool IsRefused => Refusal is not null;
 
+    // what this port says of the code it read, where that is before the edit is made: nothing, or a warning.
+    internal IReadOnlyList<(Uri Document, SourcePosition Start, FormCodeWarning? Warning)> Judged { get; init; } = [];
+
     private IEnumerable<WorkspaceEditDocumentChange> Changes => Edit.DocumentChanges ?? Enumerable.Empty<WorkspaceEditDocumentChange>();
 
     /// <summary>
@@ -60,7 +63,8 @@ public sealed record FormPort(WorkspaceEdit Edit, RefactorNotice? Refusal, IRead
     /// </summary>
     /// <param name="finding">A finding whose place is that of its code before the edit is made.</param>
     /// <returns>
-    /// The finding, on the line its code is at then; <see langword="null"/> when this port writes other code there, or is the one that tells what the object is.
+    /// The finding, on the line its code is at then; <see langword="null"/> when this port writes other code there, is the one that tells what the object is, or
+    /// finds that the code is right or says something else of it.
     /// </returns>
     public RefactorNotice? After(RefactorNotice finding)
     {
@@ -71,7 +75,9 @@ public sealed record FormPort(WorkspaceEdit Edit, RefactorNotice? Refusal, IRead
 
         // what an object of this form's module is, this port knows better: it has its own finding where it does not.
         var isJudgedAgain = Renamed(place.Uri) != place.Uri && finding.Code.EndsWith(FormCodeWarning.UnknownObject, StringComparison.Ordinal);
-        return isJudgedAgain || EditsOf(place.Uri).Any(edit => RangeOf(edit).Intersects(place.Range))
+        var isSettled = Judged.Any(use => use.Start == place.Range.Start && use.Document.AbsoluteUri == place.Uri.AbsoluteUri
+            && (use.Warning is not { } warning || (warning.Code == finding.Code && warning.Message != finding.Message)));
+        return isJudgedAgain || isSettled || EditsOf(place.Uri).Any(edit => RangeOf(edit).Intersects(place.Range))
             ? null
             : finding with { Location = LocationAfter(place) };
     }
@@ -270,7 +276,10 @@ public static class FormPorter
         }
 
         // a warning is of the file as the port leaves it: the .frm is gone.
-        var port = new FormPort(new WorkspaceEdit { DocumentChanges = new Container<WorkspaceEditDocumentChange>(changes) }, null, notices, notes);
+        var port = new FormPort(new WorkspaceEdit { DocumentChanges = new Container<WorkspaceEditDocumentChange>(changes) }, null, notices, notes)
+        {
+            Judged = [.. uses.Select(use => (use.Document, use.Range.Start, use.Warning))],
+        };
         notices.AddRange(uses.Where(use => use.Warning is not null).Select(use => new RefactorNotice
         {
             Code = use.Warning!.Code, Kind = RefactorNoticeKind.Note,

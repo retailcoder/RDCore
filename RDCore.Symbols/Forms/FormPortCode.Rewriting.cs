@@ -15,7 +15,6 @@ using RDCore.SDK.Model.Types.Complex;
 using RDCore.SDK.Model.Values.Intrinsic;
 using System.Collections.Immutable;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using ComponentClasses = RDCore.Forms.Model.ComponentClasses;
 using MemberDeclarationNode = RDCore.SDK.Model.AST.Declarations.MemberDeclarationNode;
 using Units = RDCore.Forms.Model.Units;
@@ -60,8 +59,9 @@ internal sealed partial class FormPortCode
         if (!IsPortedMember(node, name.IdentifierName, receiver))
         {
             return IsPortedValue(node, name.IdentifierName, receiver)
-                ? ValueUse(node, name, name.IdentifierName, isKnown: SymbolOf(node) is not null || (node is MemberAccessExpressionNode && IsTheForm(receiver)))
-                : null;
+                ? ValueUse(node, name, name.IdentifierName, _valued[name.IdentifierName], receiver,
+                    isKnown: SymbolOf(node) is not null || (node is MemberAccessExpressionNode && IsTheForm(receiver)))
+                : ValueUseOfAVariable(node, name);
         }
 
         if (PortEdits(node, name, receiver) is { } ported)
@@ -78,10 +78,11 @@ internal sealed partial class FormPortCode
 
         // the form's own lengths are in the library's unit in every scale, as the ends of a Line in a Frame are, and one that is copied from another in the
         // same scale stands. A control's in pixels are RDForms'.
-        return placed == Placed.Form || edits.Count == 0 || _ends.Contains(name.IdentifierName) || _scale.Value == FormScale.Twips
+        var scale = IsOfAClassWrittenAgain(receiver) ? _project.Scale.Value : _scale.Value;
+        return placed == Placed.Form || edits.Count == 0 || _ends.Contains(name.IdentifierName) || scale == FormScale.Twips
             ? Use(name, name.IdentifierName, edits)
             : Use(name, name.IdentifierName, [],
-                _scale.Value == FormScale.Pixels ? null : new FormCodeWarning(FormCodeEffect.AnotherResult, "Scale", name.IdentifierName));
+                scale == FormScale.Pixels ? null : new FormCodeWarning(FormCodeEffect.AnotherResult, "Scale", name.IdentifierName));
     }
 
     // the new name of a member, and the values the code gives it or compares it with where its values are others: what else the code does with them is not
@@ -124,12 +125,32 @@ internal sealed partial class FormPortCode
         var binding = _bindings.Value(node);
         var isTheFormsOwn = binding is { } own && !_described.Contains(own);
         string?[] classes = binding is null && PlacedOf(receiver) != Placed.Control ? [] : ClassesOf(node, name, receiver);
-        return classes is not [{ } first, ..] || _map.MemberOf(first, name) is not { Unit: PortUnit.None or PortUnit.ScaleLength, Diagnostic: null } row
-            || classes.Any(of => _map.MemberOf(of!, name)?.RDFormsName != row.RDFormsName || IsMissing(row, of!))
+        return (classes is [null] ? RowOfEachClass(name) : classes is [{ } first, ..] ? _map.MemberOf(first, name) : null)
+                is not { Unit: PortUnit.None or PortUnit.ScaleLength, Diagnostic: null } row
+            || classes.Any(of => of is not null && (_map.MemberOf(of, name)?.RDFormsName != row.RDFormsName || IsMissing(row, of)))
             || (isTheFormsOwn ? row.IsRenamed && IsHiddenInTheForm(row.RDFormsName, node) : !IsShownToBeTheForms(receiver))
             ? null
             : row;
     }
+
+    // the row of a member of a control whose class nothing says, as one declared As Control: each class of the library that has the member ports it so.
+    private MemberPort? RowOfEachClass(string name)
+    {
+        var rows = _map.Members.Where(port => string.Equals(port.LegacyName, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        return rows is [var first, ..]
+            && rows.All(port => port.RDFormsName == first.RDFormsName && port.Unit == first.Unit && port.Diagnostic is null
+                && HasTheSameValues(port.Value, first.Value) && !IsMissing(port, port.LegacyClass))
+            && RDFormsLibraries.Instance.TryGet(_map.Library, out var library)
+            && library.Classes.Where(declared => _map.TypeOf(declared.Name) is { Kind: TypePortKind.Class }
+                    && declared.Members.Any(member => !member.IsAddition && string.Equals(member.Name, name, StringComparison.OrdinalIgnoreCase)))
+                .All(declared => _map.MemberOf(declared.Name, name) is not null)
+            ? first : null;
+    }
+
+    private static bool HasTheSameValues(ValuePort? one, ValuePort? other)
+        => one is null || other is null ? one is null && other is null
+            : one.Values.Count == other.Values.Count
+                && one.Values.All(value => other.Convert(value.Key) is { IsConvertible: true, Value: var same } && Equals(same, value.Value));
 
     // the classes a member may be of; null for one that nothing says. A member that a control has of the extender, such as ControlTipText, is bound to nothing:
     // the class of its object says what it is.
@@ -160,7 +181,8 @@ internal sealed partial class FormPortCode
         return IsAParentOfAControl(node) && FormEdit(node, receiver) is { } edit
             ? Use(node.Member, node.Member.IdentifierName, [edit])
             : Use(node.Member, node.Member.IdentifierName, [],
-                new(FormCodeEffect.AnotherResult, "Parent") { IsOfAnUnknownObject = PlacedOf(receiver) == Placed.Unknown });
+                OfAnObject(new(FormCodeEffect.AnotherResult, "Parent") { IsOfAnUnknownObject = PlacedOf(receiver) == Placed.Unknown }, receiver,
+                    isKnown: PlacedOf(receiver) != Placed.Unknown));
     }
 
     private bool IsAParentOfAControl(MemberAccessExpressionNode node)
@@ -309,7 +331,8 @@ internal sealed partial class FormPortCode
         var style = ModalStyle(ScopeOf(call));
         if (_bindings.Value(callee) is null)
         {
-            return MayBeOfTheForm(receiver) ? Use(name, name.IdentifierName, [], new(FormCodeEffect.AnotherResult, "ModalShow", style)) : null;
+            return MayBeOfTheForm(receiver)
+                ? Use(name, name.IdentifierName, [], OfAnObject(new(FormCodeEffect.AnotherResult, "ModalShow", style), receiver, isKnown: false)) : null;
         }
 
         // a Show the form's own code declares is not the form object's.
@@ -444,9 +467,10 @@ internal sealed partial class FormPortCode
         return (symbol as ITypedSymbol)?.ResolvedType switch
         {
             VBClassType { Symbol: var type } when type.Uri.AbsoluteUri == _form.AbsoluteUri => Placed.Form,
-            // the port declares it as RDForms' class in the form's module, which takes no object of another library. One of MSForms may hold a worksheet's
-            // control, or one of a UserForm that is not ported: it is declared so where it is only ever given the form's.
-            VBClassType { Symbol: var type } when _isPorted && PortedClassOf(type) is not null
+            // the port declares it as RDForms' class in the form's module, which takes no object of another library. While the project has a UserForm that is not
+            // ported, one of MSForms may hold a control of it: it is declared so where it is only ever given the ported form's.
+            _ when IsWrittenAgain(symbol) => ClassTypeOf(symbol)!.Symbol.Name == FormClass ? Placed.Form : Placed.Control,
+            VBClassType { Symbol: var type } when !_project.IsWhole && _isPorted && PortedClassOf(type) is not null
                 && (_map.Library == FormsPortMap.VB6.Library || (receiver is SimpleNameExpressionNode declared && IsGivenTheFormsObjects(declared, symbol!)))
                 => type.Name == FormClass ? Placed.Form : Placed.Control,
             _ when _isForm && receiver is SimpleNameExpressionNode variable && symbol is VBLocalVariableSymbol or VBParameterSymbol
@@ -475,7 +499,9 @@ internal sealed partial class FormPortCode
     private bool IsTheForm(ExpressionNode? owner) => PlacedOf(owner) == Placed.Form;
 
     // the Controls of the form itself: a Frame or a Page of MSForms has one too, which RDForms' host does not answer.
-    private bool IsOfControlsOfTheForm(ExpressionNode controls) => IsTheForm(OwnerOf(controls));
+    private bool IsOfControlsOfTheForm(ExpressionNode controls) => IsAVariableOfControls(controls) || IsTheForm(OwnerOf(controls));
+
+    private bool MayBeControlsOfTheForm(ExpressionNode controls) => IsAVariableOfControls(controls) || MayBeOfTheForm(OwnerOf(controls));
 
     private bool IsControlName(string name)
         => ControlsNamed(name).Any();
@@ -541,15 +567,17 @@ internal sealed partial class FormPortCode
     private VBParameterSymbol? ParameterOf(ExpressionNode callee, ImmutableArray<ExpressionNode> arguments, SyntaxNode given)
     {
         var at = arguments.ToList().FindIndex(argument => ReferenceEquals(argument, given));
-        ImmutableArray<VBParameterSymbol> parameters = SymbolOf(callee) switch
-        {
-            VBProcedureMemberSymbol called => called.Parameters,
-            VBReturningMemberSymbol called => called.Parameters,
-            _ => [],
-        };
-        // a class's member starts with its implicit Me, which no call writes.
-        return at < 0 ? null : parameters.Where(parameter => !parameter.IsImplicitMe).ElementAtOrDefault(at);
+        return at < 0 ? null : ParametersOf(SymbolOf(callee)).ElementAtOrDefault(at);
     }
+
+    // a class's member starts with its implicit Me, which no call writes.
+    private static IEnumerable<VBParameterSymbol> ParametersOf(Symbol? called)
+        => (called switch
+        {
+            VBProcedureMemberSymbol procedure => procedure.Parameters,
+            VBReturningMemberSymbol returning => returning.Parameters,
+            _ => [],
+        }).Where(parameter => !parameter.IsImplicitMe);
 
     private bool IsCalledWithTheFormsObjects(MemberDeclarationNode procedure, string parameter)
     {
@@ -618,10 +646,9 @@ internal sealed partial class FormPortCode
             : (SymbolOf(node) is not { } member || IsOfLibrary(member)) && (_isForm || !IsOfAnotherForm(receiver));
     }
 
-    // the literal is the ProgID of a control that Controls.Add makes: on what, and with which arguments.
-    private bool IsAdded(LiteralExpressionNode progId, out ExpressionNode? owner, out ImmutableArray<ExpressionNode> arguments)
+    // the Controls that a control is added to whose ProgID the literal is, and the arguments of the call; none where it is given to anything else.
+    private ExpressionNode? CollectionAddedTo(LiteralExpressionNode progId, out ImmutableArray<ExpressionNode> arguments)
     {
-        owner = null;
         var argument = _parents[progId] is NamedArgumentNode named ? named : (ExpressionNode)progId;
         (var callee, arguments) = _parents[argument] switch
         {
@@ -629,15 +656,9 @@ internal sealed partial class FormPortCode
             IndexExpressionNode call => (call.Callee, call.Arguments),
             _ => default,
         };
-        if (callee is MemberAccessExpressionNode added && ReferenceEquals(arguments[0], argument)
+        return callee is MemberAccessExpressionNode added && ReferenceEquals(arguments[0], argument)
             && string.Equals(added.Member.IdentifierName, AddMethod, StringComparison.OrdinalIgnoreCase)
-            && ReceiverOf(added) is { } collection && IsControls(collection))
-        {
-            owner = OwnerOf(collection);
-            return true;
-        }
-
-        return false;
+            && ReceiverOf(added) is { } collection && IsControls(collection) ? collection : null;
     }
 
     // a class of RDForms with a scale of its own, a PictureBox: it is in pixels where the code makes one, and in twips in VB6.
@@ -685,7 +706,8 @@ internal sealed partial class FormPortCode
 
         var end = drawn.SourceLocation.Range.End;
         return PlacedOf(target) == Placed.Unknown
-            ? Use(drawn, ScaleMethod, [], new(FormCodeEffect.AnotherResult, "ScaleReset", $"{ScaleModeMember} = {VB6ScaleMode}") { IsOfAnUnknownObject = true })
+            ? Use(drawn, ScaleMethod, [], OfAnObject(
+                new(FormCodeEffect.AnotherResult, "ScaleReset", $"{ScaleModeMember} = {VB6ScaleMode}") { IsOfAnUnknownObject = true }, target, isKnown: false))
             : Use(drawn, ScaleMethod,
                 [new(drawn.SourceLocation.Uri, new SourceRange(end, end), "", $"{ScaleModeMember[ScaleMethod.Length..]} = {VB6ScaleMode}")]);
     }
@@ -702,10 +724,12 @@ internal sealed partial class FormPortCode
         };
     }
 
-    // a class of MSForms that is written for objects of the form alone, by what declares a variable or by a test of an object. A worksheet's control, or one of a
-    // UserForm that is not ported, is of the class too, and DataObject is of no form.
-    private bool IsOfTheFormsObjects(SyntaxNode written, TypePort type, string? library)
-        => _map.Library == FormsPortMap.VB6.Library || (!IsRightAsItIs(type, library) && _parents[written] switch
+    // whether a class of the library means RDForms' where it is written, once the form is ported. In a project with no other form of the library left, it does
+    // but where the code shows another library's object. While one is left, it does in the form's module, for a VB6 form's classes, and for one of MSForms that
+    // is written for objects of the form alone: a control of a UserForm that is not ported is of the class too. DataObject is of no form.
+    private bool BecomesRDForms(SyntaxNode written, TypePort type, string? library)
+        => !IsADataObject(type) && (_project.IsWhole ? !IsShownToBeAnothers(written)
+            : _isForm && (_map.Library == FormsPortMap.VB6.Library || IsRightAsItIs(type, library) || _parents[written] switch
         {
             TypeOfIsExpressionNode { Operand: var tested } => PlacedOf(tested) != Placed.Unknown,
             _ when written is AsTypeExpressionNode { AsAutoObject: true } => false,
@@ -715,32 +739,22 @@ internal sealed partial class FormPortCode
             ParameterDeclarationNode parameter when ProcedureOf(parameter) is { } procedure
                 => IsCalledWithTheFormsObjects(procedure, parameter.Name) && HoldsTheFormsObjects(parameter.Name, procedure),
             _ => false,
-        });
+        }));
 
-    // the class's name in RDForms, where the form's file writes it on one line; elsewhere a class may be another form's control's.
+    // the class's name in RDForms. An enumeration keeps its name: RDForms' would say that the values are the new ones.
     private IReadOnlyList<FormCodeEdit>? TypeEdits(SyntaxNode written, string name, string? library)
-        => _isForm && TypeOf(name, library) is { Kind: TypePortKind.Class } type && IsOfTheFormsObjects(written, type, library)
-            && TypeRange(written, name, type.LegacyLibrary) is { } range
+        => TypeOf(name, library) is { Kind: TypePortKind.Class } type && !IsRightAsItIs(type, library) && BecomesRDForms(written, type, library)
+            && TypeRange(written) is { } range
                 ? [new(written.SourceLocation.Uri, range, "", "", type.RDFormsName)]
                 : null;
 
-    // where a class's name is written, with its library where that is written before it: the last in what names it, such as an As clause. None where the form's
-    // file does not write it on one line. The parser does not say (AsTypeExpressionNode.NameRange).
-    private SourceRange? TypeRange(SyntaxNode written, string name, string? library = null)
+    // where a class's name is written, with its library where that is written before it; none where the parser does not say.
+    private static SourceRange? TypeRange(SyntaxNode written) => written switch
     {
-        var range = written.SourceLocation.Range;
-        if (range.Start.Line != range.End.Line || range.Start.Line >= _lines.Length)
-        {
-            return null;
-        }
-
-        var line = _lines[range.Start.Line];
-        var qualifier = library is null ? "" : $@"(?:{Regex.Escape(library)}\s*\.\s*)?";
-        var found = Regex.Match(line[range.Start.Character..Math.Min(range.End.Character, line.Length)], $@"\b{qualifier}{Regex.Escape(name)}\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.RightToLeft);
-        var start = range.Start.Character + found.Index;
-        return found.Success ? new SourceRange(range.Start.Line, start, range.Start.Line, start + found.Length) : null;
-    }
+        AsTypeExpressionNode { NameRange: { } name } type => type.QualifierRanges is [var library, ..] ? new SourceRange(library.Start, name.End) : name,
+        AsTypeExpressionNode => null,
+        _ => written.SourceLocation.Range,
+    };
 }
 
 // how a length in twips or in points is written for RDForms, whose lengths are Doubles, in pixels: the one place that says so.

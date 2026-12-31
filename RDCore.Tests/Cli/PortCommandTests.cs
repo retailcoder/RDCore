@@ -91,6 +91,9 @@ public sealed class PortCommandTests
         => FormPorter.Format("AtLine", Path.GetFileName(file),
             $"{Array.FindIndex(fileSystem.File.ReadAllLines(Path.Combine(Root, file)), line => line.Contains(text, StringComparison.Ordinal)) + 1}", string.Empty);
 
+    // what the port says of ExampleView's designer: a border and a back style that RDForms has no property for.
+    private const int ExampleViewWarnings = 4;
+
     private static string Done(int ported, int forms, int warnings) => string.Format(CLI.Resources.Port_Done, ported, forms, warnings);
 
     private static string[] FilesOf(MockFileSystem fileSystem)
@@ -242,6 +245,51 @@ public sealed class PortCommandTests
         Assert.ContainsSingle(warning => warning.StartsWith(At(fileSystem, "Options.rdform", "ctl.Left = 5"), StringComparison.Ordinal), warnings);
         Assert.ContainsSingle(warning => warning.StartsWith(At(fileSystem, "Main.bas", "ctl.Left = 5"), StringComparison.Ordinal), warnings);
         Assert.AreEqual((MessageKind.Information, Done(ported: 2, forms: 2, warnings: 2)), written[^1]);
+    }
+
+    // two UserForms and a module that takes the controls of either: while one is left, a class of MSForms means MSForms' in the code that is not ported, a name
+    // alone too, which the reference to RDForms would give another meaning. The port of the last form makes each RDForms'.
+    [TestMethod]
+    public async Task AClassOfMSForms_ChangesMeaning_WhenTheLastUserFormIsPorted()
+    {
+        const string declared = "Public Sub Place(ByVal c As Control, ByVal t As MSForms.TextBox)";
+        var frm = UnattendedRunTests.ExampleView("Public Sub Bare()\r\n    Dim c As Control\r\n    Set c = TextBox1\r\nEnd Sub\r\n").Source;
+        var fileSystem = Files((".rdproj", Project("\"ExampleView.frm\", \"Second.frm\", \"Main.bas\"").Replace("\"VB\"", "\"MSForms\"")),
+            ("ExampleView.frm", frm), ("Second.frm", frm.Replace("ExampleView", "Second", StringComparison.Ordinal)),
+            ("Main.bas", $"Attribute VB_Name = \"Main\"\r\n{declared}\r\n    t.Left = 6\r\nEnd Sub\r\n"));
+        fileSystem.AddFile(Path.Combine(Root, "ExampleView.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+        fileSystem.AddFile(Path.Combine(Root, "Second.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+        string Text(string file) => fileSystem.File.ReadAllText(Path.Combine(Root, file));
+
+        var (_, first) = await WrittenByPortAsync(fileSystem, "ExampleView.frm");
+
+        StringAssert.Contains(Text("ExampleView.rdform"), "Dim c As Control\r\n");
+        StringAssert.Contains(Text("Second.frm"), "Dim c As MSForms.Control\r\n");
+        StringAssert.Contains(Text("Main.bas"), declared.Replace("As Control", "As MSForms.Control") + "\r\n    t.Left = 6\r\n");
+        Assert.AreEqual(Done(ported: 1, forms: 1, warnings: 3 + ExampleViewWarnings), first[^1].Text, string.Join(" || ", first));
+
+        var (_, last) = await WrittenByPortAsync(fileSystem, "Second.frm");
+
+        StringAssert.Contains(Text("Second.rdform"), "Dim c As RDForms.Control\r\n");
+        StringAssert.Contains(Text("Main.bas"), "Public Sub Place(ByVal c As RDForms.Control, ByVal t As RDForms.TextBox)\r\n    t.Left = 8\r\n");
+        Assert.AreEqual(Done(ported: 1, forms: 1, warnings: ExampleViewWarnings), last[^1].Text, string.Join(" || ", last));
+    }
+
+    // the same two forms in one run: what the first port said of the module is settled by the second.
+    [TestMethod]
+    public async Task TheWarningsOfTheFirstForm_AreGone_WhereTheLastOneSettlesThem()
+    {
+        var frm = UnattendedRunTests.ExampleView().Source;
+        var fileSystem = Files((".rdproj", Project("\"ExampleView.frm\", \"Second.frm\", \"Main.bas\"").Replace("\"VB\"", "\"MSForms\"")),
+            ("ExampleView.frm", frm), ("Second.frm", frm.Replace("ExampleView", "Second", StringComparison.Ordinal)),
+            ("Main.bas", "Attribute VB_Name = \"Main\"\r\nPublic Sub Place(ByVal t As TextBox)\r\n    t.Left = 6\r\nEnd Sub\r\n"));
+        fileSystem.AddFile(Path.Combine(Root, "ExampleView.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+        fileSystem.AddFile(Path.Combine(Root, "Second.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+
+        var (_, written) = await WrittenByPortAsync(fileSystem, string.Empty);
+
+        StringAssert.Contains(fileSystem.File.ReadAllText(Path.Combine(Root, "Main.bas")), "ByVal t As RDForms.TextBox)\r\n    t.Left = 8\r\n");
+        Assert.AreEqual(Done(ported: 2, forms: 2, warnings: 2 * ExampleViewWarnings), written[^1].Text, string.Join(" || ", written));
     }
 
     // a UserForm's controls are in its .frx: without it the form is ported with none, and one warning says so, which does as it says.

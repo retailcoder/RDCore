@@ -163,7 +163,8 @@ internal sealed partial class FormPortCode
             }
         }
 
-        foreach (var reader in readers.Where(reader => !reader._isForm && reader._own is null))
+        // the variables of another form's module that its own port left are RDForms' once no form of the library is.
+        foreach (var reader in readers.Where(reader => !reader._isForm && (reader._own is null || _project.IsWhole)))
         {
             reader.WarnOfHeldObjects(moves);
         }
@@ -402,7 +403,7 @@ internal sealed partial class FormPortCode
             .Append((Name: _designer?.Class.Name ?? string.Empty, Class: _designer?.Class.Name ?? string.Empty, IsArray: false, IsForm: true));
 
     // the WithEvents variables that hold objects of RDForms once the form is ported, each with the class the map has for it, and whether its class is RDForms'
-    // then. In the form's module, those the port declares so. In a class module, any of a class of the map: the program may give it a control of the ported
+    // then. In the form's module, those the port declares so. In another module, any of a class of the map: the program may give it a control of the ported
     // form, or of another.
     private IEnumerable<(string Name, string Class, bool IsRDForms)> HeldObjects()
     {
@@ -411,7 +412,7 @@ internal sealed partial class FormPortCode
             if (variable.Children.OfType<AsTypeExpressionNode>().FirstOrDefault() is { } type && IsPortedType(type.TypeName, type.QualifierName, type)
                 && TypeOf(type.TypeName, type.QualifierName) is { Kind: TypePortKind.Class } port)
             {
-                var isRDForms = IsRightAsItIs(port, type.QualifierName) || (_isForm && IsOfTheFormsObjects(type, port, type.QualifierName));
+                var isRDForms = BecomesRDForms(type, port, type.QualifierName);
                 if (isRDForms || !_isForm)
                 {
                     yield return (variable.Name, Qualified(port.LegacyName, port.LegacyLibrary == _map.Library ? null : port.LegacyLibrary), isRDForms);
@@ -425,9 +426,9 @@ internal sealed partial class FormPortCode
         => IsDeclaredBy(ofClass, raised) && !EventsOfTypes(_map.TypeOf(ofClass)?.LegacyName)
             .Any(declared => string.Equals(declared.Name, raised, StringComparison.OrdinalIgnoreCase));
 
-    // a handler in a class module of an event that RDForms raises otherwise: the class may serve a form that is not ported too, so it stays, with what to write
-    // for the ported one. One that would not compile for RDForms' class compiles while the variable is of the old one, which takes no control of the ported
-    // form.
+    // a handler outside the form of an event that RDForms raises otherwise: it stays, with what to write. Where its class may serve a form that is not ported
+    // too, that is for the ported one alone. One that would not compile for RDForms' class compiles while the variable is of the old one, which takes no
+    // control of the ported form.
     private void WarnOfHeldObjects(HandlerMoves moves)
     {
         foreach (var procedure in _held.Value.Count > 0 ? _module.Syntax.Children.OfType<MemberDeclarationNode>() : [])
@@ -441,9 +442,12 @@ internal sealed partial class FormPortCode
                 ? new FormCodeWarning(EffectOfStaying(handler.Class, handler.Port), "HandlerNotMoved", handler.NewName) : null;
             if ((WarningOfHandler(procedure) ?? renamed) is { } warning)
             {
-                var compiles = warning.Effect == FormCodeEffect.DoesNotCompile
-                    && !_held.Value.Any(held => held.IsRDForms && Handles(procedure.Name, held.Name));
-                Stay(procedure, warning with { Effect = compiles ? FormCodeEffect.NeverRuns : warning.Effect, IsOfAPortedFormOnly = true }, moves);
+                var isRDForms = _held.Value.Any(held => held.IsRDForms && Handles(procedure.Name, held.Name));
+                Stay(procedure, warning with
+                {
+                    Effect = warning.Effect == FormCodeEffect.DoesNotCompile && !isRDForms ? FormCodeEffect.NeverRuns : warning.Effect,
+                    IsOfAPortedFormOnly = !isRDForms,
+                }, moves);
             }
         }
     }
