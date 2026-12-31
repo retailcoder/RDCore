@@ -267,6 +267,23 @@ public sealed class UserFormInRDFormsTests
         AssertPrinted(["CheckBox1 1 True", "Change", "Click", "0", "-2147221005"], printed);
     }
 
+    // as Me.Controls, which is typed, and as an Object.
+    [TestMethod]
+    [DataRow("Me.Controls")]
+    [DataRow("late")]
+    public async Task ForEach_GoesThroughTheControls(string controls)
+    {
+        var printed = await RunAsync(
+            [
+                "Public Sub HideBoxes()", "    Dim c As MSForms.Control, late As Object, n As Long", "    Set late = Me.Controls",
+                $"    For Each c In {controls}", "        n = n + 1", "        If TypeOf c Is MSForms.TextBox Then c.Visible = False", "    Next",
+                "    Debug.Print n = Me.Controls.Count; Entry.Visible; Go.Visible", "End Sub",
+            ],
+            "View.HideBoxes", "Unload View");
+
+        AssertPrinted(["TrueFalseTrue"], printed);
+    }
+
     // the close button asks the form, which can refuse; Unload Me in a handler ends the Show that waits.
     [TestMethod]
     [DoNotParallelize]

@@ -109,7 +109,8 @@ internal static class RDFormsControlsMembers
 
                     return null;
 
-                case RDFormsArrayMembers.EnumerationMember:
+                // a collection typed as Microsoft Forms' Controls is asked by the name its library declares.
+                case RDFormsArrayMembers.EnumerationMember or "_NEWENUM":
                     Takes(collection, member, arguments, 0, 0);
                     return new RDFormsControlsEnumerator([.. form.Model.Controls.Select(form.HandleOf)]);
 
