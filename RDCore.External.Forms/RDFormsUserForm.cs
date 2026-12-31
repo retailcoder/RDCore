@@ -18,30 +18,36 @@ internal static class RDFormsUserForm
 
     private static readonly PropertyDefinition<double>[] Sides = [Properties.Left, Properties.Top, Properties.Width, Properties.Height];
 
-    // the form's root, with its controls. A form whose behaviour RDForms would change without a word does not load.
+    // the form's root, with its controls.
     public static ComponentInstance Read(FormDefinition form)
     {
         // a form with no designer's state has no control.
         var block = DesignerBlockOf(form);
         var root = (form.State.IsEmpty ? MSFormsFormReader.Read(block) : MSFormsFormReader.Read(block, DesignOf(form))).Form?.Root
             ?? throw new AutomationException(Failed, $"{form.Name}: its designer cannot be read.");
+        RequireHostable(form.Name, root);
+
+        // a UserForm's window has a title bar and a close button alone.
+        return root.Set(Properties.MaxButton, false).Set(Properties.MinButton, false);
+    }
+
+    // a form whose behaviour RDForms would change without a word does not load.
+    internal static void RequireHostable(string form, ComponentInstance root)
+    {
         foreach (var container in root.Descendants().Prepend(root))
         {
             if (container.UnmodelledContents is [var unmodelled, ..])
             {
-                throw new AutomationException(ClassNotRegistered, Message(ExternalMessages.UserFormActiveXControl, form.Name, unmodelled.Name));
+                throw new AutomationException(ClassNotRegistered, Message(ExternalMessages.UserFormActiveXControl, form, unmodelled.Name));
             }
 
             // the option buttons of a container are one group in RDForms: several names in one container, or a name on some of them only, are several groups.
             if (container.Contents.Where(control => ReferenceEquals(control.Class, ComponentClasses.OptionButton))
                 .Select(GroupNameOf).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any())
             {
-                throw new AutomationException(ClassNotRegistered, Message(ExternalMessages.UserFormGroupNames, form.Name, container.Name));
+                throw new AutomationException(ClassNotRegistered, Message(ExternalMessages.UserFormGroupNames, form, container.Name));
             }
         }
-
-        // a UserForm's window has a title bar and a close button alone.
-        return root.Set(Properties.MaxButton, false).Set(Properties.MinButton, false);
     }
 
     private static MSFormsDesign DesignOf(FormDefinition form)

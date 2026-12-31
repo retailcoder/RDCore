@@ -61,6 +61,9 @@ internal static class RDFormsUserFormMembers
         "UserForm.BorderStyle", "Frame.BorderStyle", "Frame.SpecialEffect",
     };
 
+    // the members that name a range, of which RDForms reads no value: they are read, and none is assigned.
+    private static readonly HashSet<string> Ranges = new(StringComparer.OrdinalIgnoreCase) { "ControlSource", "RowSource" };
+
     private static readonly PropertyDefinition<double>[] Sides = [Properties.Left, Properties.Top, Properties.Width, Properties.Height];
 
     // `invoke` is the model's member, by RDForms' name.
@@ -84,6 +87,7 @@ internal static class RDFormsUserFormMembers
         }
 
         if (assigns && !declared.Any(accessor => accessor.Kind is MemberKind.PropertyLet or MemberKind.PropertySet)
+            || assigns && Ranges.Contains(member)
             || Others.Contains($"{className}.{member}"))
         {
             throw Unknown(handle, member);

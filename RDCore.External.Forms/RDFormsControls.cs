@@ -35,8 +35,8 @@ internal sealed class RDFormsControlsEnumerator(IReadOnlyList<object> members, F
     public void Reset() => _next = 0;
 }
 
-// the members of a form's Controls collection, as VB6 has them, and a UserForm's as Microsoft Forms does: Count, Item (its default member, by index from 0 or by name), Add, Remove, and its enumerator. They
-// run on the UI thread. What the form refuses (a name taken, a control of the file removed) is the error VB6 raises, with its number and its description.
+// the members of a form's Controls collection, as VB6 has them, and a UserForm's, whose Add is Microsoft Forms': Count, Item (its default member, by index
+// from 0 or by name), Add, Remove, and its enumerator. They run on the UI thread. What the form refuses (a name taken, a control of the file removed) is the error VB6 raises, with its number and its description.
 internal static class RDFormsControlsMembers
 {
     private const int UnknownName = unchecked((int)0x80020006);

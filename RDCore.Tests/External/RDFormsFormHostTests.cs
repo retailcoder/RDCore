@@ -1299,17 +1299,9 @@ public sealed class RDFormsFormHostTests
     }
 
     [TestMethod]
-    public void AUserForm_IsNotRDFormsToHost()
-    {
-        var failure = Assert.ThrowsExactly<AutomationException>(() => Host().Create(new FormDefinition("UserForm1", ReadOnlyMemory<byte>.Empty)));
-
-        Assert.AreEqual(unchecked((int)0x80040154), failure.HResult, "REGDB_E_CLASSNOTREG: error 429");
-    }
-
-    [TestMethod]
     public void AnExternalHost_HostsVisualBasicFormsWithRDForms_AndUserFormsWithItsPlatform()
     {
-        var (automation, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { Headless = true });
+        var (automation, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { MSForms = MicrosoftFormsHost.Native, Headless = true });
 
         var form = forms.Create(VisualBasicForm());
         try
@@ -1348,7 +1340,8 @@ public sealed class RDFormsFormHostTests
     [TestMethod]
     public void AnExternalHost_WithRDFormsTurnedOff_HostsNoVisualBasicForm()
     {
-        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance, new FormsOptions { VB = VisualBasicFormsHost.Off, MSForms = MicrosoftFormsHost.Off });
+        var (_, forms) = RDFormsHosting.Compose(UnavailableAutomationServer.Instance, UnavailableFormHost.Instance,
+            new FormsOptions { VB = VisualBasicFormsHost.Off, MSForms = MicrosoftFormsHost.Off });
 
         var failure = Assert.ThrowsExactly<AutomationException>(() => forms.Create(VisualBasicForm()));
 
