@@ -5,6 +5,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol;
 using RDCore.SDK.Platform;
 using RDCore.SDK.Server;
 using RDCore.SDK.Server.Configuration;
+using RDCore.SDK.Workspace;
 
 namespace RDCore.LanguageServer.Debugging;
 
@@ -44,8 +45,8 @@ internal sealed class DebugAdapterHost(DebugAdapterTransport transport) : AppHos
         var workspace = workspaceOrScratch(parsed.WorkspaceUri);
 
         // the components of the platform are told the workspace as a URI, which writes the drive of a path in lower case; and every symbol is addressed by the root it
-        // was defined under. The root is said once, the way they will all say it.
-        return parsed with { WorkspaceUri = ((DocumentUri)workspace).GetFileSystemPath() };
+        // was defined under. The root is said once, the way they will all say it: with no separator at its end, as a language server takes it.
+        return parsed with { WorkspaceUri = WorkspacePaths.Normalized(((DocumentUri)workspace).GetFileSystemPath()) };
     }
 
     protected override void ConfigureAdditionalExternalServices(IServiceCollection services, IConfiguration configuration)

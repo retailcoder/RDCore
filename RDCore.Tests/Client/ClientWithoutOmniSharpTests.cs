@@ -267,13 +267,16 @@ public sealed class ClientWithoutOmniSharpTests
     }
 
     // what the environment host finds of the module's code is asked for by the module's address under the root, as the analysis the diagnostics extensions
-    // are given is: the root of a client that opens no folder addresses the host's module, and an expression of it is described.
+    // are given is: the root of a client that opens no folder addresses the host's module, and an expression of it is described. So does the root of one that
+    // starts the server on the folder with a slash at its end, and opens it without one, as VS Code does.
     [TestMethod]
-    public async Task AClientThatOpensNoFolder_IsToldWhatTheHostFindsOfAnExpression()
+    [DataRow(false, "", DisplayName = "a client that opens no folder")]
+    [DataRow(true, "/", DisplayName = "a client that starts the server on its folder with a slash at the end")]
+    public async Task AClientIsToldWhatTheHostFindsOfAnExpression(bool opensAFolder, string atTheEnd)
     {
-        await using var platform = await Platform.StartAsync();
+        await using var platform = await Platform.StartAsync(atTheEnd: atTheEnd);
         var rpc = platform.Rpc;
-        var initialize = await rpc.RequestAsync(1, "initialize", platform.InitializeParams(AsHexIdeDeclaresButProgress, opensAFolder: false));
+        var initialize = await rpc.RequestAsync(1, "initialize", platform.InitializeParams(AsHexIdeDeclaresButProgress, opensAFolder));
         Assert.IsNull(initialize["error"], initialize.ToJsonString());
         await rpc.NotifyAsync("initialized", new JsonObject());
         var handshake = await rpc.RequestAsync(2, RDCorePlatformProtocol.PlatformInitialize, JsonNode.Parse(ClaimsDialogs)!.AsObject());
@@ -990,7 +993,7 @@ public sealed class ClientWithoutOmniSharpTests
         // workspace's files are then in no folder of its.
         public static async Task<Platform> StartAsync(
             int others = 0, string? projectFile = null, string? language = null, IReadOnlyDictionary<string, string>? files = null,
-            bool fileLevelStatements = false, bool startedOnAFolder = true)
+            bool fileLevelStatements = false, bool startedOnAFolder = true, string atTheEnd = "")
         {
             var root = Path.Combine(Path.GetTempPath(), "RDCore", "raw-client", Guid.NewGuid().ToString("N"));
             var workspace = Path.Combine(root, "Workspace");
@@ -1012,7 +1015,7 @@ public sealed class ClientWithoutOmniSharpTests
             var launch = RDCoreLanguageServerLaunch.Prepare(new RDCoreLanguageServerLaunchOptions
             {
                 PlatformRoot = TestPlatformRoot.Directory,
-                Workspace = new Uri(workspace).AbsoluteUri,
+                Workspace = new Uri(workspace).AbsoluteUri + atTheEnd,
             });
             var start = launch.ToProcessStartInfo();
             if (!startedOnAFolder)

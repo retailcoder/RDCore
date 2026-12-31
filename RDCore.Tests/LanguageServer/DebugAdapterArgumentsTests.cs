@@ -30,6 +30,7 @@ public sealed class DebugAdapterArgumentsTests
         var folder = Path.Combine(Path.GetTempPath(), "Ledger");
 
         Assert.AreEqual(Root(folder), DebugAdapterHost.Arguments(["--workspace", new Uri(folder).AbsoluteUri], Given).WorkspaceUri);
+        Assert.AreEqual(Root(folder), DebugAdapterHost.Arguments(["--workspace", new Uri(folder).AbsoluteUri + "/"], Given).WorkspaceUri, "a slash at its end");
     }
 
     // F5 on a file with no folder open starts the adapter on no workspace: it is started on the scratch one, said as every other root is.

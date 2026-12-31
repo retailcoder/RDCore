@@ -306,7 +306,7 @@ internal sealed class CoreLanguageServerApp(
         // the folders a client gives (LSP 3.17 workspaceFolders), and the workspace's root as the SDK takes it: the folder the client opened, or else the one
         // the server was started on (--workspace), which a client that opens no folder gets loaded.
         var folders = (request.WorkspaceFolders ?? []).Select(folder => folder.Uri.GetFileSystemPath()).ToList();
-        if (WorkspaceRoot is not { } root)
+        if (TakeRoot(WorkspaceRoot, ExternalServices.GetRequiredService<IOptions<SdkAppOptions>>().Value.Workspace) is not { } root)
         {
             LogIfEnabled(LogLevel.Warning, "Neither the initialize request nor --workspace names a folder; no workspace is loaded.");
             return;
@@ -337,6 +337,12 @@ internal sealed class CoreLanguageServerApp(
         WorkspaceFolderChanges.TellRefused(server, projects.Refused);
         TellFormatOf(server, workspace);
     }
+
+    // the root in the form each folder of the workspace has (WorkspaceFolders): a full path with no separator at its end. It is the workspace of the settings
+    // from now on, which the children are initialized with: every address of a symbol is made from the root, and one folder spelled in two ways, as the command
+    // line and the request may spell it, would be two projects.
+    internal static string? TakeRoot(string? given, SdkWorkspaceOptions workspace)
+        => given is null ? null : workspace.WorkspaceUri = WorkspacePaths.Normalized(given);
 
     // a project file in a format that is not this platform's is said to the client as it is to the log: window/logMessage, which LSP allows before initialize
     // is answered. A newer format, or a version that is none, is also shown to the user (window/showMessage): what this platform does not know of the file
