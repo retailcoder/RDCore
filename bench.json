@@ -1,0 +1,1579 @@
+{
+  "commit": "31195a3bf1402f1bff1e9d43b690d161a1abadac",
+  "run": "https://github.com/retailcoder/RDCore/actions/runs/53154017309",
+  "runner": "windows-latest",
+  "runnerCpu": "AMD EPYC 9V74 80-Core Processor · 4 logical processors · 32 MB L3",
+  "method": "3 alternated rounds, fastest run, the heap collected before each run",
+  "reference": {
+    "commit": "d61e57da943e0d2f8b1e6ef8c90d94cb54450503",
+    "date": "2026-12-19",
+    "excel": "16.0 build 20625 (64-bit)",
+    "os": "Windows 11 x64",
+    "cores": 12,
+    "method": "alternated rounds on one machine: 5 rounds (MS-VBA first in odd rounds, RD-VBA first in even rounds); 7 runs a case, fastest run; corpus cases warmed up first: RD-VBA by untimed runs of each case first, at least 31, until the JIT compiles nothing for 250 ms, for 5 s at the most, MS-VBA by 2 untimed runs"
+  },
+  "runnerMergedFixedCostKB": 4.0,
+  "groups": [
+    {
+      "name": "Calls",
+      "cases": 12,
+      "best": {
+        "case": "Calls.BenchRecursion",
+        "ratio": 0.05
+      },
+      "median": 0.48,
+      "worst": {
+        "case": "Calls.BenchClassMemberCalls",
+        "ratio": 1.14
+      },
+      "total": {
+        "cases": 12,
+        "rdvba": 188.318,
+        "msvba": 329.311,
+        "ratio": 0.57,
+        "runnerMergedAllocatedKB": 31363,
+        "runnerMergedCollections": {
+          "gen0": 1,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "runnerMergedNetKB": 31314
+      }
+    },
+    {
+      "name": "Statements",
+      "cases": 9,
+      "best": {
+        "case": "Statements.BenchSelectCase",
+        "ratio": 0.11
+      },
+      "median": 0.5,
+      "worst": {
+        "case": "Statements.BenchMidStatement",
+        "ratio": 0.69
+      },
+      "total": {
+        "cases": 9,
+        "rdvba": 9.629,
+        "msvba": 22.845,
+        "ratio": 0.42,
+        "runnerMergedAllocatedKB": 2498,
+        "runnerMergedCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "runnerMergedNetKB": 2460
+      }
+    },
+    {
+      "name": "Arrays",
+      "cases": 8,
+      "best": {
+        "case": "Arrays.BenchArrayFillAndSum",
+        "ratio": 0.36
+      },
+      "median": 0.95,
+      "worst": {
+        "case": "Arrays.BenchRecordElementArgument",
+        "ratio": 1.69
+      },
+      "total": {
+        "cases": 8,
+        "rdvba": 31.273,
+        "msvba": 28.814,
+        "ratio": 1.09,
+        "runnerMergedAllocatedKB": 7818,
+        "runnerMergedCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "runnerMergedNetKB": 7781
+      }
+    },
+    {
+      "name": "Strings",
+      "cases": 5,
+      "best": {
+        "case": "Strings.BenchStringBuilding",
+        "ratio": 0.02
+      },
+      "median": 0.08,
+      "worst": {
+        "case": "Strings.BenchStringComparison",
+        "ratio": 0.47
+      },
+      "total": {
+        "cases": 5,
+        "rdvba": 17.757,
+        "msvba": 96.0,
+        "ratio": 0.18,
+        "runnerMergedAllocatedKB": 4314,
+        "runnerMergedCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "runnerMergedNetKB": 4291
+      }
+    },
+    {
+      "name": "Numeric",
+      "cases": 6,
+      "best": {
+        "case": "Numeric.BenchVariantTypedMix",
+        "ratio": 0.12
+      },
+      "median": 0.22,
+      "worst": {
+        "case": "Numeric.BenchVariantSum",
+        "ratio": 0.73
+      },
+      "total": {
+        "cases": 6,
+        "rdvba": 20.762,
+        "msvba": 76.827,
+        "ratio": 0.27,
+        "runnerMergedAllocatedKB": 38,
+        "runnerMergedCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "runnerMergedNetKB": 13
+      }
+    },
+    {
+      "name": "Variables and parameters",
+      "cases": 6,
+      "best": {
+        "case": "Slots.BenchBooleanFlag",
+        "ratio": 0.11
+      },
+      "median": 0.18,
+      "worst": {
+        "case": "Slots.BenchModuleVariableLoop",
+        "ratio": 0.36
+      },
+      "total": {
+        "cases": 6,
+        "rdvba": 1.282,
+        "msvba": 7.989,
+        "ratio": 0.16,
+        "runnerMergedAllocatedKB": 25,
+        "runnerMergedCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "runnerMergedNetKB": 1
+      }
+    },
+    {
+      "name": "Standard library",
+      "cases": 27,
+      "best": {
+        "case": "StdLib.BenchDateAdd",
+        "ratio": 0.03
+      },
+      "median": 0.33,
+      "worst": {
+        "case": "StdLib.BenchLen",
+        "ratio": 0.79
+      },
+      "total": {
+        "cases": 27,
+        "rdvba": 55.96,
+        "msvba": 188.252,
+        "ratio": 0.3,
+        "runnerMergedAllocatedKB": 33703,
+        "runnerMergedCollections": {
+          "gen0": 0,
+          "gen1": 0,
+          "gen2": 0
+        },
+        "runnerMergedNetKB": 33592
+      }
+    },
+    {
+      "name": "Excel automation",
+      "cases": 9,
+      "best": {
+        "case": "Excel.Block100000x10.Pass",
+        "ratio": 0.58
+      },
+      "median": 1.46,
+      "worst": {
+        "case": "Excel.Block1000x10.Read",
+        "ratio": 2.81
+      },
+      "total": {
+        "cases": 3,
+        "rdvba": 52543.812,
+        "msvba": 29955.207,
+        "ratio": 1.75
+      }
+    },
+    {
+      "name": "Declare calls",
+      "cases": 5,
+      "best": {
+        "case": "Declare.NoArguments",
+        "ratio": 0.08
+      },
+      "median": 0.13,
+      "worst": {
+        "case": "Declare.ByteArray4096",
+        "ratio": 1.08
+      },
+      "total": {
+        "cases": 5,
+        "rdvba": 0.956,
+        "msvba": 3.47,
+        "ratio": 0.28
+      }
+    }
+  ],
+  "cases": [
+    {
+      "name": "Arrays.BenchArrayElementByRef",
+      "group": "Arrays",
+      "msvba": 13.462,
+      "rdvbaReference": 19.584,
+      "rdvba": 15.989,
+      "runnerMerged": 25.857,
+      "runnerReference": 31.671,
+      "ratio": 1.19,
+      "runnerMergedAllocatedKB": 132,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 127
+    },
+    {
+      "name": "Arrays.BenchArrayFillAndSum",
+      "group": "Arrays",
+      "msvba": 0.674,
+      "rdvbaReference": 0.223,
+      "rdvba": 0.239,
+      "runnerMerged": 0.364,
+      "runnerReference": 0.339,
+      "ratio": 0.36,
+      "runnerMergedAllocatedKB": 131,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 126
+    },
+    {
+      "name": "Arrays.BenchObjectArray",
+      "group": "Arrays",
+      "msvba": 5.51,
+      "rdvbaReference": 6.135,
+      "rdvba": 4.395,
+      "runnerMerged": 8.277,
+      "runnerReference": 11.554,
+      "ratio": 0.8,
+      "runnerMergedAllocatedKB": 426,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 421
+    },
+    {
+      "name": "Arrays.BenchRecordArray",
+      "group": "Arrays",
+      "msvba": 1.67,
+      "rdvbaReference": 1.483,
+      "rdvba": 1.516,
+      "runnerMerged": 2.422,
+      "runnerReference": 2.369,
+      "ratio": 0.91,
+      "runnerMergedAllocatedKB": 719,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 715
+    },
+    {
+      "name": "Arrays.BenchRecordCopy",
+      "group": "Arrays",
+      "msvba": 1.894,
+      "rdvbaReference": 47.083,
+      "rdvba": 3.197,
+      "runnerMerged": 2.655,
+      "runnerReference": 39.106,
+      "ratio": 1.69,
+      "runnerMergedAllocatedKB": 1429,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1424
+    },
+    {
+      "name": "Arrays.BenchRecordElementArgument",
+      "group": "Arrays",
+      "msvba": 2.144,
+      "rdvbaReference": 44.686,
+      "rdvba": 3.623,
+      "runnerMerged": 5.61,
+      "runnerReference": 69.189,
+      "ratio": 1.69,
+      "runnerMergedAllocatedKB": 3532,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3528
+    },
+    {
+      "name": "Arrays.BenchVariantArray2D",
+      "group": "Arrays",
+      "msvba": 1.143,
+      "rdvbaReference": 1.133,
+      "rdvba": 1.134,
+      "runnerMerged": 1.576,
+      "runnerReference": 1.575,
+      "ratio": 0.99,
+      "runnerMergedAllocatedKB": 487,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 483
+    },
+    {
+      "name": "Arrays.BenchVariantHeldArray2D",
+      "group": "Arrays",
+      "msvba": 2.317,
+      "rdvbaReference": 1.146,
+      "rdvba": 1.18,
+      "runnerMerged": 1.66,
+      "runnerReference": 1.612,
+      "ratio": 0.51,
+      "runnerMergedAllocatedKB": 962,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 957
+    },
+    {
+      "name": "Calls.BenchBangAccess",
+      "group": "Calls",
+      "msvba": 14.434,
+      "rdvbaReference": 17.315,
+      "rdvba": 6.092,
+      "runnerMerged": 10.333,
+      "runnerReference": 29.37,
+      "ratio": 0.42,
+      "runnerMergedAllocatedKB": 52,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 47
+    },
+    {
+      "name": "Calls.BenchByRefCalls",
+      "group": "Calls",
+      "msvba": 4.104,
+      "rdvbaReference": 3.39,
+      "rdvba": 0.684,
+      "runnerMerged": 1.328,
+      "runnerReference": 6.585,
+      "ratio": 0.17,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Calls.BenchClassMemberCalls",
+      "group": "Calls",
+      "msvba": 5.832,
+      "rdvbaReference": 6.567,
+      "rdvba": 6.646,
+      "runnerMerged": 11.928,
+      "runnerReference": 11.786,
+      "ratio": 1.14,
+      "runnerMergedAllocatedKB": 6,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 2
+    },
+    {
+      "name": "Calls.BenchDefaultInstanceCalls",
+      "group": "Calls",
+      "msvba": 9.698,
+      "rdvbaReference": 6.17,
+      "rdvba": 6.091,
+      "runnerMerged": 11.241,
+      "runnerReference": 11.386,
+      "ratio": 0.63,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1
+    },
+    {
+      "name": "Calls.BenchFactoryCalls",
+      "group": "Calls",
+      "msvba": 87.297,
+      "rdvbaReference": 78.177,
+      "rdvba": 73.39,
+      "runnerMerged": 105.058,
+      "runnerReference": 111.911,
+      "ratio": 0.84,
+      "runnerMergedAllocatedKB": 17194,
+      "runnerMergedCollections": {
+        "gen0": 1,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 17190
+    },
+    {
+      "name": "Calls.BenchFactoryWithFields",
+      "group": "Calls",
+      "msvba": 120.31,
+      "rdvbaReference": 72.888,
+      "rdvba": 63.466,
+      "runnerMerged": 94.643,
+      "runnerReference": 108.693,
+      "ratio": 0.53,
+      "runnerMergedAllocatedKB": 10945,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 10941
+    },
+    {
+      "name": "Calls.BenchInterfaceMemberCalls",
+      "group": "Calls",
+      "msvba": 5.744,
+      "rdvbaReference": 6.72,
+      "rdvba": 6.401,
+      "runnerMerged": 11.794,
+      "runnerReference": 12.382,
+      "ratio": 1.11,
+      "runnerMergedAllocatedKB": 6,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 2
+    },
+    {
+      "name": "Calls.BenchProcedureCalls",
+      "group": "Calls",
+      "msvba": 3.342,
+      "rdvbaReference": 2.93,
+      "rdvba": 0.578,
+      "runnerMerged": 1.121,
+      "runnerReference": 5.678,
+      "ratio": 0.17,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Calls.BenchRaiseEvent",
+      "group": "Calls",
+      "msvba": 52.268,
+      "rdvbaReference": 8.229,
+      "rdvba": 9.35,
+      "runnerMerged": 17.502,
+      "runnerReference": 15.403,
+      "ratio": 0.18,
+      "runnerMergedAllocatedKB": 15,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 11
+    },
+    {
+      "name": "Calls.BenchRecursion",
+      "group": "Calls",
+      "msvba": 8.331,
+      "rdvbaReference": 9.133,
+      "rdvba": 0.436,
+      "runnerMerged": 0.835,
+      "runnerReference": 17.487,
+      "ratio": 0.05,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Calls.BenchSiblingCalls",
+      "group": "Calls",
+      "msvba": 14.003,
+      "rdvbaReference": 15.68,
+      "rdvba": 14.484,
+      "runnerMerged": 25.201,
+      "runnerReference": 27.282,
+      "ratio": 1.03,
+      "runnerMergedAllocatedKB": 8,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 4
+    },
+    {
+      "name": "Calls.BenchStandardLibraryCalls",
+      "group": "Calls",
+      "msvba": 3.948,
+      "rdvbaReference": 0.705,
+      "rdvba": 0.7,
+      "runnerMerged": 0.908,
+      "runnerReference": 0.915,
+      "ratio": 0.18,
+      "runnerMergedAllocatedKB": 3120,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3116
+    },
+    {
+      "name": "Numeric.BenchCurrencyAndDate",
+      "group": "Numeric",
+      "msvba": 13.942,
+      "rdvbaReference": 5.122,
+      "rdvba": 5.116,
+      "runnerMerged": 9.118,
+      "runnerReference": 9.129,
+      "ratio": 0.37,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Numeric.BenchDoubleSum",
+      "group": "Numeric",
+      "msvba": 13.993,
+      "rdvbaReference": 2.336,
+      "rdvba": 2.246,
+      "runnerMerged": 5.068,
+      "runnerReference": 5.27,
+      "ratio": 0.16,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Numeric.BenchLongArithmetic",
+      "group": "Numeric",
+      "msvba": 10.53,
+      "rdvbaReference": 2.802,
+      "rdvba": 2.802,
+      "runnerMerged": 3.27,
+      "runnerReference": 3.27,
+      "ratio": 0.27,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Numeric.BenchLongCounterDoubleSum",
+      "group": "Numeric",
+      "msvba": 11.924,
+      "rdvbaReference": 1.799,
+      "rdvba": 1.793,
+      "runnerMerged": 3.869,
+      "runnerReference": 3.882,
+      "ratio": 0.15,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Numeric.BenchVariantSum",
+      "group": "Numeric",
+      "msvba": 9.253,
+      "rdvbaReference": 6.769,
+      "rdvba": 6.758,
+      "runnerMerged": 11.316,
+      "runnerReference": 11.335,
+      "ratio": 0.73,
+      "runnerMergedAllocatedKB": 17,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 12
+    },
+    {
+      "name": "Numeric.BenchVariantTypedMix",
+      "group": "Numeric",
+      "msvba": 17.185,
+      "rdvbaReference": 3.143,
+      "rdvba": 2.047,
+      "runnerMerged": 6.231,
+      "runnerReference": 9.569,
+      "ratio": 0.12,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1
+    },
+    {
+      "name": "Slots.BenchBooleanFlag",
+      "group": "Variables and parameters",
+      "msvba": 0.918,
+      "rdvbaReference": 0.107,
+      "rdvba": 0.105,
+      "runnerMerged": 0.114,
+      "runnerReference": 0.116,
+      "ratio": 0.11,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Slots.BenchCurrencySum",
+      "group": "Variables and parameters",
+      "msvba": 0.342,
+      "rdvbaReference": 0.083,
+      "rdvba": 0.084,
+      "runnerMerged": 0.116,
+      "runnerReference": 0.115,
+      "ratio": 0.24,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Slots.BenchLocalVariableLoop",
+      "group": "Variables and parameters",
+      "msvba": 0.629,
+      "rdvbaReference": 0.083,
+      "rdvba": 0.081,
+      "runnerMerged": 0.085,
+      "runnerReference": 0.087,
+      "ratio": 0.13,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Slots.BenchModuleVariableLoop",
+      "group": "Variables and parameters",
+      "msvba": 0.626,
+      "rdvbaReference": 0.224,
+      "rdvba": 0.223,
+      "runnerMerged": 0.305,
+      "runnerReference": 0.306,
+      "ratio": 0.36,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Slots.BenchStaticVariableLoop",
+      "group": "Variables and parameters",
+      "msvba": 0.675,
+      "rdvbaReference": 0.228,
+      "rdvba": 0.226,
+      "runnerMerged": 0.309,
+      "runnerReference": 0.312,
+      "ratio": 0.33,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1
+    },
+    {
+      "name": "Slots.BenchWideActivations",
+      "group": "Variables and parameters",
+      "msvba": 4.799,
+      "rdvbaReference": 2.839,
+      "rdvba": 0.563,
+      "runnerMerged": 1.206,
+      "runnerReference": 6.083,
+      "ratio": 0.12,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Statements.BenchConditions",
+      "group": "Statements",
+      "msvba": 2.113,
+      "rdvbaReference": 0.285,
+      "rdvba": 0.285,
+      "runnerMerged": 0.318,
+      "runnerReference": 0.318,
+      "ratio": 0.13,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Statements.BenchMemberAssignment",
+      "group": "Statements",
+      "msvba": 1.796,
+      "rdvbaReference": 1.251,
+      "rdvba": 1.057,
+      "runnerMerged": 1.812,
+      "runnerReference": 2.144,
+      "ratio": 0.59,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1
+    },
+    {
+      "name": "Statements.BenchMidStatement",
+      "group": "Statements",
+      "msvba": 0.868,
+      "rdvbaReference": 0.601,
+      "rdvba": 0.598,
+      "runnerMerged": 0.875,
+      "runnerReference": 0.879,
+      "ratio": 0.69,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Statements.BenchOnErrorResumeNext",
+      "group": "Statements",
+      "msvba": 8.483,
+      "rdvbaReference": 4.197,
+      "rdvba": 4.457,
+      "runnerMerged": 6.579,
+      "runnerReference": 6.195,
+      "ratio": 0.53,
+      "runnerMergedAllocatedKB": 2202,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 2198
+    },
+    {
+      "name": "Statements.BenchRecordFieldAssignment",
+      "group": "Statements",
+      "msvba": 0.278,
+      "rdvbaReference": 0.318,
+      "rdvba": 0.096,
+      "runnerMerged": 0.244,
+      "runnerReference": 0.811,
+      "ratio": 0.34,
+      "runnerMergedAllocatedKB": 6,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 2
+    },
+    {
+      "name": "Statements.BenchSelectCase",
+      "group": "Statements",
+      "msvba": 1.508,
+      "rdvbaReference": 0.161,
+      "rdvba": 0.159,
+      "runnerMerged": 0.168,
+      "runnerReference": 0.17,
+      "ratio": 0.11,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Statements.BenchSetAssignment",
+      "group": "Statements",
+      "msvba": 0.92,
+      "rdvbaReference": 0.474,
+      "rdvba": 0.473,
+      "runnerMerged": 0.832,
+      "runnerReference": 0.834,
+      "ratio": 0.51,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Statements.BenchWithRecord",
+      "group": "Statements",
+      "msvba": 3.31,
+      "rdvbaReference": 2.389,
+      "rdvba": 0.729,
+      "runnerMerged": 1.922,
+      "runnerReference": 6.3,
+      "ratio": 0.22,
+      "runnerMergedAllocatedKB": 6,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 2
+    },
+    {
+      "name": "Statements.BenchWithRecordInArray",
+      "group": "Statements",
+      "msvba": 3.569,
+      "rdvbaReference": 7.568,
+      "rdvba": 1.775,
+      "runnerMerged": 2.946,
+      "runnerReference": 12.563,
+      "ratio": 0.5,
+      "runnerMergedAllocatedKB": 261,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 257
+    },
+    {
+      "name": "StdLib.BenchAbs",
+      "group": "Standard library",
+      "msvba": 0.516,
+      "rdvbaReference": 0.172,
+      "rdvba": 0.172,
+      "runnerMerged": 0.279,
+      "runnerReference": 0.279,
+      "ratio": 0.33,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchAsc",
+      "group": "Standard library",
+      "msvba": 1.433,
+      "rdvbaReference": 0.607,
+      "rdvba": 0.607,
+      "runnerMerged": 0.931,
+      "runnerReference": 0.931,
+      "ratio": 0.42,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchCDbl",
+      "group": "Standard library",
+      "msvba": 1.046,
+      "rdvbaReference": 0.347,
+      "rdvba": 0.348,
+      "runnerMerged": 0.526,
+      "runnerReference": 0.524,
+      "ratio": 0.33,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchChr",
+      "group": "Standard library",
+      "msvba": 3.017,
+      "rdvbaReference": 0.417,
+      "rdvba": 0.432,
+      "runnerMerged": 0.797,
+      "runnerReference": 0.769,
+      "ratio": 0.14,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchCLng",
+      "group": "Standard library",
+      "msvba": 0.449,
+      "rdvbaReference": 0.058,
+      "rdvba": 0.057,
+      "runnerMerged": 0.059,
+      "runnerReference": 0.06,
+      "ratio": 0.13,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchCStr",
+      "group": "Standard library",
+      "msvba": 3.286,
+      "rdvbaReference": 0.734,
+      "rdvba": 0.718,
+      "runnerMerged": 1.017,
+      "runnerReference": 1.039,
+      "ratio": 0.22,
+      "runnerMergedAllocatedKB": 3120,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3116
+    },
+    {
+      "name": "StdLib.BenchDateAdd",
+      "group": "Standard library",
+      "msvba": 45.942,
+      "rdvbaReference": 1.288,
+      "rdvba": 1.289,
+      "runnerMerged": 2.095,
+      "runnerReference": 2.093,
+      "ratio": 0.03,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchFormat",
+      "group": "Standard library",
+      "msvba": 48.106,
+      "rdvbaReference": 25.695,
+      "rdvba": 25.187,
+      "runnerMerged": 31.361,
+      "runnerReference": 31.994,
+      "ratio": 0.52,
+      "runnerMergedAllocatedKB": 12504,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 12500
+    },
+    {
+      "name": "StdLib.BenchInStr",
+      "group": "Standard library",
+      "msvba": 1.256,
+      "rdvbaReference": 0.697,
+      "rdvba": 0.696,
+      "runnerMerged": 1.011,
+      "runnerReference": 1.012,
+      "ratio": 0.55,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchInt",
+      "group": "Standard library",
+      "msvba": 1.302,
+      "rdvbaReference": 0.058,
+      "rdvba": 0.058,
+      "runnerMerged": 0.059,
+      "runnerReference": 0.059,
+      "ratio": 0.04,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchIsEmpty",
+      "group": "Standard library",
+      "msvba": 0.814,
+      "rdvbaReference": 0.224,
+      "rdvba": 0.223,
+      "runnerMerged": 0.366,
+      "runnerReference": 0.368,
+      "ratio": 0.27,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1
+    },
+    {
+      "name": "StdLib.BenchIsNumeric",
+      "group": "Standard library",
+      "msvba": 3.989,
+      "rdvbaReference": 2.725,
+      "rdvba": 3.05,
+      "runnerMerged": 4.668,
+      "runnerReference": 4.17,
+      "ratio": 0.76,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchLeft",
+      "group": "Standard library",
+      "msvba": 2.579,
+      "rdvbaReference": 0.883,
+      "rdvba": 0.886,
+      "runnerMerged": 1.415,
+      "runnerReference": 1.41,
+      "ratio": 0.34,
+      "runnerMergedAllocatedKB": 3129,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3125
+    },
+    {
+      "name": "StdLib.BenchLen",
+      "group": "Standard library",
+      "msvba": 0.358,
+      "rdvbaReference": 0.285,
+      "rdvba": 0.283,
+      "runnerMerged": 0.441,
+      "runnerReference": 0.444,
+      "ratio": 0.79,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchMidFunction",
+      "group": "Standard library",
+      "msvba": 3.317,
+      "rdvbaReference": 0.967,
+      "rdvba": 0.959,
+      "runnerMerged": 1.688,
+      "runnerReference": 1.702,
+      "ratio": 0.29,
+      "runnerMergedAllocatedKB": 3129,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3125
+    },
+    {
+      "name": "StdLib.BenchNow",
+      "group": "Standard library",
+      "msvba": 7.983,
+      "rdvbaReference": 4.763,
+      "rdvba": 4.796,
+      "runnerMerged": 5.601,
+      "runnerReference": 5.562,
+      "ratio": 0.6,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchReplace",
+      "group": "Standard library",
+      "msvba": 26.473,
+      "rdvbaReference": 1.463,
+      "rdvba": 1.454,
+      "runnerMerged": 2.37,
+      "runnerReference": 2.385,
+      "ratio": 0.05,
+      "runnerMergedAllocatedKB": 3911,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3906
+    },
+    {
+      "name": "StdLib.BenchRound",
+      "group": "Standard library",
+      "msvba": 3.786,
+      "rdvbaReference": 1.275,
+      "rdvba": 1.276,
+      "runnerMerged": 2.066,
+      "runnerReference": 2.064,
+      "ratio": 0.34,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchSqr",
+      "group": "Standard library",
+      "msvba": 2.718,
+      "rdvbaReference": 0.408,
+      "rdvba": 0.743,
+      "runnerMerged": 0.45,
+      "runnerReference": 0.247,
+      "ratio": 0.27,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchStrComp",
+      "group": "Standard library",
+      "msvba": 7.798,
+      "rdvbaReference": 4.856,
+      "rdvba": 4.852,
+      "runnerMerged": 8.119,
+      "runnerReference": 8.126,
+      "ratio": 0.62,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchTrim",
+      "group": "Standard library",
+      "msvba": 2.859,
+      "rdvbaReference": 1.37,
+      "rdvba": 1.362,
+      "runnerMerged": 1.842,
+      "runnerReference": 1.853,
+      "ratio": 0.48,
+      "runnerMergedAllocatedKB": 3911,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3906
+    },
+    {
+      "name": "StdLib.BenchTypeName",
+      "group": "Standard library",
+      "msvba": 3.029,
+      "rdvbaReference": 0.362,
+      "rdvba": 0.362,
+      "runnerMerged": 0.701,
+      "runnerReference": 0.701,
+      "ratio": 0.12,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1
+    },
+    {
+      "name": "StdLib.BenchUBound",
+      "group": "Standard library",
+      "msvba": 0.428,
+      "rdvbaReference": 0.076,
+      "rdvba": 0.074,
+      "runnerMerged": 0.075,
+      "runnerReference": 0.077,
+      "ratio": 0.17,
+      "runnerMergedAllocatedKB": 9,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 5
+    },
+    {
+      "name": "StdLib.BenchUCase",
+      "group": "Standard library",
+      "msvba": 3.974,
+      "rdvbaReference": 1.5,
+      "rdvba": 1.488,
+      "runnerMerged": 2.727,
+      "runnerReference": 2.749,
+      "ratio": 0.37,
+      "runnerMergedAllocatedKB": 3911,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3906
+    },
+    {
+      "name": "StdLib.BenchVal",
+      "group": "Standard library",
+      "msvba": 5.65,
+      "rdvbaReference": 3.386,
+      "rdvba": 3.405,
+      "runnerMerged": 5.873,
+      "runnerReference": 5.841,
+      "ratio": 0.6,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "StdLib.BenchVarType",
+      "group": "Standard library",
+      "msvba": 0.769,
+      "rdvbaReference": 0.223,
+      "rdvba": 0.219,
+      "runnerMerged": 0.363,
+      "runnerReference": 0.369,
+      "ratio": 0.29,
+      "runnerMergedAllocatedKB": 5,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 1
+    },
+    {
+      "name": "StdLib.BenchYear",
+      "group": "Standard library",
+      "msvba": 5.375,
+      "rdvbaReference": 0.973,
+      "rdvba": 0.964,
+      "runnerMerged": 1.662,
+      "runnerReference": 1.677,
+      "ratio": 0.18,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Strings.BenchStringArguments",
+      "group": "Strings",
+      "msvba": 84.863,
+      "rdvbaReference": 16.955,
+      "rdvba": 15.361,
+      "runnerMerged": 25.707,
+      "runnerReference": 28.375,
+      "ratio": 0.18,
+      "runnerMergedAllocatedKB": 3913,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 3908
+    },
+    {
+      "name": "Strings.BenchStringAssignment",
+      "group": "Strings",
+      "msvba": 2.123,
+      "rdvbaReference": 0.149,
+      "rdvba": 0.148,
+      "runnerMerged": 0.252,
+      "runnerReference": 0.253,
+      "ratio": 0.07,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Strings.BenchStringBuilding",
+      "group": "Strings",
+      "msvba": 3.899,
+      "rdvbaReference": 0.113,
+      "rdvba": 0.093,
+      "runnerMerged": 0.156,
+      "runnerReference": 0.189,
+      "ratio": 0.02,
+      "runnerMergedAllocatedKB": 356,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 351
+    },
+    {
+      "name": "Strings.BenchStringComparison",
+      "group": "Strings",
+      "msvba": 4.502,
+      "rdvbaReference": 2.064,
+      "rdvba": 2.104,
+      "runnerMerged": 4.225,
+      "runnerReference": 4.144,
+      "ratio": 0.47,
+      "runnerMergedAllocatedKB": 4,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 0
+    },
+    {
+      "name": "Strings.BenchStringConcatenation",
+      "group": "Strings",
+      "msvba": 0.613,
+      "rdvbaReference": 0.048,
+      "rdvba": 0.051,
+      "runnerMerged": 0.063,
+      "runnerReference": 0.059,
+      "ratio": 0.08,
+      "runnerMergedAllocatedKB": 37,
+      "runnerMergedCollections": {
+        "gen0": 0,
+        "gen1": 0,
+        "gen2": 0
+      },
+      "runnerMergedNetKB": 32
+    },
+    {
+      "name": "Excel.Block1000x10.Read",
+      "group": "Excel automation",
+      "msvba": 4.622,
+      "rdvbaReference": 12.999,
+      "ratio": 2.81
+    },
+    {
+      "name": "Excel.Block1000x10.Pass",
+      "group": "Excel automation",
+      "msvba": 0.662,
+      "rdvbaReference": 1.731,
+      "ratio": 2.61
+    },
+    {
+      "name": "Excel.Block1000x10.Write",
+      "group": "Excel automation",
+      "msvba": 51.315,
+      "rdvbaReference": 67.492,
+      "ratio": 1.32
+    },
+    {
+      "name": "Excel.Block1000x10.Total",
+      "group": "Excel automation",
+      "msvba": 57.57,
+      "rdvbaReference": 83.781,
+      "ratio": 1.46
+    },
+    {
+      "name": "Excel.CellByCell1000x10.Total",
+      "group": "Excel automation",
+      "msvba": 24391.541,
+      "rdvbaReference": 45589.274,
+      "ratio": 1.87
+    },
+    {
+      "name": "Excel.Block100000x10.Read",
+      "group": "Excel automation",
+      "msvba": 275.198,
+      "rdvbaReference": 603.021,
+      "ratio": 2.19
+    },
+    {
+      "name": "Excel.Block100000x10.Pass",
+      "group": "Excel automation",
+      "msvba": 64.842,
+      "rdvbaReference": 37.903,
+      "ratio": 0.58
+    },
+    {
+      "name": "Excel.Block100000x10.Write",
+      "group": "Excel automation",
+      "msvba": 5154.609,
+      "rdvbaReference": 6163.14,
+      "ratio": 1.2
+    },
+    {
+      "name": "Excel.Block100000x10.Total",
+      "group": "Excel automation",
+      "msvba": 5506.096,
+      "rdvbaReference": 6870.757,
+      "ratio": 1.25
+    },
+    {
+      "name": "Declare.NoArguments",
+      "group": "Declare calls",
+      "msvba": 0.772,
+      "rdvbaReference": 0.058,
+      "ratio": 0.08
+    },
+    {
+      "name": "Declare.ByRefScalar",
+      "group": "Declare calls",
+      "msvba": 0.861,
+      "rdvbaReference": 0.097,
+      "ratio": 0.11
+    },
+    {
+      "name": "Declare.StringArgument",
+      "group": "Declare calls",
+      "msvba": 1.001,
+      "rdvbaReference": 0.134,
+      "ratio": 0.13
+    },
+    {
+      "name": "Declare.ByteArray16",
+      "group": "Declare calls",
+      "msvba": 0.756,
+      "rdvbaReference": 0.581,
+      "ratio": 0.77
+    },
+    {
+      "name": "Declare.ByteArray4096",
+      "group": "Declare calls",
+      "msvba": 0.08,
+      "rdvbaReference": 0.086,
+      "ratio": 1.08
+    }
+  ]
+}
