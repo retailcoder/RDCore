@@ -1685,7 +1685,7 @@ internal class DeclarationsParseTreeListener(Uri sourceUri, ModuleNode moduleNod
         });
     }
 
-    // where the name of a type is written, and each part of its qualifier; none for what is no name (As (Foo), As Me.X, a token that recovery made up).
+    // where the name of a type is written, and each part of its qualifier; none where the clause has no name to place (As (Foo), As Me.X, a token that recovery made up).
     private static (SourceRange? Name, IReadOnlyList<SourceRange>? Qualifier) NamePlacesOf(VBAParser.TypeContext type)
     {
         if (type.baseType() is { } baseType)

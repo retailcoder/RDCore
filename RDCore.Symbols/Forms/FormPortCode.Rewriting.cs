@@ -47,9 +47,6 @@ internal sealed partial class FormPortCode
     // the reads that stand as they are written, the value of another length: a.Left = b.Left.
     private readonly HashSet<SyntaxNode> _copied = new(ReferenceEqualityComparer.Instance);
 
-    // whether the module is the form's that is ported: its classes are written again.
-    private bool _isPorted => _isForm && _lines.Length > 0;
-
     // the variables whose values are being asked for: one that is given itself, through a call that recurs, is given nothing else by it.
     private readonly HashSet<string> _asked = new(StringComparer.OrdinalIgnoreCase);
 
@@ -467,14 +464,9 @@ internal sealed partial class FormPortCode
         return (symbol as ITypedSymbol)?.ResolvedType switch
         {
             VBClassType { Symbol: var type } when type.Uri.AbsoluteUri == _form.AbsoluteUri => Placed.Form,
-            // the port declares it as RDForms' class in the form's module, which takes no object of another library. While the project has a UserForm that is not
-            // ported, one of MSForms may hold a control of it: it is declared so where it is only ever given the ported form's.
             _ when IsWrittenAgain(symbol) => ClassTypeOf(symbol)!.Symbol.Name == FormClass ? Placed.Form : Placed.Control,
-            VBClassType { Symbol: var type } when !_project.IsWhole && _isPorted && PortedClassOf(type) is not null
-                && (_map.Library == FormsPortMap.VB6.Library || (receiver is SimpleNameExpressionNode declared && IsGivenTheFormsObjects(declared, symbol!)))
-                => type.Name == FormClass ? Placed.Form : Placed.Control,
             _ when _isForm && receiver is SimpleNameExpressionNode variable && symbol is VBLocalVariableSymbol or VBParameterSymbol
-                && IsGivenTheFormsObjects(variable, symbol) => Placed.Control,
+                && IsGivenTheFormsObjects(variable.IdentifierName, symbol, ProcedureOf(variable)) => Placed.Control,
             _ => Placed.Unknown,
         };
     }
@@ -511,9 +503,8 @@ internal sealed partial class FormPortCode
     // a variable of a procedure of the form's module, or a private one of the module's, which is only ever given objects of the form: by each Set of it, by the
     // collection it goes through, and, for a parameter, by each call of a procedure that only this module calls. One declared As New makes its own object, and
     // a UserForm's own class WithEvents has events, such as QueryClose, that only the form's own handlers get: its handlers stay.
-    private bool IsGivenTheFormsObjects(SimpleNameExpressionNode use, Symbol variable)
+    private bool IsGivenTheFormsObjects(string named, Symbol variable, MemberDeclarationNode? procedure)
     {
-        var procedure = variable is VBLocalVariableSymbol or VBParameterSymbol ? ProcedureOf(use) : null;
         var isTheModules = variable is VBModuleFieldVariableMemberSymbol or VBInstanceFieldVariableMemberSymbol
             && variable is VBReturningMemberSymbol { AccessModifier: AccessModifier.Private or AccessModifier.Implicit };
         if ((procedure is null && !isTheModules) || variable.GetProperty(SymbolProperties.AutoInstantiated)
@@ -530,9 +521,9 @@ internal sealed partial class FormPortCode
 
         try
         {
-            return OccurrencesOf(use.IdentifierName, procedure ?? (SyntaxNode)_module.Syntax)
+            return OccurrencesOf(named, procedure ?? (SyntaxNode)_module.Syntax)
                     .All(name => SymbolOf(name)?.SemanticId == variable.SemanticId && KeepsTheFormsObjects(name))
-                && (variable is not VBParameterSymbol || IsCalledWithTheFormsObjects(procedure!, use.IdentifierName));
+                && (variable is not VBParameterSymbol || IsCalledWithTheFormsObjects(procedure!, named));
         }
         finally
         {
@@ -724,22 +715,22 @@ internal sealed partial class FormPortCode
         };
     }
 
-    // whether a class of the library means RDForms' where it is written, once the form is ported. In a project with no other form of the library left, it does
-    // but where the code shows another library's object. While one is left, it does in the form's module, for a VB6 form's classes, and for one of MSForms that
-    // is written for objects of the form alone: a control of a UserForm that is not ported is of the class too. DataObject is of no form.
+    // whether a class of the library means RDForms' where it is written, once the form is ported: the one answer for the class, and for what is declared as it
+    // (IsWrittenAgain), whichever form is ported first. A declaration does but where the code shows another library's object, and a TypeOf where its object is
+    // known to be a form's. While another form of the library is left, only the ported form's module has RDForms' classes: each of a VB6 form's, one of MSForms
+    // that is named alone, which the reference to RDForms gives another meaning, and one that is written for objects of the form alone. DataObject is of no form.
     private bool BecomesRDForms(SyntaxNode written, TypePort type, string? library)
-        => !IsADataObject(type) && (_project.IsWhole ? !IsShownToBeAnothers(written)
-            : _isForm && (_map.Library == FormsPortMap.VB6.Library || IsRightAsItIs(type, library) || _parents[written] switch
+        => !IsADataObject(type) && (_project.IsWhole || _isForm) && !IsShownToBeAnothers(written) && _parents[written] switch
         {
-            TypeOfIsExpressionNode { Operand: var tested } => PlacedOf(tested) != Placed.Unknown,
-            _ when written is AsTypeExpressionNode { AsAutoObject: true } => false,
-            VariableDeclarationNode variable when ProcedureOf(variable) is { } procedure => HoldsTheFormsObjects(variable.Name, procedure),
-            VariableDeclarationNode { AccessModifier: AccessModifier.Private or AccessModifier.Implicit } variable
-                when !(variable.IsWithEvents && type.LegacyName == FormClass) => HoldsTheFormsObjects(variable.Name, _module.Syntax),
-            ParameterDeclarationNode parameter when ProcedureOf(parameter) is { } procedure
-                => IsCalledWithTheFormsObjects(procedure, parameter.Name) && HoldsTheFormsObjects(parameter.Name, procedure),
+            TypeOfIsExpressionNode { Operand: var tested } => IsKnownToBeOfAForm(tested),
+            _ when _project.IsWhole || _map.Library == FormsPortMap.VB6.Library || IsRightAsItIs(type, library) => true,
+            VariableDeclarationNode variable => DeclaredBy(variable) is { } symbol && IsGivenTheFormsObjects(variable.Name, symbol, ProcedureOf(variable)),
+            ParameterDeclarationNode parameter => ProcedureOf(parameter) is { } procedure
+                && ParametersOf(NameOccurrences.DeclaredBy(_context, _module, procedure)).FirstOrDefault(declared
+                    => string.Equals(declared.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)) is { } symbol
+                && IsGivenTheFormsObjects(parameter.Name, symbol, procedure),
             _ => false,
-        }));
+        };
 
     // the class's name in RDForms. An enumeration keeps its name: RDForms' would say that the values are the new ones.
     private IReadOnlyList<FormCodeEdit>? TypeEdits(SyntaxNode written, string name, string? library)

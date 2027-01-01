@@ -1189,6 +1189,7 @@ public sealed class FormPortCodeTests
     [DataRow("Dim o As MSForms.TextBox | Fetch o", "", "found, o", DisplayName = "back from a ByRef parameter")]
     [DataRow("Dim o As MSForms.TextBox | Set o = Box | Dim c As New Collection | Set o = c(1)", "", "", DisplayName = "the program's own Collection")]
     [DataRow("Dim o As Object | Set Box = o", "", "", DisplayName = "an Object, which says nothing")]
+    [DataRow("Dim o As Object | For Each o In Sheet1.OLEObjects | Set Box = o.Object | Next", "", "Box", DisplayName = "what an Object that is given one hands out")]
     [DataRow("If TypeOf Sheet1.TextBox1 Is MSForms.TextBox Then Beep", "", "Sheet1.TextBox1", DisplayName = "a test of a worksheet's control")]
     public async Task AVariableGivenAnotherLibrarysObject_StaysOfMSForms(string statements, string sheet, string kept)
     {
@@ -1203,6 +1204,42 @@ public sealed class FormPortCodeTests
 
         Assert.AreEqual(kept, string.Join(", ", Regex.Matches(code, @"([\w.]+) (?:As|Is) MSForms\.TextBox").Select(match => match.Groups[1].Value)));
     }
+
+    // a test of the class of an object is RDForms' where the object is a form's, and where nothing in the project can be another library's. RDForms' class would
+    // make the others False with no error.
+    [TestMethod]
+    [DataRow("For Each o In ws.OLEObjects | If TypeOf o.Object Is MSForms.CheckBox Then Beep | Next", "ClassOfAnother", DisplayName = "a worksheet's")]
+    [DataRow("For Each o In x.OLEObjects | If TypeOf o.Object Is MSForms.CheckBox Then Beep | Next", "ClassNotKnown", DisplayName = "an Object's")]
+    [DataRow("Set o = ExampleView.TextBox1 | Set o = x | If TypeOf o Is MSForms.CheckBox Then Beep", "ClassNotKnown", DisplayName = "a form's, or an Object's")]
+    [DataRow("Set o = ExampleView.TextBox1 | If TypeOf o Is MSForms.CheckBox Then Beep", "", DisplayName = "a form's")]
+    [DataRow("For Each o In ExampleView.Controls | If TypeOf o Is MSForms.CheckBox Then Beep | Next", "", DisplayName = "each of a form's")]
+    [DataRow("Test ExampleView.TextBox1 | End Sub | Public Sub Test(ByVal c As Object) | If TypeOf c Is MSForms.CheckBox Then Beep", "", DisplayName = "an argument")]
+    [DataRow("Test ExampleView.TextBox1 | x.Test x | End Sub | Public Sub Test(ByVal c As Object) | If TypeOf c Is MSForms.CheckBox Then Beep", "ClassNotKnown",
+        DisplayName = "an argument, with a call of a member of an Object")]
+    public async Task ATestOfAnObjectsClass_IsRDForms_WhereTheObjectIsKnownToBeAForms(string statements, string warned)
+    {
+        var helpers = $"Public Sub Run(ByVal ws As Excel.Worksheet, ByVal x As Object) | Dim o As Object | {statements} | End Sub";
+        IReadOnlyList<Companioned> files = [ExampleView("Public Sub Run() | End Sub"), Sheet1, Helpers(helpers)];
+        var libraries = LibrariesOf(SupportedLanguages.RDVBA, new RDCoreReference { Name = "MSForms" }, new RDCoreReference { Name = "Excel" });
+
+        Assert.AreEqual(warned.Length > 0 ? helpers : helpers.Replace("MSForms.", "RDForms."), await CodeAfterPort("ExampleView", "Helpers.bas", files, libraries));
+        Assert.AreEqual(warned, string.Join(", ", (await WarnedFor("ExampleView", files, libraries)).Split(", ").Select(each => each.Split(' ', ':').ElementAtOrDefault(1))));
+    }
+
+    [TestMethod]
+    public async Task ATestOfAnObjectsClass_IsRDForms_InAProjectThatReachesNoOtherLibrarysObjects()
+    {
+        const string code = "Public Sub Run(ByVal x As Object) | If TypeOf x Is MSForms.CheckBox Then Beep | End Sub";
+
+        Assert.AreEqual(code.Replace("MSForms.", "RDForms."),
+            await CodeAfterPort("ExampleView", "Helpers.bas", [ExampleView("Public Sub Run() | End Sub"), Helpers(code)], UserFormLibraries.Value));
+    }
+
+    // RDForms makes no font with New: neither the New nor the variable it is given to can be one of its classes.
+    [TestMethod]
+    public async Task AFontMadeByNew_StaysOfMSForms_WithAWarningThatSaysSo()
+        => Assert.AreEqual("Fails NotMadeByNew: Dim f As MSForms.NewFont, Fails NotMadeByNew: Set f = New MSForms.NewFont", await WarnedFor("ExampleView",
+            [ExampleView("Public Sub Run() | End Sub"), Helpers("Public Sub Run() | Dim f As MSForms.NewFont | Set f = New MSForms.NewFont | End Sub")], UserFormLibraries.Value));
 
     // while a form of the library is left, what is declared in another module may hold a control of it. A class named alone would be RDForms' as soon as the
     // project has a ported form, which its library comes before MSForms for.
