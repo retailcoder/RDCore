@@ -102,6 +102,9 @@
   <data name="Values" xml:space="preserve">
     <value>{0} has other values in RDForms (old = new): {1}.</value>
   </data>
+  <data name="DefaultMember" xml:space="preserve">
+    <value>{0} alone is {0}.{1} in MSForms, and {0}.{2} in RDForms. Write {0}.{1}.</value>
+  </data>
   <data name="Renamed" xml:space="preserve">
     <value>{0} is {1} in RDForms. Write {1}.</value>
   </data>

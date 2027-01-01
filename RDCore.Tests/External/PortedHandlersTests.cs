@@ -258,7 +258,7 @@ public sealed class PortedHandlersTests
         return others.Prepend((File: "UserForm1.frm", Source: source)).ToDictionary(each => each.File, each => Edited(each.Source, edits.GetValueOrDefault(each.File) ?? []));
     }
 
-    private static string Edited(string source, IEnumerable<TextEdit> written)
+    internal static string Edited(string source, IEnumerable<TextEdit> written)
     {
         var lines = source.Split("\r\n").ToList();
         var edits = written.OrderByDescending(edit => edit.Range.Start.Line).ThenByDescending(edit => edit.Range.Start.Character);

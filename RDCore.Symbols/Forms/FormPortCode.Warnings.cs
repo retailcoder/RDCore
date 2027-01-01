@@ -7,6 +7,7 @@ using RDCore.SDK.Model.AST.Expressions;
 using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
+using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Types.Complex;
 using RDCore.SDK.Model.Values.Intrinsic;
 using RDCore.SDK.Workspace.Forms;
@@ -123,22 +124,52 @@ internal sealed partial class FormPortCode
 
     // a control the code names for its value: named is the whole access, and node what the use is at. Where its object is not known the warning is still the
     // ported form's own: a later port has no control of it.
-    private FormCodeUse ValueUse(SyntaxNode named, SyntaxNode node, string control, MemberPort port, ExpressionNode? receiver, bool isKnown)
+    private FormCodeUse? ValueUse(SyntaxNode named, SyntaxNode node, string control, MemberPort port, ExpressionNode? receiver, bool isKnown)
     {
-        var use = UseOf(ElementOf(named));
-        if (isKnown && use == ObjectUse.Value && ValueEdits(named, port.Value!) is { } written)
+        if (DefaultCollections.TryGetValue(port.LegacyClass, out var items))
+        {
+            return CollectionUse(named, node, control, port, items, receiver, isKnown);
+        }
+
+        var element = ElementOf(named);
+        var use = UseOf(element);
+        var end = element.SourceLocation.Range.End;
+        if (isKnown && use == ObjectUse.Value
+            && (port.Value is { } values ? ValueEdits(named, values) : [new(element.SourceLocation.Uri, new SourceRange(end, end), "", $".{port.RDFormsName}")]) is { } written)
         {
             return Use(node, control, written);
         }
 
-        var warning = new FormCodeWarning(FormCodeEffect.AnotherResult, "Values", control, ValuesOf(port.Value!));
-        if (isKnown && use == ObjectUse.Unknown)
+        return LeftUse(node, control, port, receiver, isKnown, use, port.Value is { } others
+            ? new(FormCodeEffect.AnotherResult, "Values", control, ValuesOf(others))
+            : new(FormCodeEffect.AnotherResult, "Renamed", $"{control}.{port.LegacyName}", $"{control}.{port.RDFormsName}"));
+    }
+
+    // a MultiPage or a TabStrip that the code names alone: an item of it is one of its Pages or its Tabs, which RDForms gives by that name only, and its value
+    // is the collection itself, where RDForms gives the selected index.
+    private FormCodeUse? CollectionUse(
+        SyntaxNode named, SyntaxNode node, string control, MemberPort port, string items, ExpressionNode? receiver, bool isKnown)
+    {
+        // an element of an array of them, and what a function returns for its arguments, is a control too.
+        var one = named is SimpleNameExpressionNode or MemberAccessExpressionNode && SymbolOf((ExpressionNode)named) is { } symbol
+            && (symbol is ITypedSymbol { ResolvedType: VBArrayType } || ParametersOf(symbol).Any())
+            && _parents[named] is IndexExpressionNode given && ReferenceEquals(given.Callee, named) ? given : named;
+        var isIndexed = _parents[one] is DictionaryAccessExpressionNode || !ReferenceEquals(ElementOf(one), one);
+        if (isIndexed && isKnown)
         {
-            warning = OfAnUnknownUse(warning, control);
+            var end = one.SourceLocation.Range.End;
+            return Use(node, control, [new(one.SourceLocation.Uri, new SourceRange(end, end), "", $".{items}")]);
         }
 
-        return Use(node, control, [], isKnown ? warning : OfAnObject(OfAClass(warning, port.LegacyClass), receiver, isKnown: false));
+        return LeftUse(node, control, port, receiver, isKnown, isIndexed ? ObjectUse.Value : UseOf(one),
+            new(FormCodeEffect.AnotherResult, "DefaultMember", control, items, port.RDFormsName));
     }
+
+    // a control that stays as the code names it, with the warning unless the object itself is what is used.
+    private FormCodeUse? LeftUse(SyntaxNode node, string control, MemberPort port, ExpressionNode? receiver, bool isKnown, ObjectUse use, FormCodeWarning warning)
+        => use == ObjectUse.Object ? null
+            : Use(node, control, [], !isKnown ? OfAnObject(OfAClass(warning, port.LegacyClass), receiver, isKnown: false)
+                : use == ObjectUse.Unknown ? OfAnUnknownUse(warning, control) : warning);
 
     // why the port leaves the object as it is: it does not know whether what gets it reads its value.
     private static FormCodeWarning OfAnUnknownUse(FormCodeWarning warning, string name) => warning with { Unknown = "UnknownUse", Object = name };
@@ -147,35 +178,19 @@ internal sealed partial class FormPortCode
     private FormCodeUse? ValueUseOfAVariable(ExpressionNode node, SimpleNameExpressionNode name)
     {
         if (!_project.Valued.Value.Contains(name.IdentifierName) || !IsOfAClassWrittenAgain(node) || ClassOf(node) is not { } of
-            || _map.MemberOf(of, ValueMember) is not { } port || (port.Value is null && !port.IsRenamed)
-            || UseOf(ElementOf(node)) is var use && use == ObjectUse.Object)
+            || PortOfTheValue(of) is not { } port)
         {
             return null;
         }
 
-        if (port.Value is not null)
-        {
-            return ValueUse(node, name, name.IdentifierName, port, receiver: null, isKnown: true);
-        }
-
-        // what reads the value of a MultiPage gets its SelectedIndex, as it got its Value.
-        if (use == ObjectUse.Unknown)
-        {
-            return ModelOf(of)?.DefaultMember == port.RDFormsName ? null
-                : Use(name, name.IdentifierName, [], OfAnUnknownUse(
-                    new(FormCodeEffect.AnotherResult, "Renamed", $"{name.IdentifierName}.{port.LegacyName}", $"{name.IdentifierName}.{port.RDFormsName}"),
-                    name.IdentifierName));
-        }
-
-        var end = ElementOf(node).SourceLocation.Range.End;
-        return Use(name, name.IdentifierName, [new(node.SourceLocation.Uri, new SourceRange(end, end), "", $".{port.RDFormsName}")]);
+        return ValueUse(node, name, name.IdentifierName, port, receiver: null, isKnown: true);
     }
 
     // the names that the module declares as a class whose value, where the code names a variable of it alone, is another in RDForms.
     private IEnumerable<string> VariablesNamedForAValue()
         => _module.Syntax.WrittenDescendants().OfType<AsTypeExpressionNode>()
             .Where(type => TypeOf(type.TypeName, type.QualifierName) is { Kind: TypePortKind.Class, LegacyName: var name }
-                && _map.MemberOf(name, ValueMember) is { } port && (port.Value is not null || port.IsRenamed))
+                && PortOfTheValue(name) is not null)
             .Select(type => _parents[type] switch
             {
                 VariableDeclarationNode variable => variable.Name,
@@ -268,9 +283,11 @@ internal sealed partial class FormPortCode
                 new(FormCodeEffect.Fails, "ComputedName", $"{ControlsCollection}.{AddMethod}", string.Join(", ", progIds)));
         }
 
-        return IsControls(callee) && arguments is [var key] && TextOf(key) is { } control && _valued.ContainsKey(control) && UseOf(ElementOf(call)) != ObjectUse.Object
-            && MayBeControlsOfTheForm(callee)
-            ? ValueUse(call, call, control, _valued[control], OwnerOf(callee), IsOfControlsOfTheForm(callee))
+        // Controls.Item("Check1") is Controls("Check1").
+        var controls = callee is MemberAccessExpressionNode item && string.Equals(name, ItemMethod, StringComparison.OrdinalIgnoreCase)
+            && ReceiverOf(item) is { } indexed && IsControls(indexed) ? indexed : callee;
+        return IsControls(controls) && arguments is [var key] && TextOf(key) is { } control && _valued.ContainsKey(control) && MayBeControlsOfTheForm(controls)
+            ? ValueUse(call, call, control, _valued[control], OwnerOf(controls), IsOfControlsOfTheForm(controls))
             : null;
     }
 
