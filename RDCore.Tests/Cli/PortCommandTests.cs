@@ -248,7 +248,8 @@ public sealed class PortCommandTests
     }
 
     // two UserForms and a module that takes the controls of either: while one is left, a class of MSForms means MSForms' in the code that is not ported, a name
-    // alone too, which the reference to RDForms would give another meaning. The ported form's own file has RDForms' names at once, and the port of the last form makes each other RDForms'.
+    // alone too, which the reference to RDForms would give another meaning. The ported form's own file has RDForms' names at once, and the port of the last form
+    // makes the others RDForms'.
     [TestMethod]
     public async Task AClassOfMSForms_ChangesMeaning_WhenTheLastUserFormIsPorted()
     {
