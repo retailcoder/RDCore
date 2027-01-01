@@ -45,7 +45,7 @@ public sealed class FormPortCodeTests
     private static readonly Lazy<IReadOnlyList<Symbol>> Libraries = new(() => LibrariesOf(new RDCoreReference { Name = "MSForms" }));
 
     // what a project of UserForms sees, which has no VB: a class named alone is MSForms'.
-    private static readonly Lazy<IReadOnlyList<Symbol>> UserFormLibraries = new(() => LibrariesOf(SupportedLanguages.RDVBA, new RDCoreReference { Name = "MSForms" }));
+    internal static readonly Lazy<IReadOnlyList<Symbol>> UserFormLibraries = new(() => LibrariesOf(SupportedLanguages.RDVBA, new RDCoreReference { Name = "MSForms" }));
 
     private static IReadOnlyList<Symbol> LibrariesOf(params RDCoreReference[] references) => LibrariesOf(SupportedLanguages.VB6, references);
 
@@ -1635,6 +1635,11 @@ public sealed class FormPortCodeTests
         StringAssert.EndsWith(warning.Message, $" {renamed}.");
     }
 
+    // what the program prints is its text, whatever it says.
+    [TestMethod]
+    public async Task ARenamedHandlersName_ThatIsPrinted_Stands()
+        => Assert.AreEqual(string.Empty, await WarnedFor("Board", ("Board.frm", Board("Private Sub Check1_Click()", "Debug.Print \"Check1_Click\"; 1", "End Sub"))));
+
     [TestMethod]
     [DataRow("Dim f As Object | Set f = Board | f.Check1_Click", "Fails HandlerRenamed: f.Check1_Click")]
     [DataRow("Dim w As Widget | w.Check1_Click", "")]
@@ -1854,6 +1859,139 @@ public sealed class FormPortCodeTests
     {
         Assert.AreEqual(ported ?? code, await CodeAfterPort("ExampleView", "ExampleView.rdform", [ExampleView(code), Sheet1]));
         Assert.AreEqual(warned, await WarnedFor("ExampleView", [ExampleView(code), Sheet1]));
+    }
+
+    private static Companioned ClassModule(string name, string code) => ($"{name}.cls", Lines(
+        ["VERSION 1.0 CLASS", "BEGIN", "  MultiUse = -1  'True", "END", $"Attribute VB_Name = \"{name}\"", "Option Explicit", .. code.Split(" | ")]), default);
+
+    private const string KeyPress = "_KeyPress(ByVal KeyAscii As MSForms.ReturnInteger)";
+    private const string RDFormsKeyPress = "_KeyPress(KeyAscii As Integer)";
+
+    // the handlers of a control that a class module's variable holds, once no form of its library is left: the variable is RDForms', and they are written as
+    // the form's own are, in the module they are in.
+    [TestMethod]
+    [DataRow("Private Sub Box" + KeyPress + " | If Not Chr$(KeyAscii.Value) Like \"[0-9]\" Then KeyAscii.Value = 0 | End Sub",
+        "Private Sub Box" + RDFormsKeyPress + " | If Not Chr$(KeyAscii) Like \"[0-9]\" Then KeyAscii = 0 | End Sub", DisplayName = "a filter of keys")]
+    [DataRow("Private Sub Box_MouseUp" + MouseParameters + " | If Button = 1 Then Beep | End Sub",
+        "Private Sub Box_MouseUp" + RDFormsMouseParameters + " | If Button = 1 Then Beep | End Sub", DisplayName = "a mouse handler that reads no position")]
+    [DataRow("Public Event Moved(ByVal X As Single) | Private Sub Box_MouseMove" + MouseParameters + " | Debug.Print Y | RaiseEvent Moved(X) | End Sub",
+        "Public Event Moved(ByVal X As Single) | Private Sub Box_MouseMove" + RDFormsMouseParameters + " | Debug.Print Y * 0.75! | RaiseEvent Moved(X * 0.75!) | End Sub",
+        DisplayName = "a mouse handler that raises an event of the class")]
+    [DataRow("Private Sub Box_Change() | Beep | End Sub | Public Sub Run() | Box_Change | Me.Box_Change | End Sub",
+        "Private Sub Box_Changed() | Beep | End Sub | Public Sub Run() | Box_Changed | Me.Box_Changed | End Sub", DisplayName = "a Change, and its calls")]
+    public async Task AClassModulesHandlers_ArePorted_OnceNoFormOfTheLibraryIsLeft(string code, string ported)
+    {
+        const string held = "Public WithEvents Box As MSForms.TextBox | ";
+        IReadOnlyList<Companioned> files = [ExampleView("Public Sub Run() | End Sub"), ClassModule("Watcher", held + code),
+            ClassModule("Other", "Public Sub Box_Change() | End Sub | Public Sub Run() | Box_Change | End Sub")];
+
+        Assert.AreEqual(held.Replace("MSForms", "RDForms") + ported, await CodeAfterPort("ExampleView", "Watcher.cls", files, UserFormLibraries.Value));
+        Assert.AreEqual(string.Empty, await WarnedFor("ExampleView", files, UserFormLibraries.Value));
+        Assert.AreEqual("Public Sub Box_Change() | End Sub | Public Sub Run() | Box_Change | End Sub",
+            await CodeAfterPort("ExampleView", "Other.cls", files, UserFormLibraries.Value));
+    }
+
+    // two events of a control that are one of RDForms': the class gets the handler that calls both.
+    [TestMethod]
+    public async Task AClassModulesTwoHandlersOfOneEvent_AreCalledFromAHandlerTheClassGets()
+    {
+        const string code = "Public WithEvents Check As MSForms.CheckBox | Private Sub Check_Click() | Beep | End Sub | Private Sub Check_Change() | Beep | End Sub";
+        IReadOnlyList<Companioned> files = [ExampleView("Public Sub Run() | End Sub"), ClassModule("Watcher", code)];
+
+        Assert.AreEqual("Public WithEvents Check As RDForms.CheckBox | Private Sub Check_Click_Legacy() | Beep | End Sub | Private Sub Check_Change_Legacy() | Beep"
+            + " | End Sub | Private Sub Check_Changed() |     Check_Change_Legacy |     Check_Click_Legacy | End Sub",
+            await CodeAfterPort("ExampleView", "Watcher.cls", files, UserFormLibraries.Value));
+        Assert.AreEqual(string.Empty, await WarnedFor("ExampleView", files, UserFormLibraries.Value));
+    }
+
+    [TestMethod]
+    public async Task AClassModulesHandlersOfAVB6Control_ArePorted_OnceNoVB6FormIsLeft()
+    {
+        IReadOnlyList<Companioned> files = [("Board.frm", Board(), default), ClassModule("Watcher", "Public WithEvents Box As VB.TextBox | Private Sub Box_MouseMove"
+            + VB6MouseParameters + " | Debug.Print X | End Sub | Private Sub Box_Change() | Beep | End Sub | Private Sub Box_DblClick() | Beep | End Sub")];
+
+        Assert.AreEqual("Public WithEvents Box As RDForms.TextBox | Private Sub Box_MouseMove" + VB6MouseParameters + " | Debug.Print X * 15 | End Sub"
+            + " | Private Sub Box_Changed() | Beep | End Sub | Private Sub Box_DblClick(Cancel As Boolean) | Beep | End Sub",
+            await CodeAfterPort("Board", "Watcher.cls", files));
+        Assert.AreEqual(string.Empty, await WarnedFor("Board", files));
+    }
+
+    // a worksheet's control is MSForms' whatever is ported: the handler stays right for it.
+    [TestMethod]
+    public async Task AClassModulesHandlers_Stay_WhereTheVariableIsGivenAWorksheetsControl()
+    {
+        const string code = "Public WithEvents Box As MSForms.TextBox | Public Sub Fill() | Set Box = Sheet1.TextBox1 | End Sub | Private Sub Box" + KeyPress
+            + " | KeyAscii.Value = 0 | End Sub";
+        IReadOnlyList<Companioned> files = [ExampleView("Public Sub Run() | End Sub"), Sheet1, ClassModule("Watcher", code)];
+
+        Assert.AreEqual(code, await CodeAfterPort("ExampleView", "Watcher.cls", files, UserFormLibraries.Value));
+        Assert.AreEqual("Fails ClassOfAnother: Public WithEvents Box As MSForms.TextBox, OfAPortedFormOnly NeverRuns HandlerParameters: Private Sub Box" + KeyPress,
+            await WarnedFor("ExampleView", files, UserFormLibraries.Value));
+    }
+
+    // a procedure of another module that a handler gives its KeyAscii to takes the value, by reference, as the handler does.
+    [TestMethod]
+    [DataRow("Digits KeyAscii", "Public Sub Digits(ByVal key As MSForms.ReturnInteger) | If key.Value < 48 Then key.Value = 0 | End Sub",
+        "Public Sub Digits(key As Integer) | If key < 48 Then key = 0 | End Sub", DisplayName = "a filter")]
+    [DataRow("Digits limit:=48, key:=KeyAscii", "Public Sub Digits(ByRef key As MSForms.ReturnInteger, ByVal limit As Long) | If key < limit Then key = 0 | End Sub",
+        "Public Sub Digits(ByRef key As Integer, ByVal limit As Long) | If key < limit Then key = 0 | End Sub", DisplayName = "by name, and ByRef")]
+    [DataRow("If Not IsDigit(KeyAscii) Then KeyAscii = 0", "Public Function IsDigit(ByVal key As MSForms.ReturnInteger) As Boolean | IsDigit = key.Value > 47 | End Function",
+        "Public Function IsDigit(key As Integer) As Boolean | IsDigit = key > 47 | End Function", DisplayName = "a function, which gives its result")]
+    [DataRow("Digits KeyAscii", "Public Sub Digits(ByVal key As MSForms.ReturnInteger) | Deeper key | End Sub"
+        + " | Private Sub Deeper(ByVal key As MSForms.ReturnInteger) | key = 0 | End Sub",
+        "Public Sub Digits(key As Integer) | Deeper key | End Sub | Private Sub Deeper(key As Integer) | key = 0 | End Sub", DisplayName = "one that passes it on")]
+    public async Task AProcedureThatAHandlerGivesItsKeyTo_TakesTheValue(string call, string code, string ported)
+    {
+        var form = $"Private Sub TextBox1{KeyPress} | {call} | End Sub";
+        // while another UserForm is left, the handler alone calls it.
+        foreach (Companioned[] others in new Companioned[][] { [], [("Dialog.frm", UserForm(), default)] })
+        {
+            IReadOnlyList<Companioned> files = [ExampleView(form), Helpers(code), .. others];
+
+            Assert.AreEqual(ported, await CodeAfterPort("ExampleView", "Helpers.bas", files, UserFormLibraries.Value));
+            Assert.AreEqual(form.Replace(KeyPress, RDFormsKeyPress), await CodeAfterPort("ExampleView", "ExampleView.rdform", files, UserFormLibraries.Value));
+            Assert.AreEqual(string.Empty, await WarnedFor("ExampleView", files, UserFormLibraries.Value));
+        }
+    }
+
+    // what uses the object itself, or is given anything but a handler's parameter, keeps the object, and the handler that gives it stays with it.
+    [TestMethod]
+    [DataRow("Public Sub Digits(ByVal key As MSForms.ReturnInteger) | Debug.Print TypeName(key) | End Sub", DisplayName = "it uses the object")]
+    [DataRow("Public Sub Digits(ByVal key As MSForms.ReturnInteger) | key.Value = 0 | End Sub | Public Sub Run() | Digits Nothing | End Sub",
+        DisplayName = "the code gives it no object")]
+    [DataRow("Public Sub Digits(Optional ByVal key As MSForms.ReturnInteger) | key.Value = 0 | End Sub", DisplayName = "it can be left out")]
+    public async Task AProcedureThatNeedsTheObject_Stays_WithTheHandlerThatGivesIt(string code)
+    {
+        const string form = "Private Sub TextBox1" + KeyPress + " | Digits KeyAscii | End Sub";
+        IReadOnlyList<Companioned> files = [ExampleView(form), Helpers(code)];
+
+        Assert.AreEqual(code, await CodeAfterPort("ExampleView", "Helpers.bas", files, UserFormLibraries.Value));
+        Assert.AreEqual(form, await CodeAfterPort("ExampleView", "ExampleView.rdform", files, UserFormLibraries.Value));
+        Assert.AreEqual($"DoesNotCompile HandlerParameters: Private Sub TextBox1{KeyPress}, Fails Renamed: {code.Split(" | ")[0]}",
+            await WarnedFor("ExampleView", files, UserFormLibraries.Value));
+    }
+
+    // a member of an interface and what implements it are of one header, and so are an event and its handlers: all move, or none does.
+    [TestMethod]
+    [DataRow("key.Value = 0", "key = 0")]
+    [DataRow("Debug.Print TypeName(key)", null, DisplayName = "one that uses the object")]
+    public async Task AnInterfacesMember_AndAnEvent_MoveWithWhatImplementsAndHandlesThem(string statement, string? written)
+    {
+        const string taken = "(ByVal key As MSForms.ReturnInteger)";
+        const string view = "Private filter As IFilter | Private Sub TextBox1" + KeyPress + " | filter.Check KeyAscii | End Sub";
+        const string reader = "Implements IFilter | Public Event Pressed" + taken + " | Private Sub IFilter_Check" + taken + " | RaiseEvent Pressed(key) | End Sub";
+        IReadOnlyList<Companioned> files = [ExampleView(view), ClassModule("IFilter", $"Public Sub Check{taken} | End Sub"),
+            ClassModule("Silent", $"Implements IFilter | Private Sub IFilter_Check{taken} | key = 0 | End Sub"), ClassModule("Reader", reader),
+            ClassModule("Listener", $"Private WithEvents source As Reader | Private Sub source_Pressed{taken} | {statement} | End Sub")];
+        string Ported(string code) => written is null ? code : code.Replace(taken, "(key As Integer)").Replace(KeyPress, RDFormsKeyPress).Replace(statement, written);
+
+        Assert.AreEqual(Ported(view), await CodeAfterPort("ExampleView", "ExampleView.rdform", files, UserFormLibraries.Value));
+        foreach (var (file, source, _) in files.Skip(1))
+        {
+            Assert.AreEqual(Ported(string.Join(" | ", source.Split("\r\n").Skip(6).SkipLast(1))), await CodeAfterPort("ExampleView", file, files, UserFormLibraries.Value));
+        }
+
+        Assert.AreEqual(written is not null, (await WarnedFor("ExampleView", files, UserFormLibraries.Value)).Length == 0);
     }
 
     // a class module that holds a control may serve a form that is not ported too: its handlers stay, each with what the ported form's control needs.

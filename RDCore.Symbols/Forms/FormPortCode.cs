@@ -114,11 +114,14 @@ internal sealed partial class FormPortCode
 
     // what the module's code does with the parameters of its procedures.
     private readonly Lazy<IReadOnlyDictionary<SemanticId, DeclarationFact>> _parameters;
+
+    // every name the module writes, by its text.
+    private readonly Lazy<ILookup<string, SimpleNameExpressionNode>> _names;
     private readonly string[] _lines;
     private readonly Lazy<FormScale> _scale;
 
-    // the line ending of the form's file, which a procedure the port writes there ends its lines with.
-    private readonly string _newLine;
+    // the line ending of the module's file, or of the form's where its text is not known, which a procedure the port writes there ends its lines with.
+    private readonly Lazy<string> _newLine;
 
     // whether a map row's NeverRaisedWhen holds for the control of a name (a ListBox of MSForms whose MultiSelect is not 0 raises no Click): its handler
     // of that event never ran, and is renamed <name>_Legacy, called by nothing.
@@ -138,13 +141,14 @@ internal sealed partial class FormPortCode
 
     private FormPortCode(FormsPortMap map, ILookup<SemanticId, (VBClassModuleSymbol Class, Symbol Member)> described, RenameContext context,
         RenameModule module, Uri form, FormDescriptor? designer, string text, Lazy<FormScale> scale, Func<string, EventSuppression, bool> suppresses,
-        PortedProject project)
+        PortedProject project, Func<Uri, string?>? textOf)
     {
         _project = project;
         (_map, _described, _context, _module, _form, _designer, _scale, _suppresses) = (map, described, context, module, form, designer, scale, suppresses);
         _isForm = module.Module.AbsoluteUri == form.AbsoluteUri;
         _lines = _isForm && text.Length > 0 ? [.. text.Split('\n').Select(line => line.TrimEnd('\r'))] : [];
-        _newLine = text.Contains('\n') && !text.Contains("\r\n", StringComparison.Ordinal) ? "\n" : "\r\n";
+        _newLine = new(() => (_isForm ? null : textOf?.Invoke(module.Document)) is var own && (own ?? text) is var written && written.Contains('\n')
+            && !written.Contains("\r\n", StringComparison.Ordinal) ? "\n" : "\r\n");
         _ends = map.Members.Where(IsAnEnd).Select(member => member.LegacyName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _framedLines = new(FramedLines(), ReferenceEqualityComparer.Instance);
         // the end of a Line is ported where the form has one in a Frame: any other keeps its value.
@@ -156,17 +160,21 @@ internal sealed partial class FormPortCode
         // a module that writes none of the names is not analyzed.
         _bindings = new(() => NameOccurrences.BindingsOf(context, module));
         _parameters = new(() => NameOccurrences.ParametersOf(context, module));
+        _names = new(() => module.Syntax.WrittenDescendants().OfType<SimpleNameExpressionNode>()
+            .ToLookup(name => name.IdentifierName, StringComparer.OrdinalIgnoreCase));
         _held = new(() => [.. HeldObjects()]);
         _own = !_isForm && module.Designer is { } its
-            ? new FormPortCode(map, described, context, module, module.Module, its, string.Empty, scale, (_, _) => false, PortedProject.Mixed)
+            ? new FormPortCode(map, described, context, module, module.Module, its, string.Empty, scale, (_, _) => false, PortedProject.Mixed, textOf)
             : null;
     }
 
     // the uses in the order of the modules, and of the text of each. text is the form's file; designed, the scale its designer gives its controls. Code that
     // sets a scale makes the factor of a control's lengths unknown: they are not rewritten then. designer is null when the form's controls could not be read:
     // their names are not known. suppresses tells whether a map row's NeverRaisedWhen holds for the form's control of a name; none does where it is not given.
+    // textOf gives the text of another module by its document.
     public static IReadOnlyList<FormCodeUse> UsesOf(FormsPortMap map, Uri form, FormDescriptor? designer, string text, FormScale designed,
-        IReadOnlyList<ParsedModule> modules, WorkspaceComposition composition, Func<string, EventSuppression, bool>? suppresses = null)
+        IReadOnlyList<ParsedModule> modules, WorkspaceComposition composition, Func<string, EventSuppression, bool>? suppresses = null,
+        Func<Uri, string?>? textOf = null)
     {
         var context = new RenameContext(composition.Resolver, composition.ScopeTree,
             [.. modules.Select(module => new RenameModule(module.Uri, module.Parse.SyntaxTree!, string.Empty, module.Parse.Designer))]);
@@ -184,11 +192,11 @@ internal sealed partial class FormPortCode
             new(() => HasAFormInAnotherScale(map, form, context.Modules) ? FormScale.Other : scale.Value),
             new(() => readers.SelectMany(reader => reader.VariablesNamedForAValue()).ToHashSet(StringComparer.OrdinalIgnoreCase)));
         readers = [.. context.Modules.Select(module
-            => new FormPortCode(map, described, context, module, form, designer, text, scale, suppresses ?? ((_, _) => false), project)
+            => new FormPortCode(map, described, context, module, form, designer, text, scale, suppresses ?? ((_, _) => false), project, textOf)
             {
                 Trivia = modules.SelectMany(each => each.Parse.Trivia),
             })];
-        var moves = readers.FirstOrDefault(reader => reader._isForm)?.MovesOfHandlers(readers) ?? HandlerMoves.None;
+        var moves = readers.Any(reader => reader._isForm) ? MovesOfHandlers(readers) : HandlerMoves.None;
         var uses = readers.SelectMany(reader => reader.Uses(moves)).ToList();
         var order = context.Modules.Select(module => module.Document.AbsoluteUri).ToList();
         return [.. uses.DistinctBy(use => (use.Document.AbsoluteUri, use.Range, use.Written))
@@ -209,8 +217,9 @@ internal sealed partial class FormPortCode
                     yield return moved;
                     break;
 
-                // the declaration of a handler's parameter, which the handler's own use writes again or warns about.
-                case AsTypeExpressionNode type when _parents[type] is ParameterDeclarationNode declared && moves.Parameters.Contains(declared):
+                // the declaration of a handler's parameter, which the handler's own use writes again or warns about, or the port of its own form did.
+                case AsTypeExpressionNode type when _parents[type] is ParameterDeclarationNode declared && (moves.Parameters.Contains(declared)
+                    || (ValueTypeOf(declared) is not null && ProcedureOf(declared) is { } left && IsLeftByItsPort(left))):
                     break;
 
                 case AsTypeExpressionNode type when IsPortedType(type.TypeName, type.QualifierName, node):
@@ -303,8 +312,10 @@ internal sealed partial class FormPortCode
                     break;
 
                 // a handler the port renames, named by a string (CallByName Me, "Check1_Click"): what the string names is not known. In another module that has
-                // a procedure of that name, as every UserForm may have a UserForm_Initialize, it is taken for the module's own.
-                case LiteralExpressionNode { StaticValue: VBStringValue { Value: var named } } when moves.OldNames.ContainsKey(named) && (_isForm || !Declares(named)):
+                // a procedure of that name, as every UserForm may have a UserForm_Initialize, it is taken for the module's own. One that is printed names
+                // nothing.
+                case LiteralExpressionNode { StaticValue: VBStringValue { Value: var named } } when moves.OldNames.ContainsKey(named)
+                    && _parents[node] is not PrintOutputItemNode && (NewNameOf(named, moves) is not null || !Declares(named)):
                     yield return Use(node, $"\"{named}\"", [], Renamed(named, moves));
                     break;
 

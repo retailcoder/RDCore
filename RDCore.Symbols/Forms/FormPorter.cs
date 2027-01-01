@@ -30,8 +30,10 @@ namespace RDCore.Symbols;
 /// <param name="CompanionProblem">Why the reader of the <c>.frx</c> did not read it (<see cref="FormDesigner.ReadCompanion"/>), a link to another machine
 /// among the reasons; <see langword="null"/> when it was read, and when there is none to read.</param>
 /// <param name="AnsiCodePage">The code page the texts in a VB6 form's <c>.frx</c> are in: the environment's (<c>Environment.AnsiCodePage</c>).</param>
+/// <param name="TextOf">The text of another module of the project, by its document: a handler the port writes in it ends its lines as they do.
+/// <see langword="null"/>, or a result of it, when the text is not known: the lines end as the form's.</param>
 public sealed record FormPortRequest(Uri Module, Uri Form, string Text, bool Unsaved, Func<Uri, bool> Exists, byte[]? Companion,
-    Exception? CompanionProblem, int AnsiCodePage = ModuleFileText.DefaultAnsiCodePage);
+    Exception? CompanionProblem, int AnsiCodePage = ModuleFileText.DefaultAnsiCodePage, Func<Uri, string?>? TextOf = null);
 
 /// <summary>
 /// What a port of a form to RDForms makes: the edit that does it, and what it reports. A port that is refused makes an empty edit and a
@@ -232,7 +234,7 @@ public static class FormPorter
 
         var map = kind == FormDesignerKind.MSForms ? FormsPortMap.MSForms : FormsPortMap.VB6;
         var uses = FormPortCode.UsesOf(map, request.Module, module.Parse.Designer, request.Text, ScaleOf(form), modules, composition,
-            SuppressionsOf(form));
+            SuppressionsOf(form), request.TextOf);
         var code = FormCodeEdits.Of(uses.SelectMany(use => use.Edits));
         var own = code.GetValueOrDefault(request.Form.AbsoluteUri) ?? [];
 

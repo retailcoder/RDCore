@@ -292,6 +292,63 @@ public sealed class PortCommandTests
         Assert.AreEqual(Done(ported: 2, forms: 2, warnings: 2 * ExampleViewWarnings), written[^1].Text, string.Join(" || ", written));
     }
 
+    // two UserForms whose handlers give their key to one procedure: the port of the first leaves its handler with the procedure, which the second one calls too.
+    [TestMethod]
+    public async Task AProcedureThatTwoFormsGiveTheirKeyTo_AndTheirHandlers_ArePorted_WithTheLastForm()
+    {
+        var frm = UnattendedRunTests.ExampleView("Private Sub TextBox1_KeyPress(ByVal KeyAscii As MSForms.ReturnInteger)\r\n    Digits KeyAscii\r\nEnd Sub\r\n").Source;
+        var fileSystem = Files((".rdproj", Project("\"ExampleView.frm\", \"Second.frm\", \"Main.bas\"").Replace("\"VB\"", "\"MSForms\"")),
+            ("ExampleView.frm", frm), ("Second.frm", frm.Replace("ExampleView", "Second", StringComparison.Ordinal)),
+            ("Main.bas", "Attribute VB_Name = \"Main\"\r\nPublic Sub Digits(ByVal key As MSForms.ReturnInteger)\r\n    key.Value = 0\r\nEnd Sub\r\n"));
+        fileSystem.AddFile(Path.Combine(Root, "ExampleView.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+        fileSystem.AddFile(Path.Combine(Root, "Second.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+
+        var (_, written) = await WrittenByPortAsync(fileSystem, string.Empty);
+
+        StringAssert.Contains(fileSystem.File.ReadAllText(Path.Combine(Root, "Main.bas")), "Digits(key As Integer)\r\n    key = 0\r\n");
+        foreach (var form in new[] { "ExampleView.rdform", "Second.rdform" })
+        {
+            StringAssert.Contains(fileSystem.File.ReadAllText(Path.Combine(Root, form)), "Private Sub TextBox1_KeyPress(KeyAscii As Integer)\r\n    Digits KeyAscii\r\n");
+        }
+
+        Assert.AreEqual(Done(ported: 2, forms: 2, warnings: 2 * ExampleViewWarnings), written[^1].Text, string.Join(" || ", written));
+    }
+
+    // the ports of the other forms have nothing to add to what a form's own port says of a handler it leaves.
+    [TestMethod]
+    public async Task AHandlerThatItsFormsPortLeaves_HasOneWarning_WhateverIsPortedAfter()
+    {
+        var plain = UnattendedRunTests.ExampleView().Source;
+        var frm = UnattendedRunTests.ExampleView(
+            "Private Sub TextBox1_KeyPress(ByVal KeyAscii As MSForms.ReturnInteger)\r\n    Debug.Print TypeName(KeyAscii)\r\nEnd Sub\r\n").Source;
+        var fileSystem = Files((".rdproj", Project("\"ExampleView.frm\", \"Second.frm\", \"Third.frm\"").Replace("\"VB\"", "\"MSForms\"")),
+            ("ExampleView.frm", frm), ("Second.frm", plain.Replace("ExampleView", "Second", StringComparison.Ordinal)),
+            ("Third.frm", plain.Replace("ExampleView", "Third", StringComparison.Ordinal)));
+        foreach (var companion in new[] { "ExampleView.frx", "Second.frx", "Third.frx" })
+        {
+            fileSystem.AddFile(Path.Combine(Root, companion), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+        }
+
+        var (_, written) = await WrittenByPortAsync(fileSystem, string.Empty);
+
+        Assert.AreEqual(Done(ported: 3, forms: 3, warnings: 1 + (3 * ExampleViewWarnings)), written[^1].Text, string.Join(" || ", written));
+    }
+
+    [TestMethod]
+    public async Task AHandlerThatAClassGets_EndsItsLines_AsTheClassesFileDoes()
+    {
+        const string watcher = "Attribute VB_Name = \"Watcher\"\nPublic WithEvents Check As MSForms.CheckBox\nPrivate Sub Check_Click()\nEnd Sub\n"
+            + "Private Sub Check_Change()\nEnd Sub\n";
+        var fileSystem = Files((".rdproj", Project("\"ExampleView.frm\", \"Watcher.cls\"").Replace("\"VB\"", "\"MSForms\"")),
+            ("ExampleView.frm", UnattendedRunTests.ExampleView().Source), ("Watcher.cls", watcher));
+        fileSystem.AddFile(Path.Combine(Root, "ExampleView.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+
+        await WrittenByPortAsync(fileSystem, "ExampleView.frm");
+
+        StringAssert.EndsWith(fileSystem.File.ReadAllText(Path.Combine(Root, "Watcher.cls")),
+            "End Sub\nPrivate Sub Check_Changed()\n    Check_Change_Legacy\n    Check_Click_Legacy\nEnd Sub\n");
+    }
+
     // a UserForm's controls are in its .frx: without it the form is ported with none, and one warning says so, which does as it says.
     [TestMethod]
     [DataRow(true, false, DisplayName = "one form")]

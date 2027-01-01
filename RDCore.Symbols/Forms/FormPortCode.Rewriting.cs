@@ -408,6 +408,7 @@ internal sealed partial class FormPortCode
     {
         CallStatementNode call when ReferenceEquals(call.Callee, node) => call.Arguments,
         IndexExpressionNode call when ReferenceEquals(call.Callee, node) => call.Arguments,
+        KeywordStatementNode raise when RaisedBy(raise) is var (raised, given) && ReferenceEquals(raised, node) => given,
         _ => null,
     };
 
@@ -576,6 +577,7 @@ internal sealed partial class FormPortCode
         {
             VBProcedureMemberSymbol procedure => procedure.Parameters,
             VBReturningMemberSymbol returning => returning.Parameters,
+            VBEventMemberSymbol raised => raised.Parameters,
             _ => [],
         }).Where(parameter => !parameter.IsImplicitMe);
 
