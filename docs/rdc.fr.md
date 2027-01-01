@@ -332,8 +332,8 @@ End Sub
 Deux gestionnaires qui aboutissent au même événement sont gardés tous deux de la même façon, et appelés d'un seul gestionnaire, dans l'ordre où la
 bibliothèque du formulaire les déclenchait : Change avant Click, et BeforeUpdate avant Exit, qui n'est pas appelé une fois `Cancel` à True. Le
 `ByVal Cancel As MSForms.ReturnBoolean` d'un UserForm devient `Cancel As Boolean`. Le gestionnaire Click d'une ListBox d'un UserForm dont le `MultiSelect`
-n'est pas 0 est gardé de la même façon, sous son nom suivi de `_Legacy`, et rien ne l'appelle : MS-VBA ne le déclenche jamais. Le gestionnaire Click d'une ListBox
-de VB6 garde son nom, car RDForms déclenche Click pour une ListBox comme VB6 le fait.
+n'est pas 0 est gardé de la même façon, sous son nom suivi de `_Legacy`, et rien ne l'appelle : MS-VBA ne le déclenche jamais. Le gestionnaire Click d'une
+ListBox de VB6 garde son nom, car RDForms déclenche Click pour une ListBox comme VB6 le fait.
 
 Les gestionnaires des événements propres d'un formulaire RDForms commencent par `Form_`. Le portage renomme les gestionnaires d'un UserForm pour les événements
 que RDForms déclenche, sauf celui de `Scroll`, avec chacun de leurs appels : `UserForm_Initialize` devient `Form_Initialize`, et
