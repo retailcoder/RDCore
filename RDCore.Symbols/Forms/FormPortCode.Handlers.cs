@@ -452,8 +452,7 @@ internal sealed partial class FormPortCode
             .Append((Name: _designer?.Class.Name ?? string.Empty, Class: _designer?.Class.Name ?? string.Empty, IsArray: false, IsForm: true));
 
     // the WithEvents variables that hold objects of RDForms once the form is ported, each with the class the map has for it, and whether its class is RDForms'
-    // then. They all are once no form of the library is left. While one is, those are that the port declares so in the form's module, and in another module
-    // the program may give one a control of either form.
+    // then. In another module, while a form of the library is left, the program may give one a control of either form.
     private IEnumerable<(string Name, string Class, bool IsRDForms)> HeldObjects()
     {
         foreach (var variable in _module.Syntax.WrittenDescendants().OfType<VariableDeclarationNode>().Where(variable => variable.IsWithEvents))
@@ -461,7 +460,7 @@ internal sealed partial class FormPortCode
             if (variable.Children.OfType<AsTypeExpressionNode>().FirstOrDefault() is { } type && IsPortedType(type.TypeName, type.QualifierName, type)
                 && TypeOf(type.TypeName, type.QualifierName) is { Kind: TypePortKind.Class } port)
             {
-                var isRDForms = _project.IsWhole || BecomesRDForms(type, port, type.QualifierName);
+                var isRDForms = IsOfRDForms;
                 if (isRDForms || !_isForm)
                 {
                     yield return (variable.Name, Qualified(port.LegacyName, port.LegacyLibrary == _map.Library ? null : port.LegacyLibrary), isRDForms);

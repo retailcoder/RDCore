@@ -722,29 +722,11 @@ internal sealed partial class FormPortCode
         };
     }
 
-    // whether a class of the library means RDForms' where it is written, once the form is ported: the one answer for the class, and for what is declared as it
-    // (IsWrittenAgain), whichever form is ported first. A declaration does but where the code shows another library's object, and a TypeOf where its object is
-    // known to be a form's. While another form of the library is left, only the ported form's module has RDForms' classes: each of a VB6 form's, one of MSForms
-    // that is named alone, which the reference to RDForms gives another meaning, and one that is written for objects of the form alone. DataObject is of no form.
-    private bool BecomesRDForms(SyntaxNode written, TypePort type, string? library)
-        => !IsADataObject(type) && (_project.IsWhole || _isForm) && !IsShownToBeAnothers(written) && _parents[written] switch
-        {
-            TypeOfIsExpressionNode { Operand: var tested } => IsKnownToBeOfAForm(tested),
-            _ when _project.IsWhole || _map.Library == FormsPortMap.VB6.Library || IsRightAsItIs(type, library) => true,
-            VariableDeclarationNode variable => DeclaredBy(variable) is { } symbol && IsGivenTheFormsObjects(variable.Name, symbol, ProcedureOf(variable)),
-            ParameterDeclarationNode parameter => ProcedureOf(parameter) is { } procedure
-                && ParametersOf(NameOccurrences.DeclaredBy(_context, _module, procedure)).FirstOrDefault(declared
-                    => string.Equals(declared.Name, parameter.Name, StringComparison.OrdinalIgnoreCase)) is { } symbol
-                && IsGivenTheFormsObjects(parameter.Name, symbol, procedure),
-            _ => false,
-        };
-
-    // the class's name in RDForms. An enumeration keeps its name: RDForms' would say that the values are the new ones.
+    // the type's name in RDForms, where the names of the library are RDForms'.
     private IReadOnlyList<FormCodeEdit>? TypeEdits(SyntaxNode written, string name, string? library)
-        => TypeOf(name, library) is { Kind: TypePortKind.Class } type && !IsRightAsItIs(type, library) && BecomesRDForms(written, type, library)
-            && TypeRange(written) is { } range
-                ? [new(written.SourceLocation.Uri, range, "", "", type.RDFormsName)]
-                : null;
+        => IsOfRDForms && TypeOf(name, library) is { Kind: TypePortKind.Class or TypePortKind.Enum } type && TypeRange(written) is { } range
+            ? [new(written.SourceLocation.Uri, range, "", "", type.RDFormsName)]
+            : null;
 
     // where a class's name is written, with its library where that is written before it; none where the parser does not say.
     private static SourceRange? TypeRange(SyntaxNode written) => written switch

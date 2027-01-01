@@ -55,6 +55,12 @@ public sealed record FormPort(WorkspaceEdit Edit, RefactorNotice? Refusal, IRead
     /// </summary>
     public bool IsRefused => Refusal is not null;
 
+    /// <summary>
+    /// The library of the form, where nothing of the project uses it any more once the edit is made: <c>MSForms</c>, when no other UserForm is left and no code
+    /// names it. The project needs no reference to it then. <see langword="null"/> otherwise, and for a Visual Basic 6.0 form.
+    /// </summary>
+    public string? UnusedLibrary { get; init; }
+
     // what this port says of the code it read, where that is before the edit is made: nothing, or a warning.
     internal IReadOnlyList<(Uri Document, SourcePosition Start, FormCodeWarning? Warning)> Judged { get; init; } = [];
 
@@ -78,8 +84,7 @@ public sealed record FormPort(WorkspaceEdit Edit, RefactorNotice? Refusal, IRead
         // what an object of this form's module is, this port knows better: it has its own finding where it does not.
         var isJudgedAgain = Renamed(place.Uri) != place.Uri && finding.Code.EndsWith(FormCodeWarning.UnknownObject, StringComparison.Ordinal);
         var isSettled = Judged.Any(use => use.Start == place.Range.Start && use.Document.AbsoluteUri == place.Uri.AbsoluteUri
-            && (use.Warning is not { } warning || (warning.Code == finding.Code ? warning.Message != finding.Message
-                : FormCodeWarning.SaysWhyAClassStays(warning.Code) && FormCodeWarning.SaysWhyAClassStays(finding.Code))));
+            && (use.Warning is not { } warning || (warning.Code == finding.Code && warning.Message != finding.Message)));
         return isJudgedAgain || isSettled || EditsOf(place.Uri).Any(edit => RangeOf(edit).Intersects(place.Range))
             ? null
             : finding with { Location = LocationAfter(place) };
@@ -235,7 +240,7 @@ public static class FormPorter
 
         var map = kind == FormDesignerKind.MSForms ? FormsPortMap.MSForms : FormsPortMap.VB6;
         var uses = FormPortCode.UsesOf(map, request.Module, module.Parse.Designer, request.Text, ScaleOf(form), modules, composition,
-            SuppressionsOf(form), request.TextOf);
+            SuppressionsOf(form), request.TextOf, out var isUnnamed);
         var code = FormCodeEdits.Of(uses.SelectMany(use => use.Edits));
         var own = code.GetValueOrDefault(request.Form.AbsoluteUri) ?? [];
 
@@ -281,6 +286,7 @@ public static class FormPorter
         // a warning is of the file as the port leaves it: the .frm is gone.
         var port = new FormPort(new WorkspaceEdit { DocumentChanges = new Container<WorkspaceEditDocumentChange>(changes) }, null, notices, notes)
         {
+            UnusedLibrary = isUnnamed ? map.Library : null,
             Judged = [.. uses.Select(use => (use.Document, use.Range.Start, use.Warning))],
         };
         notices.AddRange(uses.Where(use => use.Warning is not null).Select(use => new RefactorNotice

@@ -176,7 +176,7 @@ internal sealed partial class FormPortCode
             : effect == FormCodeEffect.AnotherResult && TypeOf(name, library) is { Orientation: { } orientation } bar
             ? Use(node, Qualified(name, library), [], new(effect, "ScrollBarClass", Qualified(name, library), bar.RDFormsName, orientation.ToString("D")))
             : TypeEdits(node, name, library) is { } edits
-            ? Use(node, Qualified(name, library), edits)
+            ? Use(node, Qualified(name, library), edits, IsMadeByNew(node) ? TypeWarning(node, name, library, effect) : null)
             : Use(node, Qualified(name, library), [], TypeWarning(node, name, library, effect));
     }
 
@@ -184,8 +184,7 @@ internal sealed partial class FormPortCode
     // is written after its library.
     private FormCodeUse? KeptClassUse(SyntaxNode node, string name, string? library, FormCodeEffect effect, bool isOfItsOwnForm)
     {
-        if (library is not null || _map.Library == FormsPortMap.VB6.Library || TypeOf(name, library) is not { Kind: TypePortKind.Class } type
-            || (_project.IsWhole || _isForm ? IsADataObject(type) || BecomesRDForms(node, type, library) : false)
+        if (IsOfRDForms || library is not null || _map.Library == FormsPortMap.VB6.Library || TypeOf(name, library) is not { Kind: TypePortKind.Class }
             || !RDFormsLibraries.Instance.TryGet(RDFormsLibraries.RDForms, out var description)
             || !description.Classes.Any(declared => string.Equals(declared.Name, name, StringComparison.OrdinalIgnoreCase))
             || _context.Resolver.ResolveType(name, ScopeKind.Local, ScopeOf(node)).Symbol is not { } found || !IsOfLibrary(found))
@@ -206,13 +205,12 @@ internal sealed partial class FormPortCode
             // a parameter of a control's handler, where the .frx that names the controls is missing.
             { Kind: TypePortKind.Parameter } when _designer is { IsMissingState: true } => null,
             { Kind: TypePortKind.Parameter } value => new(FormCodeEffect.Fails, "Renamed", written, value.RDFormsName),
-            { Kind: TypePortKind.Class } type when !IsADataObject(type) && (node is AsTypeExpressionNode { AsAutoObject: true } || _parents[node] is NewExpressionNode
-                || (type.RDFormsName == $"{RDFormsLibraries.RDForms}.Font" && IsShownToBeAnothers(node)))
-                => new(effect, "NotMadeByNew", type.RDFormsName),
+            { Kind: TypePortKind.Class } type when IsOfRDForms && IsADataObject(type) => new(effect, "DataObjectMadeByNew", type.RDFormsName),
+            { Kind: TypePortKind.Class } type when !IsADataObject(type) && IsMadeByNew(node) => new(effect, "NotMadeByNew", type.RDFormsName),
             { Kind: TypePortKind.Class } type when !IsRightAsItIs(type, library)
-                => new(effect, type.RDFormsName == ComponentClasses.Form.TypeName ? "ClassOfTheForm" : IsShownToBeAnothers(node) ? "ClassOfAnother"
-                    : _project.IsWhole ? "ClassNotKnown"
+                => new(effect, type.RDFormsName == ComponentClasses.Form.TypeName ? "ClassOfTheForm"
                     : effect == FormCodeEffect.Fails ? "ClassNotPorted" : "ClassOfAControl", written, type.RDFormsName),
+            null when IsOfRDForms && IsTheLibrary(library) => NotOfRDForms(name, effect),
             _ => null,
         };
     }

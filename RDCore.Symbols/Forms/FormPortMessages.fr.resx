@@ -123,14 +123,17 @@
   <data name="ClassNotPorted" xml:space="preserve">
     <value>{0} reste, car un autre formulaire du projet n'est pas encore porté, et la variable peut contenir un de ses contrôles. Pour un contrôle du formulaire porté, écrivez {1}.</value>
   </data>
-  <data name="ClassOfAnother" xml:space="preserve">
-    <value>{0} reste, car le code y met un objet que RDForms ne crée pas, comme un contrôle d'une feuille de calcul. Pour un contrôle du formulaire porté, écrivez {1}.</value>
-  </data>
-  <data name="ClassNotKnown" xml:space="preserve">
-    <value>{0} reste, car le portage ne peut pas savoir quel objet ce test examine. Le test est False pour un contrôle d'un formulaire RDForms. Pour l'un d'eux, écrivez {1}, qui est False pour un contrôle d'une feuille de calcul.</value>
+  <data name="NotOfRDForms" xml:space="preserve">
+    <value>RDForms n'a pas de {0}. Écrivez la ligne autrement.</value>
   </data>
   <data name="NotMadeByNew" xml:space="preserve">
     <value>Le code ne peut pas créer un {0} avec New. Réglez plutôt les membres du Font qu'a un contrôle, comme son Name et son Size.</value>
+  </data>
+  <data name="DataObjectMadeByNew" xml:space="preserve">
+    <value>Le code ne peut pas créer un {0} avec New. Pour le texte du presse-papiers, appelez plutôt SetText et GetText du Clipboard de RDForms.</value>
+  </data>
+  <data name="ConnectedEvents" xml:space="preserve">
+    <value>{0} relie les événements d'un contrôle par l'identificateur d'une interface, que les contrôles de RDForms n'ont pas. Déclarez plutôt une variable WithEvents pour chaque contrôle.</value>
   </data>
   <data name="NameOfTheLibrary" xml:space="preserve">
     <value>{0} est la classe de RDForms une fois qu'un formulaire est porté, et ce code utilise celle de {1}. Écrivez {1}.{0}. Si le projet a autre chose qui s'appelle {1}, renommez-le d'abord.</value>
