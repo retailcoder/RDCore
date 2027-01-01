@@ -254,6 +254,22 @@ internal sealed class DesignerCode(RenameService rename, IWorkspaceProjects proj
         return relative != "." && (relative.Split('/', '\\').Any(segment => segment.StartsWith('.')) || ProjectFilePaths.LeavesTheMachine(fileSystem, root, relative));
     }
 
+    // whether a project of the workspace could have the form, and none has it. Asked with the picture, it reads the projects as they are and composes nothing.
+    public bool IsOutsideProject(Uri? document)
+    {
+        if (PathOf(document) is not { } path)
+        {
+            return false;
+        }
+
+        var module = fileSystem.Path.ChangeExtension(path, ProjectModuleKinds.RDFormsModuleExtension);
+        var folder = fileSystem.Path.GetDirectoryName(module) ?? string.Empty;
+        return projects.ClosestTo(folder) is { } closest && !IsLeftOut(closest.Root, folder) && language().IsModuleFile(module)
+            && ProjectFilePaths.FileOf(fileSystem, closest.Root, fileSystem.Path.GetRelativePath(closest.Root, module), out _) is not null
+            && !projects.Projects.Any(project => project.Project.ProjectInfo.Modules.Any(each => string.Equals(
+                fileSystem.Path.GetFullPath(fileSystem.Path.Combine(project.Root, each.RelativeUri)), fileSystem.Path.GetFullPath(module), StringComparison.OrdinalIgnoreCase)));
+    }
+
     // ---- the module ----
 
     private async Task<FormCode> CodeOfAsync(Uri? uri, string text, CancellationToken token)
@@ -277,7 +293,7 @@ internal sealed class DesignerCode(RenameService rename, IWorkspaceProjects proj
     private static string? PathOf(Uri? uri) => uri is { IsAbsoluteUri: true, IsFile: true } ? DocumentUri.From(uri).GetFileSystemPath() : null;
 
     private static IReadOnlyList<DesignEvent>? EventsIn(string text, DesignerControlName? control)
-        => FormDesign.EventsOf(text, control is null ? null : new DesignControl(control.Name, control.Index), CultureInfo.CurrentUICulture);
+        => FormDesign.EventsOf(text, control is null ? null : DesignerRequests.Named(control), CultureInfo.CurrentUICulture);
 
     // the members of the form's class as it compiles (MS-VBAL §3.4): one that is only in branches of #If blocks that are not live is none of them.
     private static IReadOnlyList<VBTypeMemberSymbol> MembersOf(RenameWorkspace.ProjectPart part, RenameWorkspace.DocumentModule module, VBClassModuleSymbol form)

@@ -217,7 +217,9 @@ public sealed class DesignerCodeTests
     // a module with the handlers of all of a class's events, as each is written: each is then the one its event calls.
     private async Task AssertEachIsCalledAsync(string? className, int? index)
     {
-        var xaml = className is null ? Xaml() : Xaml($"{className} Name=\"It\"{(index is null ? string.Empty : $" Index=\"{index}\"")}");
+        // the format 2026.1: a form of an earlier one has no panel.
+        var xaml = (className is null ? Xaml() : Xaml($"{className} Name=\"It\"{(index is null ? string.Empty : $" Index=\"{index}\"")}"))
+            .Replace($"{FormXaml.Namespace}\" FormatVersion=\"2\"", $"{FormXaml.Namespace2026_1}\"", StringComparison.Ordinal);
         var control = className is null ? null : Control("It", index);
         Module("Board.rdform", Header, xaml);
         // as an editor has it: the workspace is composed once for each text of the module.
@@ -510,6 +512,32 @@ public sealed class DesignerCodeTests
 
         Assert.AreEqual(DesignerMessages.ClientCannotRename, (await RenameAsync(null, "Panel")).Problem);
         Assert.IsNull((await RenameAsync(Control("Text1"), "Title")).Problem);
+    }
+
+    // ---- a form that no project has ----
+
+    [TestMethod]
+    [DataRow("Board.rdform", "Board.xaml", true, DisplayName = "no project has it")]
+    [DataRow("Board.rdform", "board.XAML", true, DisplayName = "in another case")]
+    [DataRow("Listed.rdform", "Listed.xaml", false, DisplayName = "the project has it")]
+    [DataRow("Shared.rdform", "Shared.xaml", false, DisplayName = "another project has it")]
+    [DataRow("Other.txt", "Other.xaml", false, DisplayName = "no form is beside it")]
+    [DataRow(".git/Board.rdform", ".git/Board.xaml", false, DisplayName = "a folder that is left out")]
+    [DataRow("../elsewhere/Board.rdform", "../elsewhere/Board.xaml", false, DisplayName = "no project is around it")]
+    public void AForm_IsOutsideTheProjects_WhereOneCouldHaveIt(string module, string document, bool expected)
+    {
+        _files.AddFile(Path.GetFullPath(Path.Combine(Root, module)), new MockFileData(string.Empty));
+        _files.AddFile(Path.GetFullPath(Path.Combine(Root, document)), new MockFileData(string.Empty));
+        if (document == "board.XAML")
+        {
+            _files.AddFile(Path.Combine(Root, "board.rdform"), new MockFileData(string.Empty));
+        }
+
+        _projects.Projects.Returns([
+            new WorkspaceProject(Root, new ProjectFile(Root, new RDCoreProject { Name = "Game", Modules = [new RDCoreModule { RelativeUri = "listed.rdform" }] })),
+            new WorkspaceProject(OtherRoot, new ProjectFile(OtherRoot, new RDCoreProject { Name = "Shared", Modules = [new RDCoreModule { RelativeUri = "../rdcore-designer-ws/Shared.rdform" }] }))]);
+
+        Assert.AreEqual(expected, _sut.IsOutsideProject(new Uri(Path.GetFullPath(Path.Combine(Root, document)))));
     }
 
     // ---- a new form ----
