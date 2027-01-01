@@ -89,7 +89,11 @@ public sealed class ChildrenStartBeforeDiscoveryTests
         {
             _order.Add("discovery begins");
             duringDiscovery();
-            yield return new ExtensionInfo { Title = "Some.Extension", Name = "Some.Extension.exe" };
+            yield return new ExtensionInfo
+            {
+                Name = "Some.Extension.exe", Title = "Some.Extension", Version = new Version(1, 0), Publisher = "", PublisherWebUrl = "", Description = "",
+                FileHash = "", Capabilities = [],
+            };
             _order.Add("discovery ends");
         }
 
