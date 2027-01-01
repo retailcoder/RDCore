@@ -35,6 +35,28 @@ internal static class RDFormsValues
         _ => VariantOf(value),
     };
 
+    // what a program gives the ItemsSource of a ListBox or a ComboBox: an array of one dimension, a row for each element, or of two, the rows, then the cells of
+    // each, whatever its bounds and the type of its elements. The window refuses any other value.
+    public static FormValue RowsOf(object? value)
+    {
+        if (value is not Array { Rank: 1 or 2 } array)
+        {
+            return VariantOf(value);
+        }
+
+        var (isTable, row0) = (array.Rank == 2, array.GetLowerBound(0));
+        var rows = new FormValue[array.GetLength(0), isTable ? array.GetLength(1) : 1];
+        for (var row = 0; row < rows.GetLength(0); row++)
+        {
+            for (var column = 0; column < rows.GetLength(1); column++)
+            {
+                rows[row, column] = VariantOf(isTable ? array.GetValue(row0 + row, array.GetLowerBound(1) + column) : array.GetValue(row0 + row));
+            }
+        }
+
+        return FormValue.FromObject(rows);
+    }
+
     public static string TextOf(object? value, ILetCoercion coercion) => (string)LetCoerced(value, VBStringType.TypeInfo, coercion);
 
     public static float SingleOf(object? value, ILetCoercion coercion) => (float)LetCoerced(value, VBSingleType.TypeInfo, coercion);
@@ -182,6 +204,7 @@ internal static class RDFormsValues
             ComponentInstance component => form.HandleOf(component),
             ItemCollection items => form.Items.HandleOf(items),
             ComponentItem item => form.Items.HandleOf(source, item),
+            FormValue[,] cells => RowsOf(cells, form, source),
             // a DataGrid's ItemsSource: a copy of the program's rows.
             Array rows => rows,
             null => Nothing,
@@ -189,6 +212,21 @@ internal static class RDFormsValues
         },
         _ => null,
     };
+
+    // the rows of a ListBox or a ComboBox, as an array of Variants.
+    private static object?[,] RowsOf(FormValue[,] cells, RDFormsForm form, ComponentInstance source)
+    {
+        var rows = new object?[cells.GetLength(0), cells.GetLength(1)];
+        for (var row = 0; row < rows.GetLength(0); row++)
+        {
+            for (var column = 0; column < rows.GetLength(1); column++)
+            {
+                rows[row, column] = ToNeutral(cells[row, column], form, source);
+            }
+        }
+
+        return rows;
+    }
 
     // what a handler left in an argument, as the kind the event raised it with: an argument it cannot hold is left as it was raised.
     public static FormValue FromNeutral(object? value, FormValue raised, ILetCoercion coercion)
