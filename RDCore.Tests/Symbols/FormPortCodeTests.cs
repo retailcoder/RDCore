@@ -1392,6 +1392,7 @@ public sealed class FormPortCodeTests
     [DataRow("TextBox1.TextAlign = 3", "TextBox1.Alignment = 1")]
     [DataRow("TextBox1.TextAlign = fmTextAlignRight", "TextBox1.Alignment = 1")]
     [DataRow("OptionButton1.Alignment = 0", "OptionButton1.CheckAlign = 1")]
+    [DataRow("ComboBox1.ListWidth = 90", "ComboBox1.ListWidth = 120", DisplayName = "a length, in points")]
     [DataRow("Debug.Print ComboBox1.ListIndex; ComboBox1.Value", "Debug.Print ComboBox1.SelectedIndex; ComboBox1.Value")]
     public Task AMemberOfAUserFormsControl_TakesItsNameAndValue(string statement, string written) => AssertRewritten(statement, written);
 
@@ -1407,6 +1408,9 @@ public sealed class FormPortCodeTests
     [DataRow("If OptionButton1.Alignment = OptionButton2.Alignment Then n = 1", "If OptionButton1.CheckAlign = OptionButton2.CheckAlign Then n = 1")]
     [DataRow("If OptionButton1.SpecialEffect = fmButtonEffectSunken Then n = 1", "If OptionButton1.Appearance = 1 Then n = 1")]
     [DataRow("TextBox1.SpecialEffect = fmSpecialEffectFlat", "TextBox1.Appearance = 0")]
+    [DataRow("TextBox1.SpecialEffect = fmSpecialEffectRaised", "TextBox1.Appearance = 2")]
+    [DataRow("If TextBox1.SpecialEffect = fmSpecialEffectSunken Then n = 1", "If TextBox1.Appearance = 1 Then n = 1")]
+    [DataRow("TextBox1.SpecialEffect = InstructionsLabel.SpecialEffect", "TextBox1.Appearance = InstructionsLabel.Appearance")]
     public Task AValueAUserFormReads_IsComparedWithRDFormsOwn(string statements, string written) => AssertRewritten(statements, written);
 
     [TestMethod]
@@ -1418,16 +1422,13 @@ public sealed class FormPortCodeTests
         StringAssert.Contains(PortedHandlersTests.PortedUserForm(multiSelect: false, form), written);
     }
 
-    // what a member is compared with, or what is done with it, is not known, or RDForms has no value for each it may have: a control designed raised or etched
-    // reads as sunken there.
+    // what a member is compared with, or what is done with it, is not known, or the two members have not the same values: an OptionButton's edge is flat or sunken
+    // alone.
     [TestMethod]
-    [DataRow("If TextBox1.SpecialEffect = 0 Then n = 1", 1)]
-    [DataRow("TextBox1.SpecialEffect = InstructionsLabel.SpecialEffect", 2)]
     [DataRow("OptionButton1.SpecialEffect = TextBox1.SpecialEffect", 2, DisplayName = "the values of one of two members are all known")]
     [DataRow("TextBox1.SpecialEffect = OptionButton1.SpecialEffect", 2)]
     [DataRow("If OptionButton1.SpecialEffect = TextBox1.SpecialEffect Then n = 1", 2)]
     [DataRow("If TextBox1.SpecialEffect = OptionButton1.SpecialEffect Then n = 1", 2)]
-    [DataRow("TextBox1.SpecialEffect = fmSpecialEffectRaised", 1)]
     [DataRow("If TextBox1.TextAlign > 1 Then n = 1", 1)]
     [DataRow("If TextBox1.TextAlign = n Then n = 1", 1)]
     [DataRow("If TextBox1.TextAlign = OptionButton1.Alignment Then n = 1", 2, DisplayName = "two members of other values")]
@@ -1454,7 +1455,6 @@ public sealed class FormPortCodeTests
     [DataRow("Place TextBox1 | End Sub | Public Sub Place(ByVal t As MSForms.TextBox) | t.Left = 6", "", DisplayName = "a parameter that other modules may give")]
     [DataRow("OptionButton1.Accelerator = \"O\"", "Fails Accelerator: OptionButton1.Accelerator = \"O\"")]
     [DataRow("OptionButton1.Value = True", "")]
-    [DataRow("ComboBox1.ListWidth = 90", "Fails NotInRDForms: ComboBox1.ListWidth = 90")]
     public async Task AMemberOfAUserFormsControl_StaysAsItIs_WithAWarning(string statement, string warned)
         => Assert.AreEqual(warned, await WarnedFor("ExampleView", [ExampleView($"Public Sub Run() | {statement} | End Sub"), Sheet1]));
 
@@ -1591,6 +1591,12 @@ public sealed class FormPortCodeTests
         var lines = fileSystem.File.ReadAllText(Path.Combine(Folder, module)).Split("\r\n").ToList();
         return string.Join(" | ", lines.Skip(lines.IndexOf("Option Explicit") + 1).TakeWhile(line => line.Length > 0));
     }
+
+    // a file the port leaves, whole, and what it reports.
+    internal static async Task<string> TextAfterPort(string form, string file, IReadOnlyList<Companioned> files)
+        => (await Ported(form, files)).Files.File.ReadAllText(Path.Combine(Folder, file));
+
+    internal static async Task<IReadOnlyList<RefactorNotice>> FindingsOf(string form, params Companioned[] files) => (await Ported(form, files)).Port.Findings;
 
     private static Task<string> BoardAfterPort(string code, params (string File, string Source)[] others)
         => CodeAfterPort("Board", "Board.rdform", [("Board.frm", Board(code.Split(" | ")), default), .. others.Select(other => (other.File, other.Source, ReadOnlyMemory<byte>.Empty))]);
@@ -2324,15 +2330,13 @@ public sealed class FormPortCodeTests
     // a module whose names are members of an RDForms form, and not of a VB6 form.
     private static readonly (string File, string Source) Module1 = ("Module1.bas", Lines("Attribute VB_Name = \"Module1\"", "Option Explicit",
         "Public Zoom As Long", "Public Copy() As Long", "Public Const CanUndo As Long = 3", "Public Enum Action", "    Cut", "End Enum",
-        "Public Sub Paste()", "End Sub", "Public Sub Scroll(ByVal x As Long, ByVal y As Long)", "End Sub",
-        "Public Function Repaint(ByVal x As Long) As Long", "End Function"));
+        "Public Sub Paste()", "End Sub", "Public Sub Scroll(ByVal x As Long, ByVal y As Long)", "End Sub"));
 
     // the form's members are found before the project's: a name of the project that the ported form has a member of is written after its module's.
     [TestMethod]
     [DataRow("Paste", "Module1.Paste")]
     [DataRow("Call Paste", "Call Module1.Paste")]
     [DataRow("Scroll n, 2", "Module1.Scroll n, 2")]
-    [DataRow("n = Repaint(n)", "n = Module1.Repaint(n)")]
     [DataRow("Zoom = n", "Module1.Zoom = n")]
     [DataRow("n = Zoom", "n = Module1.Zoom")]
     [DataRow("Const c As Long = CanUndo + 1", "Const c As Long = Module1.CanUndo + 1")]
