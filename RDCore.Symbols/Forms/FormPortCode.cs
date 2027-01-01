@@ -217,9 +217,9 @@ internal sealed partial class FormPortCode
                     yield return moved;
                     break;
 
-                // the declaration of a handler's parameter, which the handler's own use writes again or warns about, or the port of its own form did.
-                case AsTypeExpressionNode type when _parents[type] is ParameterDeclarationNode declared && (moves.Parameters.Contains(declared)
-                    || (ValueTypeOf(declared) is not null && ProcedureOf(declared) is { } left && IsLeftByItsPort(left))):
+                // the declaration of a handler's parameter, which the handler's own use writes again or warns about, or the port of its own form does.
+                case AsTypeExpressionNode type when _parents[type] is ParameterDeclarationNode declared
+                    && (moves.Parameters.Contains(declared) || (ValueTypeOf(declared) is not null && IsOfAHandlerOfItsOwnForm(declared))):
                     break;
 
                 case AsTypeExpressionNode type when IsPortedType(type.TypeName, type.QualifierName, node):

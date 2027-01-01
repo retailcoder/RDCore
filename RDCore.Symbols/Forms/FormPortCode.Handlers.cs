@@ -173,6 +173,11 @@ internal sealed partial class FormPortCode
         => IsPortedBefore && ValuesTakenBy(procedure).Count > 0
             && DesignedSources().Any(source => source.Name.Length > 0 && Handles(procedure.Name, source.Name));
 
+    // a parameter of a handler of another form, which the port of that form writes again or warns about, or did.
+    private bool IsOfAHandlerOfItsOwnForm(ParameterDeclarationNode parameter)
+        => _own is not null && ProcedureOf(parameter) is { } handler
+            && (IsLeftByItsPort(handler) || _own.DesignedSources().Any(source => source.Name.Length > 0 && Handles(handler.Name, source.Name)));
+
     // the module of a UserForm that an earlier port made RDForms'.
     private bool IsPortedBefore
         => !_isForm && _map.Library != FormsPortMap.VB6.Library && _module.Designer is { Kind: FormDesignerKind.RDForms };

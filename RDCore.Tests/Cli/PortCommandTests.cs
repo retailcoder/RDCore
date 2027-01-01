@@ -316,13 +316,16 @@ public sealed class PortCommandTests
 
     // the ports of the other forms have nothing to add to what a form's own port says of a handler it leaves.
     [TestMethod]
-    public async Task AHandlerThatItsFormsPortLeaves_HasOneWarning_WhateverIsPortedAfter()
+    [DataRow("ExampleView", DisplayName = "the first form's")]
+    [DataRow("Second", DisplayName = "the second form's, which the first port reads as a UserForm")]
+    public async Task AHandlerThatItsFormsPortLeaves_HasOneWarning_WhateverElseIsPorted(string form)
     {
         var plain = UnattendedRunTests.ExampleView().Source;
         var frm = UnattendedRunTests.ExampleView(
             "Private Sub TextBox1_KeyPress(ByVal KeyAscii As MSForms.ReturnInteger)\r\n    Debug.Print TypeName(KeyAscii)\r\nEnd Sub\r\n").Source;
         var fileSystem = Files((".rdproj", Project("\"ExampleView.frm\", \"Second.frm\", \"Third.frm\"").Replace("\"VB\"", "\"MSForms\"")),
-            ("ExampleView.frm", frm), ("Second.frm", plain.Replace("ExampleView", "Second", StringComparison.Ordinal)),
+            ("ExampleView.frm", form == "ExampleView" ? frm : plain),
+            ("Second.frm", (form == "Second" ? frm : plain).Replace("ExampleView", "Second", StringComparison.Ordinal)),
             ("Third.frm", plain.Replace("ExampleView", "Third", StringComparison.Ordinal)));
         foreach (var companion in new[] { "ExampleView.frx", "Second.frx", "Third.frx" })
         {
