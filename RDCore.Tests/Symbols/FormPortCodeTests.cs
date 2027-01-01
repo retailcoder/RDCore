@@ -1955,17 +1955,17 @@ public sealed class FormPortCodeTests
         Assert.AreEqual(string.Empty, await WarnedFor("Board", files));
     }
 
-    // a worksheet's control is MSForms' whatever is ported: the handler stays right for it.
+    // no object of MSForms is left once the last form is ported, a worksheet's control included.
     [TestMethod]
-    public async Task AClassModulesHandlers_Stay_WhereTheVariableIsGivenAWorksheetsControl()
+    public async Task AClassModulesHandlers_ArePorted_WhereTheVariableIsGivenAWorksheetsControl()
     {
         const string code = "Public WithEvents Box As MSForms.TextBox | Public Sub Fill() | Set Box = Sheet1.TextBox1 | End Sub | Private Sub Box" + KeyPress
             + " | KeyAscii.Value = 0 | End Sub";
         IReadOnlyList<Companioned> files = [ExampleView("Public Sub Run() | End Sub"), Sheet1, ClassModule("Watcher", code)];
 
-        Assert.AreEqual(code, await CodeAfterPort("ExampleView", "Watcher.cls", files, UserFormLibraries.Value));
-        Assert.AreEqual("Fails ClassOfAnother: Public WithEvents Box As MSForms.TextBox, OfAPortedFormOnly NeverRuns HandlerParameters: Private Sub Box" + KeyPress,
-            await WarnedFor("ExampleView", files, UserFormLibraries.Value));
+        StringAssert.EndsWith(await CodeAfterPort("ExampleView", "Watcher.cls", files, UserFormLibraries.Value),
+            " | Private Sub Box_KeyPress(KeyAscii As Integer) | KeyAscii = 0 | End Sub");
+        Assert.DoesNotContain("Handler", await WarnedFor("ExampleView", files, UserFormLibraries.Value));
     }
 
     // a procedure of another module that a handler gives its KeyAscii to takes the value, by reference, as the handler does.

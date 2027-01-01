@@ -487,9 +487,9 @@ est False pour un contrôle d'une feuille de calcul, et aucun des deux ne lève 
 Le portage ne change pas un autre projet que l'espace de travail référence : là où ses membres publics prennent ou renvoient des contrôles de MSForms, portez le
 code de ce projet à la main.
 
-Une variable `WithEvents` dont la classe est réécrite a aussi ses gestionnaires réécrits, dans tout module, comme ceux des contrôles du formulaire. Un module de
-classe qui garde l'ancienne classe, parce qu'un autre formulaire n'est pas encore porté ou que le code lui donne un contrôle d'une feuille de calcul, garde aussi
-ses gestionnaires. Chacun de ceux que RDForms traite autrement a un avertissement, avec l'en-tête à écrire pour un contrôle d'un formulaire porté.
+Une variable `WithEvents` dont la classe est réécrite a aussi ses gestionnaires réécrits, dans tout module, comme ceux des contrôles du formulaire. Tant qu'un
+autre formulaire n'est pas encore porté, un module de classe garde aussi ses gestionnaires. Chacun de ceux que RDForms traite autrement a un avertissement, avec
+l'en-tête à écrire pour un contrôle d'un formulaire porté.
 
 RDForms ajoute un contrôle masqué et ne lui donne pas de nom, et son `Controls.Add` prend le conteneur comme troisième argument, là où celui d'un UserForm prend
 `Visible`. Le portage réécrit le ProgID, et l'avertissement dit ce qui reste à faire : `Me.Controls.Add("Forms.Label.1")` a besoin d'un nom, puis de

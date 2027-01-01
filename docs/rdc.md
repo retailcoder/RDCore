@@ -456,9 +456,9 @@ one: the test that stays is False for a control of a ported form, the RDForms on
 The port does not change another project that the workspace references: where its public members take or return MSForms controls, port that project's code by
 hand.
 
-A `WithEvents` variable whose class is rewritten has its handlers rewritten too, in any module, like those of the form's own controls. A class module that keeps
-the old class, because another form is not ported yet or because the code gives it a worksheet's control, keeps its handlers too. Each one that RDForms treats
-differently has a warning, with the header to write for a control of a ported form.
+A `WithEvents` variable whose class is rewritten has its handlers rewritten too, in any module, like those of the form's own controls. While another form
+is not ported yet, a class module keeps its handlers too. Each one that RDForms treats differently has a warning, with the header to write for a control of a
+ported form.
 
 RDForms adds a control hidden and does not name it, and its `Controls.Add` takes the container as the third argument, where a UserForm's takes `Visible`. The
 port rewrites the ProgID, and the warning says what is left to do: `Me.Controls.Add("Forms.Label.1")` needs a name, and then `Visible = True` on the control. An
