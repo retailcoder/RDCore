@@ -18,7 +18,7 @@ public sealed class PortedObjectUseTests
     private static readonly (string File, string Source) Holder = ("Holder.cls", Lines("Attribute VB_Name = \"Holder\"", "Option Explicit",
         "Public Sub Attach(ByVal b As Variant)", "    Debug.Print \"attached \" & TypeName(b)", "End Sub"));
 
-    private static readonly (string File, string Source) Keyed = ("Keyed.cls", Lines("Attribute VB_Name = \"Keyed\"", "Option Explicit",
+    private static readonly (string File, string Source) Keyed = ("Keyed.cls", Lines("VERSION 1.0 CLASS", "Attribute VB_Name = \"Keyed\"", "Option Explicit",
         "Public Property Get Item(ByVal key As String) As Variant", "Attribute Item.VB_UserMemId = 0", "End Property",
         "Public Property Let Item(ByVal key As String, ByVal v As Variant)", "    Debug.Print \"item \" & TypeName(v)", "End Property"));
 

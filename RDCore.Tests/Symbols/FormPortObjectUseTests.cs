@@ -184,7 +184,8 @@ public sealed class FormPortObjectUseTests
 
     // a class's default member is what a Let to an object assigns: with the arguments of an indexed one, and with none. The use is written [it] where it is the value.
     private const string Defaults = "ByVal keyed As Keyed, ByVal keyedText As KeyedText, ByVal keyedObject As KeyedObject, ByVal plain As Plain, ByVal plainText As PlainText,"
-        + " ByVal letOnly As LetOnly, ByVal holder As KeyedHolder, ByVal o As Object, ByVal v As Variant, plains() As Plain, ByVal sheet As Excel.Worksheet, ByVal book As Scripting.Dictionary";
+        + " ByVal letOnly As LetOnly, ByVal holder As KeyedHolder, ByVal o As Object, ByVal v As Variant, plains() As Plain, ByVal sheet As Excel.Worksheet, ByVal book As Scripting.Dictionary,"
+        + " ByVal missing As Nowhere.Thing";
 
     private static Companioned WithADefault(string name, string parameters, string value, string get = "Variant")
         => ClassModule(name, $"Public Property Get Item({parameters}) As {get} | Attribute Item.VB_UserMemId = 0 | End Property"
@@ -214,6 +215,7 @@ public sealed class FormPortObjectUseTests
     [DataRow("o(\"k\") = it", "AnotherResult Renamed", DisplayName = "one that is found as the code runs")]
     [DataRow("o = it", "AnotherResult Renamed", DisplayName = "one with no index that is found as the code runs")]
     [DataRow("v(\"k\") = it", "AnotherResult Renamed", DisplayName = "one of what a Variant holds")]
+    [DataRow("missing(\"k\") = it", "AnotherResult Renamed", DisplayName = "one of a class that is not known")]
     [DataRow("v = keyed(it)", "AnotherResult Renamed", DisplayName = "one that is read, given the object as its index")]
     [DataRow("keyedObject(\"k\") = it", "", DisplayName = "one that takes an object")]
     [DataRow("keyedText(\"k\") = [it]", "", DisplayName = "an indexed one that takes a String")]
