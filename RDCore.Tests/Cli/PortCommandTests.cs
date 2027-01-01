@@ -248,7 +248,7 @@ public sealed class PortCommandTests
     }
 
     // two UserForms and a module that takes the controls of either: while one is left, a class of MSForms means MSForms' in the code that is not ported, a name
-    // alone too, which the reference to RDForms would give another meaning. The port of the last form makes each RDForms'.
+    // alone too, which the reference to RDForms would give another meaning. The ported form's own file has RDForms' names at once, and the port of the last form makes each other RDForms'.
     [TestMethod]
     public async Task AClassOfMSForms_ChangesMeaning_WhenTheLastUserFormIsPorted()
     {
@@ -263,7 +263,7 @@ public sealed class PortCommandTests
 
         var (_, first) = await WrittenByPortAsync(fileSystem, "ExampleView.frm");
 
-        StringAssert.Contains(Text("ExampleView.rdform"), "Dim c As Control\r\n");
+        StringAssert.Contains(Text("ExampleView.rdform"), "Dim c As RDForms.Control\r\n");
         StringAssert.Contains(Text("Second.frm"), "Dim c As MSForms.Control\r\n");
         StringAssert.Contains(Text("Main.bas"), declared.Replace("As Control", "As MSForms.Control") + "\r\n    t.Left = 6\r\n");
         Assert.AreEqual(Done(ported: 1, forms: 1, warnings: 3 + ExampleViewWarnings), first[^1].Text, string.Join(" || ", first));
