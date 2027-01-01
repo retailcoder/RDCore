@@ -46,7 +46,7 @@ internal sealed partial class FormPortCode
         // a condition, a selector, a bound, or what is printed.
         IfBlockStatementNode or ElseIfBlockStatementNode or InlineIfStatementNode or DebugAssertStatementNode
             or DoWhileLoopStatementNode or DoUntilLoopStatementNode or DoLoopWhileStatementNode or DoLoopUntilStatementNode or WhileWendStatementNode
-            or SelectCaseStatementNode or CaseRangeClauseNode or ForStatementNode or ArrayBoundsNode
+            or SelectCaseStatementNode or CaseRangeClauseNode or ForStatementNode or RedimDimensionNode
             or PrintOutputItemNode or PrintSpcClauseNode or PrintTabClauseNode or MidStatementNode or ErrorStatementNode => ObjectUse.Value,
         _ => ObjectUse.Unknown,
     };

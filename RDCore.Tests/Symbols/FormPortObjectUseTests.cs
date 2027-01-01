@@ -89,6 +89,8 @@ public sealed class FormPortObjectUseTests
     [DataRow("Select Case n | Case [it] | End Select")]
     [DataRow("For n = [it] To 3 | Next")]
     [DataRow("s = a([it])")]
+    [DataRow("ReDim a([it])")]
+    [DataRow("Mid$(s, [it], 1) = \"x\"")]
     [DataRow("TakesText [it]")]
     [DataRow("TakesText t:=[it]")]
     [DataRow("TakesObject b:=o.Item([it] & \"\")")]
@@ -130,6 +132,20 @@ public sealed class FormPortObjectUseTests
         await AssertAsync("VB.CheckBox", statement, statement, $"AnotherResult Values: {statement}");
         await AssertAsync("MSForms.MultiPage", statement, statement, string.Empty);
         await AssertAsync("MSForms.TabStrip", statement, statement, string.Empty);
+    }
+
+    // an event whose handlers are not followed, and a Property Get's own name, which is its result although the property has a Property Let.
+    [TestMethod]
+    [DataRow("Public Event Picked(ByVal v As Variant) | Public Sub Pick(ByVal it As MSForms.ListBox) | RaiseEvent Picked(it) | End Sub",
+        "RaiseEvent Picked(it)", "AnotherResult Renamed: RaiseEvent Picked(it)")]
+    [DataRow("Private it As MSForms.ListBox | Public Property Let Content(ByVal v As Variant) | End Property | Public Property Get Content() As Variant | Content = it | End Property",
+        "Content = it.SelectedValue", "")]
+    public async Task AClassThatGivesTheObjectAway_KeepsIt_AndOneThatReturnsItsValue_NamesIt(string code, string written, string warned)
+    {
+        IReadOnlyList<Companioned> files = [ExampleView("Public Sub Run() | End Sub"), ClassModule("Source", code)];
+
+        StringAssert.Contains(await CodeAfterPort("ExampleView", "Source.cls", files, UserFormLibraries.Value), $" | {written} | ");
+        Assert.AreEqual(warned, await WarnedFor("ExampleView", files, UserFormLibraries.Value));
     }
 
     // a control of the form that the code names, and not a variable.
