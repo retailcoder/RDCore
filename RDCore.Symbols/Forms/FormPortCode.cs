@@ -190,7 +190,8 @@ internal sealed partial class FormPortCode
             : designed != FormScale.Other && readers.Any(reader => reader.ChangesTheScale()) ? FormScale.Other : designed);
         var project = new PortedProject(IsWholeOnce(map, form, context.Modules), new(() => OthersOf(readers)),
             new(() => HasAFormInAnotherScale(map, form, context.Modules) ? FormScale.Other : scale.Value),
-            new(() => readers.SelectMany(reader => reader.VariablesNamedForAValue()).ToHashSet(StringComparer.OrdinalIgnoreCase)));
+            new(() => readers.SelectMany(reader => reader.VariablesNamedForAValue()).ToHashSet(StringComparer.OrdinalIgnoreCase)),
+            new(() => readers.FirstOrDefault(reader => reader._isForm)), new(() => HeldBy(readers)), new(() => readers.Any(reader => reader.ReachesAnothers())));
         readers = [.. context.Modules.Select(module
             => new FormPortCode(map, described, context, module, form, designer, text, scale, suppresses ?? ((_, _) => false), project, textOf)
             {

@@ -461,21 +461,28 @@ et les longueurs des variables, des paramètres, des fonctions et des champs d'e
 |Il ne reste aucun autre formulaire de la même sorte|Réécrites : `Public Sub Fit(box As MSForms.TextBox)` devient `Public Sub Fit(box As RDForms.TextBox)`.|
 |Un autre formulaire de la même sorte n'est pas encore porté|Gardées, avec un avertissement, car la variable peut contenir un contrôle de ce formulaire. Le portage du dernier formulaire les réécrit.|
 
-Dans un projet dont les UserForms ne sont pas tous portés, le module du formulaire garde lui aussi la classe, avec un avertissement, pour une variable
-`Public` ou `As New`, pour un paramètre qui n'est pas `ByVal` ou dont la procédure n'est pas `Private`, et pour ce qu'une fonction renvoie.
+Dans un projet dont les UserForms ne sont pas tous portés, le module du formulaire garde lui aussi une classe écrite avec sa bibliothèque, comme
+`As MSForms.TextBox`, avec un avertissement, pour une variable `Public` ou `As New`, pour un paramètre qui n'est pas `ByVal` ou dont la procédure n'est pas
+`Private`, et pour ce qu'une fonction renvoie.
 
 Une classe sans bibliothèque devant elle, comme `As Control` ou `As TextBox`, est celle de RDForms dès qu'un projet qui utilise MSForms a un formulaire porté.
-Le portage écrit `MSForms.` devant elle partout où la classe reste celle de MSForms, même dans les UserForms qui ne sont pas portés.
+Dans le module du formulaire porté, le portage réécrit aussitôt les membres et les longueurs de ce qui est déclaré ainsi. Partout où la classe reste celle de
+MSForms, même dans les UserForms qui ne sont pas portés, le portage écrit `MSForms.` devant elle.
 
 Certaines variables gardent leur classe de MSForms après le dernier portage :
 
 - Celle à laquelle le code donne un objet d'une autre bibliothèque, comme `Sheet1.TextBox1`, un contrôle d'une feuille de calcul. Elle a un avertissement. Le
-  portage regarde chaque `Set`, chaque `For Each` et chaque argument du projet. Il ne suit pas un objet à travers un `Object` ou un `Variant`, une
-  `Collection` ou `CallByName` : une variable de RDForms qui reçoit ainsi un contrôle d'une feuille de calcul lève l'erreur 13 (Incompatibilité de type) au
-  `Set`.
+  portage regarde chaque `Set`, chaque `For Each` et chaque argument du projet, et suit un objet à travers les variables qui le reçoivent. Il ne le suit pas à
+  travers une `Collection`, `CallByName` ou un membre d'un `Object` que rien ne montre être celui d'une feuille de calcul : une variable de RDForms qui reçoit
+  ainsi un contrôle d'une feuille de calcul lève l'erreur 13 (Incompatibilité de type) au `Set`.
 - Celle qui contient un `New MSForms.NewFont`, avec un avertissement. RDForms ne crée pas de police avec `New` : réglez plutôt les membres du `Font` d'un
   contrôle.
 - Un `MSForms.DataObject`, et une énumération comme `MSForms.fmBorderStyle`.
+
+`TypeOf o Is MSForms.CheckBox` devient `TypeOf o Is RDForms.CheckBox` là où l'objet est celui d'un formulaire, ou là où le projet n'utilise aucune autre
+bibliothèque qui pourrait lui donner un contrôle. Là où le portage ne peut pas le savoir, comme pour un paramètre `Object` auquel aucune ligne du projet ne donne
+un contrôle, le test reste, avec un avertissement. Vérifiez chacun d'eux : le test qui reste est False pour un contrôle d'un formulaire porté, celui de RDForms
+est False pour un contrôle d'une feuille de calcul, et aucun des deux ne lève d'erreur.
 
 Le portage ne change pas un autre projet que l'espace de travail référence : là où ses membres publics prennent ou renvoient des contrôles de MSForms, portez le
 code de ce projet à la main.

@@ -126,6 +126,9 @@
   <data name="ClassOfAnother" xml:space="preserve">
     <value>{0} stays, as the code gives this an object that RDForms does not make, such as a control on a worksheet. For a control of the ported form, write {1}.</value>
   </data>
+  <data name="ClassNotKnown" xml:space="preserve">
+    <value>{0} stays, as the port cannot tell which object this tests. The test is False for a control of an RDForms form. For one, write {1}, which is False for a control on a worksheet.</value>
+  </data>
   <data name="NotMadeByNew" xml:space="preserve">
     <value>Code cannot make an {0} with New. Set the members of the Font that a control has instead, such as its Name and its Size.</value>
   </data>

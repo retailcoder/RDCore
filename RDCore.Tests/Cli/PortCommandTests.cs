@@ -275,6 +275,36 @@ public sealed class PortCommandTests
         Assert.AreEqual(Done(ported: 1, forms: 1, warnings: ExampleViewWarnings), last[^1].Text, string.Join(" || ", last));
     }
 
+    // a class named alone in a UserForm's own module is RDForms' once the form is ported: what is declared as one is written again with it, whichever of the
+    // forms is ported first.
+    [TestMethod]
+    [DataRow("ExampleView.frm", "Second.frm")]
+    [DataRow("Second.frm", "ExampleView.frm")]
+    [DataRow("", null, DisplayName = "in one run")]
+    public async Task WhatAUserFormDeclares_IsWrittenAgain_InWhicheverOrderTheFormsArePorted(string first, string? last)
+    {
+        var frm = UnattendedRunTests.ExampleView("Public Sub Q(ByVal t As TextBox, z As Control)\r\n    t.Left = 6: z.Left = 6\r\nEnd Sub\r\n"
+            + "Public Function Made(ByVal l As ListBox, ByVal q As MSForms.TextBox) As TextBox\r\n    Made.Left = 6: q.Left = 6\r\n    Debug.Print l\r\nEnd Function\r\n").Source;
+        var fileSystem = Files((".rdproj", Project("\"ExampleView.frm\", \"Second.frm\"").Replace("\"VB\"", "\"MSForms\"")),
+            ("ExampleView.frm", frm), ("Second.frm", frm.Replace("ExampleView", "Second", StringComparison.Ordinal)));
+        fileSystem.AddFile(Path.Combine(Root, "ExampleView.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+        fileSystem.AddFile(Path.Combine(Root, "Second.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+
+        await WrittenByPortAsync(fileSystem, first);
+        if (last is not null)
+        {
+            await WrittenByPortAsync(fileSystem, last);
+        }
+
+        foreach (var form in new[] { "ExampleView.rdform", "Second.rdform" })
+        {
+            var code = fileSystem.File.ReadAllText(Path.Combine(Root, form)).Replace("RDForms.", "", StringComparison.Ordinal);
+            StringAssert.Contains(code, "Public Sub Q(ByVal t As TextBox, z As Control)\r\n    t.Left = 8: z.Left = 8\r\n", form);
+            StringAssert.Contains(code, "Public Function Made(ByVal l As ListBox, ByVal q As TextBox) As TextBox\r\n    Made.Left = 8: q.Left = 8\r\n"
+                + "    Debug.Print l.SelectedValue\r\n", form);
+        }
+    }
+
     // the same two forms in one run: what the first port said of the module is settled by the second.
     [TestMethod]
     public async Task TheWarningsOfTheFirstForm_AreGone_WhereTheLastOneSettlesThem()

@@ -206,10 +206,12 @@ internal sealed partial class FormPortCode
             // a parameter of a control's handler, where the .frx that names the controls is missing.
             { Kind: TypePortKind.Parameter } when _designer is { IsMissingState: true } => null,
             { Kind: TypePortKind.Parameter } value => new(FormCodeEffect.Fails, "Renamed", written, value.RDFormsName),
-            { Kind: TypePortKind.Class } type when !IsADataObject(type) && (node is AsTypeExpressionNode { AsAutoObject: true } || _parents[node] is NewExpressionNode)
+            { Kind: TypePortKind.Class } type when !IsADataObject(type) && (node is AsTypeExpressionNode { AsAutoObject: true } || _parents[node] is NewExpressionNode
+                || (type.RDFormsName == $"{RDFormsLibraries.RDForms}.Font" && IsShownToBeAnothers(node)))
                 => new(effect, "NotMadeByNew", type.RDFormsName),
             { Kind: TypePortKind.Class } type when !IsRightAsItIs(type, library)
-                => new(effect, type.RDFormsName == ComponentClasses.Form.TypeName ? "ClassOfTheForm" : _project.IsWhole ? "ClassOfAnother"
+                => new(effect, type.RDFormsName == ComponentClasses.Form.TypeName ? "ClassOfTheForm" : IsShownToBeAnothers(node) ? "ClassOfAnother"
+                    : _project.IsWhole ? "ClassNotKnown"
                     : effect == FormCodeEffect.Fails ? "ClassNotPorted" : "ClassOfAControl", written, type.RDFormsName),
             _ => null,
         };

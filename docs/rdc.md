@@ -433,19 +433,25 @@ lengths of the variables, parameters, functions and record fields that are decla
 |No other form of the same kind is left|Rewritten: `Public Sub Fit(box As MSForms.TextBox)` becomes `Public Sub Fit(box As RDForms.TextBox)`.|
 |Another form of the same kind is not ported yet|Kept, with a warning, as the variable may hold a control of that form. The port of the last form rewrites them.|
 
-In a project whose UserForms are not all ported, the form's own module keeps the class too, with a warning, for a variable that is `Public` or `As New`, for a
-parameter that is not `ByVal` or whose procedure is not `Private`, and for what a function returns.
+In a project whose UserForms are not all ported, the form's own module keeps a class written with its library, such as `As MSForms.TextBox`, too, with a
+warning, for a variable that is `Public` or `As New`, for a parameter that is not `ByVal` or whose procedure is not `Private`, and for what a function returns.
 
-A class with no library in front, such as `As Control` or `As TextBox`, is RDForms' as soon as a project that uses MSForms has a ported form. The port
-writes `MSForms.` in front of it wherever the class stays MSForms', in the UserForms that are not ported too.
+A class with no library in front, such as `As Control` or `As TextBox`, is RDForms' as soon as a project that uses MSForms has a ported form. In the module of
+the ported form, the port rewrites the members and the lengths of what is declared that way at once. Wherever the class stays MSForms', in the UserForms that
+are not ported too, the port writes `MSForms.` in front of it.
 
 Some variables keep their MSForms class after the last port:
 
 - One that the code gives an object of another library, such as `Sheet1.TextBox1`, a control on a worksheet. It has a warning. The port looks at each `Set`,
-  `For Each` and argument of the project. It does not follow an object through an `Object` or a `Variant`, a `Collection` or `CallByName`: an RDForms variable
-  that gets a worksheet's control that way raises error 13 (Type mismatch) at the `Set`.
+  `For Each` and argument of the project, and follows an object through the variables it is given to. It does not follow one through a `Collection`,
+  `CallByName` or a member of an `Object` that nothing shows to be a worksheet's: an RDForms variable that gets a worksheet's control that way raises error 13
+  (Type mismatch) at the `Set`.
 - One that holds a `New MSForms.NewFont`, with a warning. RDForms makes no font with `New`: set the members of a control's `Font` instead.
 - An `MSForms.DataObject`, and an enumeration such as `MSForms.fmBorderStyle`.
+
+`TypeOf o Is MSForms.CheckBox` becomes `TypeOf o Is RDForms.CheckBox` where the object is a form's, or where the project uses no other library that could give it
+a control. Where the port cannot tell, as for an `Object` parameter that no line of the project gives a control to, the test stays, with a warning. Check each
+one: the test that stays is False for a control of a ported form, the RDForms one is False for a control on a worksheet, and neither raises an error.
 
 The port does not change another project that the workspace references: where its public members take or return MSForms controls, port that project's code by
 hand.

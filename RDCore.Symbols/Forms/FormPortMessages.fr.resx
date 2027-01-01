@@ -126,6 +126,9 @@
   <data name="ClassOfAnother" xml:space="preserve">
     <value>{0} reste, car le code y met un objet que RDForms ne crée pas, comme un contrôle d'une feuille de calcul. Pour un contrôle du formulaire porté, écrivez {1}.</value>
   </data>
+  <data name="ClassNotKnown" xml:space="preserve">
+    <value>{0} reste, car le portage ne peut pas savoir quel objet ce test examine. Le test est False pour un contrôle d'un formulaire RDForms. Pour l'un d'eux, écrivez {1}, qui est False pour un contrôle d'une feuille de calcul.</value>
+  </data>
   <data name="NotMadeByNew" xml:space="preserve">
     <value>Le code ne peut pas créer un {0} avec New. Réglez plutôt les membres du Font qu'a un contrôle, comme son Name et son Size.</value>
   </data>
