@@ -878,10 +878,10 @@ public sealed class FormPortCodeTests
     [TestMethod]
     public async Task AUserFormsOwnHandler_NamedByAString_HasNoWarning_InAModuleWithOneOfThatName()
     {
-        const string logged = "Debug.Print \"UserForm_Initialize\"";
-        string[] handler = ["Private Sub UserForm_Initialize()", logged, "End Sub"];
+        const string named = "CallByName Me, \"UserForm_Initialize\", VbMethod";
+        string[] handler = ["Private Sub UserForm_Initialize()", "End Sub", "Public Sub Run()", named, "End Sub"];
 
-        Assert.AreEqual($"Fails HandlerRenamed: {logged}", await WarnedFor("Dialog", ("Dialog.frm", UserForm(handler)),
+        Assert.AreEqual($"Fails HandlerRenamed: {named}", await WarnedFor("Dialog", ("Dialog.frm", UserForm(handler)),
             ("Second.frm", UserForm(handler).Replace("Dialog", "Second"))));
     }
 
