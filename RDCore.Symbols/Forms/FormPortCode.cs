@@ -116,6 +116,7 @@ internal sealed partial class FormPortCode
     private readonly IReadOnlyDictionary<string, MemberPort> _valued;
     private readonly IReadOnlyDictionary<SyntaxNode, SyntaxNode> _parents;
     private readonly Lazy<Func<ExpressionNode, SemanticId?>> _bindings;
+    private readonly Lazy<Func<ExpressionNode, ExpressionFact?>> _facts;
 
     // what the module's code does with the parameters of its procedures.
     private readonly Lazy<IReadOnlyDictionary<SemanticId, DeclarationFact>> _parameters;
@@ -164,6 +165,7 @@ internal sealed partial class FormPortCode
         _parents = module.Syntax.WrittenParents();
         // a module that writes none of the names is not analyzed.
         _bindings = new(() => NameOccurrences.BindingsOf(context, module));
+        _facts = new(() => NameOccurrences.FactsIn(context, module));
         _parameters = new(() => NameOccurrences.ParametersOf(context, module));
         _names = new(() => module.Syntax.WrittenDescendants().OfType<SimpleNameExpressionNode>()
             .ToLookup(name => name.IdentifierName, StringComparer.OrdinalIgnoreCase));
@@ -199,7 +201,8 @@ internal sealed partial class FormPortCode
             : designed != FormScale.Other && readers.Any(reader => reader.ChangesTheScale()) ? FormScale.Other : designed);
         var project = new PortedProject(IsWholeOnce(map, form, context.Modules),
             new(() => HasAFormInAnotherScale(map, form, context.Modules) ? FormScale.Other : scale.Value),
-            new(() => readers.SelectMany(reader => reader.VariablesNamedForAValue()).ToHashSet(StringComparer.OrdinalIgnoreCase)));
+            new(() => readers.SelectMany(reader => reader.VariablesNamedForAValue()).ToHashSet(StringComparer.OrdinalIgnoreCase)),
+            new(() => readers));
         readers = [.. context.Modules.Select(module
             => new FormPortCode(map, described, context, module, form, designer, text, scale, suppresses ?? ((_, _) => false), project, textOf)
             {
@@ -482,7 +485,7 @@ internal sealed partial class FormPortCode
         };
     }
 
-    // the control is used for its value: named where its object is not what is asked for.
+    // the control is named where its value is asked for, or may be.
     private bool IsPortedValue(ExpressionNode node, string name, ExpressionNode? receiver)
     {
         if (!_valued.ContainsKey(name) || !MayBeOfTheForm(receiver)
@@ -491,7 +494,7 @@ internal sealed partial class FormPortCode
             return false;
         }
 
-        return IsUsedForItsValue(ElementOf(node));
+        return UseOf(ElementOf(node)) != ObjectUse.Object;
     }
 
     // the element of an array of controls whose name the node is, or the node.
@@ -504,18 +507,6 @@ internal sealed partial class FormPortCode
 
         return node;
     }
-
-    private bool IsUsedForItsValue(SyntaxNode used) => _parents[used] switch
-    {
-        MemberAccessExpressionNode access => !ReferenceEquals(access.Owner, used),
-        WithStatementNode with => !ReferenceEquals(with.WithExpression, used),
-        AssignmentStatementNode assignment => assignment.Kind != AssignmentKind.Set,
-        CallStatementNode call => !IsObject(ParameterOf(call.Callee, call.Arguments, used)),
-        IndexExpressionNode call => !IsObject(ParameterOf(call.Callee, call.Arguments, used)),
-        _ => true,
-    };
-
-    private static bool IsObject(VBParameterSymbol? parameter) => parameter?.ResolvedType is VBObjectType or VBClassType;
 
     private bool IsControls(ExpressionNode expression) => IsAVariableOfControls(expression) || expression switch
     {

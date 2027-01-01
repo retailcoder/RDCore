@@ -77,7 +77,7 @@ public sealed class FormPortCodeTests
             true, project, libraries: libraries ?? Libraries.Value), modules);
     }
 
-    private static string Board(params string[] code) => Lines([
+    internal static string Board(params string[] code) => Lines([
         "VERSION 5.00",
         "Begin VB.Form Board ",
         "   Caption         =   \"Board\"",
@@ -218,7 +218,7 @@ public sealed class FormPortCodeTests
             .Select(effect => (FormCodeEffect?)effect).SingleOrDefault();
 
     // each warning about the code, in order: what the line does, the reason, and the line the warning is at, as the port leaves it.
-    private static async Task<string> WarnedFor(string form, IReadOnlyList<Companioned> files, IReadOnlyList<Symbol>? libraries = null)
+    internal static async Task<string> WarnedFor(string form, IReadOnlyList<Companioned> files, IReadOnlyList<Symbol>? libraries = null)
     {
         var (port, ported) = await Ported(form, files, libraries);
         return string.Join(", ", port.Findings.Where(finding => EffectOf(finding) is not null).Select(warning =>
@@ -1139,7 +1139,7 @@ public sealed class FormPortCodeTests
     // the module of a worksheet with a control, as Rubberduck exports it: the project does not say that it is a document's.
     private static readonly Companioned Sheet1 = ("Sheet1.doccls", Lines("Option Explicit"), default);
 
-    private static Companioned Helpers(string code)
+    internal static Companioned Helpers(string code)
         => ("Helpers.bas", Lines(["Attribute VB_Name = \"Helpers\"", "Option Explicit", .. code.Split(" | ")]), default);
 
     // the code of a module that is not a form's, once the only form of the project that uses its library is ported: its classes are RDForms' there too, and so
@@ -1585,7 +1585,7 @@ public sealed class FormPortCodeTests
     }
 
     // the code after Option Explicit in the module the port leaves, its lines joined with " | ".
-    private static async Task<string> CodeAfterPort(string form, string module, IReadOnlyList<Companioned> files, IReadOnlyList<Symbol>? libraries = null)
+    internal static async Task<string> CodeAfterPort(string form, string module, IReadOnlyList<Companioned> files, IReadOnlyList<Symbol>? libraries = null)
     {
         var (_, fileSystem) = await Ported(form, files, libraries);
         var lines = fileSystem.File.ReadAllText(Path.Combine(Folder, module)).Split("\r\n").ToList();
@@ -1596,7 +1596,7 @@ public sealed class FormPortCodeTests
         => CodeAfterPort("Board", "Board.rdform", [("Board.frm", Board(code.Split(" | ")), default), .. others.Select(other => (other.File, other.Source, ReadOnlyMemory<byte>.Empty))]);
 
     // MVVM's ExampleView, a UserForm with TextBox1, ComboBox1 and OptionButton1 among its controls, and its .frx.
-    private static (string File, string Source, ReadOnlyMemory<byte> Companion) ExampleView(string code)
+    internal static (string File, string Source, ReadOnlyMemory<byte> Companion) ExampleView(string code)
         => ("ExampleView.frm", UnattendedRunTests.ExampleView(string.Join("\r\n", code.Split(" | ")) + "\r\n").Source, UnattendedRunTests.Fixture("ExampleView.frx"));
 
     // a VB6 handler whose event RDForms raises under another name: one that every raise stands for is renamed; one that a condition tells apart is kept,
@@ -1899,7 +1899,7 @@ public sealed class FormPortCodeTests
         Assert.AreEqual(warned, await WarnedFor("ExampleView", [ExampleView(code), Sheet1]));
     }
 
-    private static Companioned ClassModule(string name, string code) => ($"{name}.cls", Lines(
+    internal static Companioned ClassModule(string name, string code) => ($"{name}.cls", Lines(
         ["VERSION 1.0 CLASS", "BEGIN", "  MultiUse = -1  'True", "END", $"Attribute VB_Name = \"{name}\"", "Option Explicit", .. code.Split(" | ")]), default);
 
     private const string KeyPress = "_KeyPress(ByVal KeyAscii As MSForms.ReturnInteger)";
@@ -1990,6 +1990,22 @@ public sealed class FormPortCodeTests
             Assert.AreEqual(form.Replace(KeyPress, RDFormsKeyPress), await CodeAfterPort("ExampleView", "ExampleView.rdform", files, UserFormLibraries.Value));
             Assert.AreEqual(string.Empty, await WarnedFor("ExampleView", files, UserFormLibraries.Value));
         }
+    }
+
+    // while another UserForm is left, its handlers may call what nothing is seen to call, and its own procedures: the code may name one in a String.
+    [TestMethod]
+    [DataRow("Beep", "Helpers.bas", DisplayName = "a procedure that nothing is seen to call")]
+    [DataRow("Dialog.Digits KeyAscii", "Dialog.frm", DisplayName = "one of that form's, which the ported form calls")]
+    public async Task AProcedureThatAFormThatIsLeftMayCall_KeepsTheObject(string statement, string module)
+    {
+        const string digits = "Public Sub Digits(ByVal key As MSForms.ReturnInteger) | key.Value = 0 | End Sub";
+        const string caller = "Private Sub CommandButton1" + KeyPress + " | CallByName Me, \"Digits\", VbMethod, KeyAscii | End Sub";
+        var form = $"Private Sub TextBox1{KeyPress} | {statement} | End Sub";
+        IReadOnlyList<Companioned> files = module == "Dialog.frm"
+            ? [ExampleView(form), ("Dialog.frm", UserForm([.. caller.Split(" | "), .. digits.Split(" | ")]), default)]
+            : [ExampleView(form), ("Dialog.frm", UserForm(), default), Helpers(digits)];
+
+        StringAssert.EndsWith(await CodeAfterPort("ExampleView", module, files, UserFormLibraries.Value), digits);
     }
 
     // what uses the object itself, or is given anything but a handler's parameter, keeps the object, and the handler that gives it stays with it.

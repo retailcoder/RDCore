@@ -32,7 +32,7 @@ namespace RDCore.Tests.External;
 [TestCategory(TestCategories.Slow)]
 public sealed class PortedHandlersTests
 {
-    private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
+    internal static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
 
     // Form1: a TextBox, a CheckBox, two OptionButtons and an array of two, a ComboBox of style 0 and a ListBox, with a handler of each that prints what it is.
     private static readonly string Form1 = Lines(
@@ -128,7 +128,7 @@ public sealed class PortedHandlersTests
     private static string Program(string main)
         => Lines("Attribute VB_Name = \"Program\"", "Option Explicit", "Public Sub Main()", "    Load Form1", $"    {main}", "    Unload Form1", "End Sub");
 
-    private static ModuleWorkspace.WorkspaceLibraries Libraries
+    internal static ModuleWorkspace.WorkspaceLibraries Libraries
         => new ModuleWorkspace.WorkspaceLibraries([], VisualBasicFormLifecycleTests.Shipped) with { Outside = VisualBasicFormLifecycleTests.RDFormsWorld() };
 
     // the port of Form1, or of another form of its name, in a project of the other modules: its .rdform's code and the .xaml's form.
@@ -242,11 +242,12 @@ public sealed class PortedHandlersTests
     internal static string PortedUserForm(bool multiSelect, string? form = null) => PortedProject(multiSelect, form)["UserForm1.frm"];
 
     // the same port, in a project of the other modules: the code of each file.
-    private static Dictionary<string, string> PortedProject(bool multiSelect, string? form = null, params (string File, string Source)[] others)
+    internal static Dictionary<string, string> PortedProject(bool multiSelect, string? form = null, params (string File, string Source)[] others)
     {
         var source = form ?? UserForm1;
         var designer = new FormDescriptor("UserForm1", FormDesignerKind.MSForms, new FormControlClass("MSForms", "UserForm"), new Dictionary<string, string>(),
-            [new FormControlDescriptor("List1", new FormControlClass("MSForms", "ListBox"), null, null, [])]);
+            [new FormControlDescriptor("List1", new FormControlClass("MSForms", "ListBox"), null, null, []),
+                new FormControlDescriptor("Pages1", new FormControlClass("MSForms", "MultiPage"), null, null, [])]);
         var (composition, modules) = FormPortCodeTests.Compose(
             [("UserForm1.frm", source, ReadOnlyMemory<byte>.Empty), .. others.Select(other => (other.File, other.Source, ReadOnlyMemory<byte>.Empty))],
             module => module == "UserForm1.frm" ? designer : null, libraries: others.Length > 0 ? FormPortCodeTests.UserFormLibraries.Value : null);

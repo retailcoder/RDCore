@@ -433,6 +433,14 @@ lengths of the variables, parameters, functions and record fields that are decla
 |No other form of the same kind is left|Rewritten: `Public Sub Fit(box As MSForms.TextBox)` becomes `Public Sub Fit(box As RDForms.TextBox)`.|
 |Another form of the same kind is not ported yet|Kept, with a warning, as the variable may hold a control of that form. The port of the last form rewrites them.|
 
+A `ListBox`, `MultiPage` or `TabStrip` variable that the code names alone gets the name of its value only where the code reads the value:
+
+|Code|Rewritten|
+|---|---|
+|`text = list`, `Debug.Print list`, `If list = "a" Then`|`list.SelectedValue`|
+|`If list Is Nothing Then`, `all.Add list`, `TypeName(list)`|Kept: the code uses the object.|
+|`item.Attach list`, where `item` is an `Object`|Kept, with a warning: the port cannot tell whether `Attach` reads the value.|
+
 Once the last UserForm of a project is ported, the project no longer uses MSForms, and every name of that library becomes RDForms':
 
 |Code|Rewritten|

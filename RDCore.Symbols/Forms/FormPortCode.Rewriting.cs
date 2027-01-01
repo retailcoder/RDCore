@@ -560,11 +560,12 @@ internal sealed partial class FormPortCode
     private bool IsGivenByValue(ExpressionNode callee, ImmutableArray<ExpressionNode> arguments, SimpleNameExpressionNode name)
         => ParameterOf(callee, arguments, name)?.ParameterKind == ParameterKind.ExplicitByVal;
 
-    // the parameter an argument is given to by its place; none where the callee is not known.
+    // the parameter an argument is given to by its place, a ParamArray for each from its own on; none where the callee is not known.
     private VBParameterSymbol? ParameterOf(ExpressionNode callee, ImmutableArray<ExpressionNode> arguments, SyntaxNode given)
     {
         var at = arguments.ToList().FindIndex(argument => ReferenceEquals(argument, given));
-        return at < 0 ? null : ParametersOf(SymbolOf(callee)).ElementAtOrDefault(at);
+        var parameters = ParametersOf(SymbolOf(callee)).ToList();
+        return at < 0 ? null : parameters.ElementAtOrDefault(at) ?? parameters.LastOrDefault() as ParamArrayParameterSymbol;
     }
 
     // a class's member starts with its implicit Me, which no call writes.

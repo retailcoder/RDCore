@@ -72,6 +72,9 @@
   <data name="UnknownClass" xml:space="preserve">
     <value>The port cannot tell the class of {0}. {1}</value>
   </data>
+  <data name="UnknownUse" xml:space="preserve">
+    <value>{0} stays, as the port cannot tell whether the code that gets this object reads its value. If it does: {1}</value>
+  </data>
   <data name="LengthGiven" xml:space="preserve">
     <value>{0} is in pixels in RDForms, and this value is in {1}. Write {2}.</value>
   </data>

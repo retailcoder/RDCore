@@ -461,6 +461,14 @@ et les longueurs des variables, des paramètres, des fonctions et des champs d'e
 |Il ne reste aucun autre formulaire de la même sorte|Réécrites : `Public Sub Fit(box As MSForms.TextBox)` devient `Public Sub Fit(box As RDForms.TextBox)`.|
 |Un autre formulaire de la même sorte n'est pas encore porté|Gardées, avec un avertissement, car la variable peut contenir un contrôle de ce formulaire. Le portage du dernier formulaire les réécrit.|
 
+Une variable `ListBox`, `MultiPage` ou `TabStrip` que le code nomme seule reçoit le nom de sa valeur seulement là où le code lit cette valeur :
+
+|Code|Réécrit|
+|---|---|
+|`text = list`, `Debug.Print list`, `If list = "a" Then`|`list.SelectedValue`|
+|`If list Is Nothing Then`, `all.Add list`, `TypeName(list)`|Gardé : le code utilise l'objet.|
+|`item.Attach list`, où `item` est un `Object`|Gardé, avec un avertissement : le portage ne peut pas savoir si `Attach` lit la valeur.|
+
 Une fois le dernier UserForm d'un projet porté, le projet n'utilise plus MSForms, et chaque nom de cette bibliothèque devient celui de RDForms :
 
 |Code|Réécrit|

@@ -72,6 +72,9 @@
   <data name="UnknownClass" xml:space="preserve">
     <value>Le portage ne peut pas connaître la classe de {0}. {1}</value>
   </data>
+  <data name="UnknownUse" xml:space="preserve">
+    <value>{0} reste, car le portage ne peut pas savoir si le code qui reçoit cet objet lit sa valeur. Si oui : {1}</value>
+  </data>
   <data name="LengthGiven" xml:space="preserve">
     <value>{0} est en pixels dans RDForms, et cette valeur est en {1}. Écrivez {2}.</value>
   </data>

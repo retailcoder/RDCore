@@ -21,11 +21,11 @@ namespace RDCore.Symbols;
 internal sealed partial class FormPortCode
 {
     // what the readers of a project share. IsWhole: no form of the library is left but the one that is ported. Scale: the one of the lengths of an object that
-    // may be a control of any ported form. Valued: the names declared as a class whose value is another in RDForms.
-    private sealed record class PortedProject(bool IsWhole, Lazy<FormScale> Scale, Lazy<HashSet<string>> Valued)
+    // may be a control of any ported form. Valued: the names declared as a class whose value is another in RDForms. Readers: one for each module.
+    private sealed record class PortedProject(bool IsWhole, Lazy<FormScale> Scale, Lazy<HashSet<string>> Valued, Lazy<IReadOnlyList<FormPortCode>> Readers)
     {
         // what a module is read by for a form of its own, which is not ported.
-        public static readonly PortedProject Mixed = new(false, new(() => FormScale.Other), new(() => []));
+        public static readonly PortedProject Mixed = new(false, new(() => FormScale.Other), new(() => []), new(() => []));
     }
 
     // whether the names of the library in the module are RDForms' once the form is ported.
