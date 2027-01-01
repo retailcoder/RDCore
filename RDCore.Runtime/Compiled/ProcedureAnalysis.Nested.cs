@@ -597,6 +597,11 @@ internal sealed partial class ProcedureAnalysis
                 calledAfter = true;
                 return call.Arguments.All(Admits) && Admits(call.ReceiverCall);
 
+            // the typed form of a function of the library, made where it is written: the interpreter would make one left of a call again after the call, and
+            // the clock of a Time$ goes on.
+            case IntrinsicTextNode intrinsic:
+                return !calledAfter && AdmitsArguments(intrinsic.Arguments, ref calledAfter);
+
             default:
                 return false;
         }
@@ -608,17 +613,42 @@ internal sealed partial class ProcedureAnalysis
         return Admits(payload);
     }
 
+    // the arguments of a typed form, which are evaluated left to right: one that calls is its only argument (FormOf).
+    private static bool AdmitsArguments(IReadOnlyList<PayloadNode> arguments, ref bool calledAfter)
+    {
+        foreach (var argument in arguments)
+        {
+            if (!(argument is TextArgumentNode { Value: var text } ? Admits(text, ref calledAfter) : Admits(argument, ref calledAfter)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // what is made of Strings, a comparison or the typed form of a function of the library, known once it is made: a String read left of a call inside it is
+    // the interpreter's to read, as in a text.
+    private static bool AdmitsOfTexts(PayloadNode node)
+    {
+        var calledAfter = false;
+        return node is TextCompareNode compare
+            ? Admits(compare.Right, ref calledAfter) && Admits(compare.Left, ref calledAfter)
+            : AdmitsArguments(((IntrinsicNode)node).Arguments, ref calledAfter);
+    }
+
     // an object given to a call is read as the call is made, after the calls left of it, where the interpreter reads it (CompiledActivation.SetObject).
     private static bool Admits(PayloadNode node) => node switch
     {
+        KnownNode { Value: TextCompareNode or IntrinsicNode } made => AdmitsOfTexts(made.Value),
         KnownNode { Value: MemberFieldNode { ReceiverCall: { } returned } } => Admits(returned),
         // an element, read once its subscripts are evaluated, calls among them; and one given by reference, found as they are.
         KnownNode { Value: ElementNode element } => element.Subscripts.All(Admits),
         ElementAliasNode alias => alias.Subscripts.All(Admits),
         ObjectArgumentNode { Call: { } returned } => Admits(returned),
         // the selector of a Select Case is what its Select evaluated, which no call changes.
-        KnownNode or ConstantNode or ReferenceNode or VariantReferenceNode or ObjectArgumentNode or ObjectReferenceNode or AliasReferenceNode or SelectorNode
-            or OmittedArgumentNode => true,
+        KnownNode or ConstantNode or ReferenceNode or TextReferenceNode or VariantReferenceNode or ObjectArgumentNode or ObjectReferenceNode
+            or AliasReferenceNode or SelectorNode or OmittedArgumentNode => true,
         CallNode call => call.Arguments.All(Admits) && Admits(call.ReceiverCall),
         LibraryCallNode library => library.Arguments.All(argument => argument is VariantOfNode { Value: var value } && Admits(value) || argument is CallValueNode && Admits(argument)),
         ConvertNode convert => Admits(convert.Operand),
@@ -636,20 +666,12 @@ internal sealed partial class ProcedureAnalysis
         TruthNode truth => Admits(truth.Value),
         // what a call returns, compared with Nothing or with what another returns: an object read (of a variable, a field, an element) is not known.
         ElementIsNode compared => Admits(compared.Left) && Admits(compared.Right),
-        // a String given to a call by value: its text, evaluated as the call is made, where the interpreter evaluates it, when it calls nothing. A text that
-        // calls, and a String variable given by reference, which the call may change before the expression reads it where compiled code does not see a
-        // read of it (ReadAndPassed), are the interpreter's.
-        TextArgumentNode { Value: var text } => CallsNothing(text),
+        // a String given to a call by value: its text, evaluated where the interpreter evaluates it.
+        TextArgumentNode { Value: var text } => Admits(text),
         // the elements of a ParamArray, collected as the call is made: none of them calls (ParamArrayOf).
         ParamArrayArgumentNode collected => collected.Elements.All(Admits),
         _ => false,
     };
-
-    private static bool CallsNothing(TextNode text)
-    {
-        var calls = false;
-        return Admits(text, ref calls) && !calls;
-    }
 
     private static bool Admits(ObjectOperand? operand) => operand switch
     {
@@ -802,6 +824,13 @@ internal sealed partial class ProcedureAnalysis
                     return;
                 case ChrTextNode { Code: var code }:
                     CollectPayload(code);
+                    return;
+                case IntrinsicTextNode { Arguments: var arguments }:
+                    foreach (var argument in arguments)
+                    {
+                        CollectPayload(argument);
+                    }
+
                     return;
                 default:
                     calledAfter = true;
