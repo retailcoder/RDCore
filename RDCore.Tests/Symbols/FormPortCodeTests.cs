@@ -1291,6 +1291,8 @@ public sealed class FormPortCodeTests
     [DataRow("Public Sub Place(ByVal t As MSForms.TextBox) | t.Left = 6 | End Sub")]
     [DataRow("Public Sub Place(ByVal t As TextBox) | t.Text = \"x\" | End Sub")]
     [DataRow("Public WithEvents Box As MSForms.TextBox | Public Sub Fill() | Box.Move 6, 6 | End Sub")]
+    [DataRow("Public Sub Test(ByVal o As Object) | If TypeOf o Is MSForms.CheckBox Then Beep | Set o = CreateObject(\"Some.Thing\") | End Sub",
+        DisplayName = "a test that stays, for which the last port says another reason")]
     public void AWarningOfAnEarlierPort_IsGone_OnceTheLastFormIsPorted(string code)
     {
         var (dialog, helpers) = (("Dialog.frm", UserForm()), (Helpers(code).File, Helpers(code).Source));
@@ -2361,6 +2363,28 @@ public sealed class FormPortCodeTests
             .Select(use => use.Warning is { } warning
                 ? $"{warning.Effect} {warning.Reason}: {use.Written}"
                 : string.Concat(use.Edits.Select(edit => edit.Before)) + use.Written));
+    }
+
+    // a form that is ported already may be in pixels: a variable that holds the controls of this form alone is in this form's scale, whether or not another
+    // form is left to port.
+    [TestMethod]
+    [DataRow("Set t = Text1", false, "")]
+    [DataRow("Set t = Text1", true, "")]
+    [DataRow("Set t = ctl", false, "Scale")]
+    [DataRow("Set t = ctl", true, "Scale")]
+    public void AVariableOfThisFormsControls_IsInItsScale_WhateverThatOfAPortedForm(string given, bool isAnotherLeft, string warned)
+    {
+        var board = Board(Procedure($"Dim t As VB.TextBox | {given} | t.Left = 150"));
+        var grid = new FormDescriptor("Grid", FormDesignerKind.RDForms, new FormControlClass("RDForms", "Form"), new Dictionary<string, string>(), []);
+        IReadOnlyList<(string, string)> files = [("Board.frm", board), ("Grid.rdform", Lines("Attribute VB_Name = \"Grid\"")),
+            .. isAnotherLeft ? new[] { ("Left.frm", Board().Replace("Board", "Left")) } : []];
+        var (composition, modules) = Compose(WithoutCompanions(files), file => file == "Grid.rdform" ? grid : null);
+
+        var use = FormPortCode.UsesOf(RDCore.Forms.Porting.FormsPortMap.VB6, ModuleOf("Board"), FormDesigner.Read(board)!, board, FormScale.Twips, modules, composition)
+            .Single(use => use.Written == "Left" && use.Document.AbsolutePath.EndsWith("Board.frm", StringComparison.Ordinal));
+
+        Assert.AreEqual(warned, use.Warning?.Reason ?? string.Empty);
+        Assert.AreEqual(warned.Length == 0, use.Edits.Count > 0);
     }
 
     private static (string File, string Source) ModuleNamed(string name)

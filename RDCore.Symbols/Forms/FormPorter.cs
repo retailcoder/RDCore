@@ -78,7 +78,8 @@ public sealed record FormPort(WorkspaceEdit Edit, RefactorNotice? Refusal, IRead
         // what an object of this form's module is, this port knows better: it has its own finding where it does not.
         var isJudgedAgain = Renamed(place.Uri) != place.Uri && finding.Code.EndsWith(FormCodeWarning.UnknownObject, StringComparison.Ordinal);
         var isSettled = Judged.Any(use => use.Start == place.Range.Start && use.Document.AbsoluteUri == place.Uri.AbsoluteUri
-            && (use.Warning is not { } warning || (warning.Code == finding.Code && warning.Message != finding.Message)));
+            && (use.Warning is not { } warning || (warning.Code == finding.Code ? warning.Message != finding.Message
+                : FormCodeWarning.SaysWhyAClassStays(warning.Code) && FormCodeWarning.SaysWhyAClassStays(finding.Code))));
         return isJudgedAgain || isSettled || EditsOf(place.Uri).Any(edit => RangeOf(edit).Intersects(place.Range))
             ? null
             : finding with { Location = LocationAfter(place) };

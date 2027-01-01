@@ -75,7 +75,7 @@ internal sealed partial class FormPortCode
 
         // the form's own lengths are in the library's unit in every scale, as the ends of a Line in a Frame are, and one that is copied from another in the
         // same scale stands. A control's in pixels are RDForms'.
-        var scale = IsOfAClassWrittenAgain(receiver) ? _project.Scale.Value : _scale.Value;
+        var scale = IsOfAClassWrittenAgain(receiver) && !IsOnlyGivenTheFormsObjects(receiver) ? _project.Scale.Value : _scale.Value;
         return placed == Placed.Form || edits.Count == 0 || _ends.Contains(name.IdentifierName) || scale == FormScale.Twips
             ? Use(name, name.IdentifierName, edits)
             : Use(name, name.IdentifierName, [],
@@ -531,6 +531,11 @@ internal sealed partial class FormPortCode
             _asked.Remove(variable.Uri.AbsoluteUri);
         }
     }
+
+    // whether the object is a variable of the form's module that holds no other form's controls, whatever its class: their scale is this form's.
+    private bool IsOnlyGivenTheFormsObjects(ExpressionNode? receiver)
+        => _isForm && receiver is SimpleNameExpressionNode { IdentifierName: var named } && SymbolOf(receiver) is { } variable
+            && IsGivenTheFormsObjects(named, variable, variable is VBLocalVariableSymbol or VBParameterSymbol ? ProcedureOf(receiver) : null);
 
     // where a name is written, and not as a member's.
     private IEnumerable<SimpleNameExpressionNode> OccurrencesOf(string variable, SyntaxNode within)
