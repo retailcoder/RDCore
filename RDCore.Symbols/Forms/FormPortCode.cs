@@ -99,7 +99,7 @@ internal sealed partial class FormPortCode
     // what a control with a value is worth where the code names the control alone: VB describes it as a hidden _Default.
     private const string ValueMember = "Value";
 
-    // the controls of MSForms whose default member is no value: MultiPage1(0) is MultiPage1.Pages(0), and MS-VBA compiles no MultiPage1 = 1.
+    // the controls of MSForms whose default member is not a value: MultiPage1(0) is MultiPage1.Pages(0), and MS-VBA compiles no MultiPage1 = 1.
     private static readonly Dictionary<string, string> DefaultCollections = new(StringComparer.OrdinalIgnoreCase) { ["MultiPage"] = "Pages", ["TabStrip"] = "Tabs" };
 
     private readonly FormsPortMap _map;

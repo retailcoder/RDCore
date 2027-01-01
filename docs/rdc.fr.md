@@ -332,8 +332,8 @@ End Sub
 Deux gestionnaires qui aboutissent au même événement sont gardés tous deux de la même façon, et appelés d'un seul gestionnaire, dans l'ordre où la
 bibliothèque du formulaire les déclenchait : Change avant Click, et BeforeUpdate avant Exit, qui n'est pas appelé une fois `Cancel` à True. Le
 `ByVal Cancel As MSForms.ReturnBoolean` d'un UserForm devient `Cancel As Boolean`. Le gestionnaire Click d'une ListBox d'un UserForm dont le `MultiSelect`
-n'est pas 0 est gardé de la même façon, sous son nom suivi de `_Legacy`, et rien ne l'appelle : Excel ne le déclenche jamais. Le gestionnaire Click d'une ListBox
-de VB6 garde son nom, car RDForms déclenche Click pour une ListBox comme VB6 le fait.
+n'est pas 0 est gardé de la même façon, sous son nom suivi de `_Legacy`, et rien ne l'appelle : MS-VBA ne le déclenche jamais. Le gestionnaire Click d'une
+ListBox de VB6 garde son nom, car RDForms déclenche Click pour une ListBox comme VB6 le fait.
 
 Les gestionnaires des événements propres d'un formulaire RDForms commencent par `Form_`. Le portage renomme les gestionnaires d'un UserForm pour les événements
 que RDForms déclenche, sauf celui de `Scroll`, avec chacun de leurs appels : `UserForm_Initialize` devient `Form_Initialize`, et
@@ -479,7 +479,8 @@ Un `ListBox` que le code nomme seul, comme contrôle du formulaire ou comme vari
 |`If list Is Nothing Then`, `all.Add list`, `TypeName(list)`|Gardé : le code utilise l'objet.|
 |`item.Attach list`, où `item` est un `Object`|Gardé, avec un avertissement : le portage ne peut pas savoir si `Attach` lit la valeur.|
 
-Vérifiez chaque `IsNull` d'un `ListBox` que le code lit dans une `Collection` ou une variable `Object` : quand rien n'est choisi, il vaut `True` dans MSForms et
+Vérifiez à la main chaque `IsNull` d'un `ListBox` que le code atteint autrement que par le nom du contrôle ou une variable `ListBox`, par exemple par une
+`Collection`, une variable `Object`, `Variant` ou `Control`, `Me("List1")` ou `Controls("List" & i)`. Quand rien n'est choisi, il vaut `True` dans MSForms et
 `False` dans RDForms, et le portage ne donne aucun avertissement à cet endroit.
 
 Un `MultiPage` ou un `TabStrip` nommé seul représente ses pages ou ses onglets :
@@ -526,8 +527,8 @@ l'en-tête à écrire pour un contrôle d'un formulaire porté.
 
 RDForms ajoute un contrôle masqué et ne lui donne pas de nom, et son `Controls.Add` prend le conteneur comme troisième argument, là où celui d'un UserForm prend
 `Visible`. Le portage réécrit le ProgID, et l'avertissement dit ce qui reste à faire : `Me.Controls.Add("Forms.Label.1")` a besoin d'un nom, puis de
-`Visible = True` sur le contrôle. Le `Controls` d'un formulaire RDForms contient aussi les contrôles de ses cadres et de ses pages, et un `Frame` ou une `Page`
-n'a pas de `Controls` : les longueurs et les ProgID qui passent par lui gardent leurs avertissements.
+`Visible = True` sur le contrôle. Le `Controls` d'un formulaire RDForms contient aussi les contrôles de ses cadres et de ses pages. Les longueurs et les ProgID
+qui passent par le `Controls` d'un `Frame` ou d'une `Page` gardent leurs avertissements.
 
 Il avertit aussi pour l'`InsideWidth` et l'`InsideHeight` d'un Frame ou d'une Page, qui n'a ni l'un ni l'autre dans RDForms, pour le gestionnaire `Scroll` du
 formulaire ou d'un Frame, et pour tout autre membre que RDForms traite autrement.
