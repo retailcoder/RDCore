@@ -164,7 +164,7 @@ public sealed class ExtensionRunWireTests
     public async Task AnExtensionThatDoesNotDeclareTheService_IsRefused_AndTheHostHearsNothing()
     {
         using var timeout = new CancellationTokenSource(SafetyCap);
-        await using var wires = await Wires.ConnectAsync(Extension(PlatformService.NameOf<StaticSemantics>()), timeout.Token);
+        await using var wires = await Wires.ConnectAsync(Extension("AnotherService"), timeout.Token);
 
         var open = await Assert.ThrowsAsync<OmniSharp.Extensions.JsonRpc.Server.RequestException>(
             () => wires.Extension.SendRequest(new RunOpenParams { ProjectUri = Project }, timeout.Token));
