@@ -49,7 +49,7 @@ public sealed class FormPortCodeTests
 
     private static IReadOnlyList<Symbol> LibrariesOf(params RDCoreReference[] references) => LibrariesOf(SupportedLanguages.VB6, references);
 
-    private static IReadOnlyList<Symbol> LibrariesOf(SupportedLanguage language, params RDCoreReference[] references) => [.. new LibrarySymbolProvider(Root,
+    internal static IReadOnlyList<Symbol> LibrariesOf(SupportedLanguage language, params RDCoreReference[] references) => [.. new LibrarySymbolProvider(Root,
         LibrarySymbolProvider.Load(ShippedLibrariesTests.Platform, references, language), true).ProvideSymbols()];
 
     // the modules of a project, by their file names, and what their names are bound to.

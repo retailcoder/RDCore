@@ -1,3 +1,6 @@
+using RDCore.SDK.Client;
+using RDCore.SDK.Model.Symbols.Abstract;
+using RDCore.SDK.Workspace;
 using static RDCore.Tests.Symbols.FormPortCodeTests;
 using Companioned = (string File, string Source, System.ReadOnlyMemory<byte> Companion);
 
@@ -146,6 +149,58 @@ public sealed class FormPortObjectUseTests
 
         StringAssert.Contains(await CodeAfterPort("ExampleView", "Source.cls", files, UserFormLibraries.Value), $" | {written} | ");
         Assert.AreEqual(warned, await WarnedFor("ExampleView", files, UserFormLibraries.Value));
+    }
+
+    // a class's default member is what a Let to an object assigns: with the arguments of an indexed one, and with none. The use is written [it] where it is the value.
+    private const string Defaults = "ByVal keyed As Keyed, ByVal keyedText As KeyedText, ByVal keyedObject As KeyedObject, ByVal plain As Plain, ByVal plainText As PlainText,"
+        + " ByVal letOnly As LetOnly, ByVal holder As KeyedHolder, ByVal o As Object, ByVal v As Variant, plains() As Plain, ByVal sheet As Excel.Worksheet, ByVal book As Scripting.Dictionary";
+
+    private static Companioned WithADefault(string name, string parameters, string value, string get = "Variant")
+        => ClassModule(name, $"Public Property Get Item({parameters}) As {get} | Attribute Item.VB_UserMemId = 0 | End Property"
+            + $" | Public Property Let Item({parameters}{(parameters.Length > 0 ? ", " : string.Empty)}ByVal v As {value}) | End Property");
+
+    private static readonly Companioned[] DefaultClasses =
+    [
+        WithADefault("Keyed", "ByVal key As String", "Variant"), WithADefault("KeyedText", "ByVal key As String", "String", "String"),
+        WithADefault("KeyedObject", "ByVal key As String", "Object", "Object"), WithADefault("Plain", string.Empty, "Variant"),
+        WithADefault("PlainText", string.Empty, "String", "String"),
+        ClassModule("LetOnly", "Public Property Let Item(ByVal v As Variant) | Attribute Item.VB_UserMemId = 0 | End Property"),
+        ClassModule("KeyedHolder", "Public Property Get Inner() As Keyed | End Property"),
+    ];
+
+    private static readonly Lazy<IReadOnlyList<Symbol>> HostLibraries = new(() => LibrariesOf(SupportedLanguages.RDVBA,
+        new RDCoreReference { Name = "MSForms" }, new RDCoreReference { Name = "Excel" }, new RDCoreReference { Name = "Scripting" }));
+
+    [TestMethod]
+    [DataRow("keyed(\"k\") = it", "AnotherResult Renamed", DisplayName = "an indexed one that takes a Variant")]
+    [DataRow("Dim h As New Keyed | h(\"k\") = it", "AnotherResult Renamed", DisplayName = "the same one, of a variable declared As New")]
+    [DataRow("keyed.Item(\"k\") = it", "AnotherResult Renamed", DisplayName = "the same one, named")]
+    [DataRow("keyed!k = it", "AnotherResult Renamed", DisplayName = "the same one, after an exclamation mark")]
+    [DataRow("plain = it", "AnotherResult Renamed", DisplayName = "one with no index")]
+    [DataRow("letOnly = it", "AnotherResult Renamed", DisplayName = "one that is not read")]
+    [DataRow("plains(0) = it", "AnotherResult Renamed", DisplayName = "one of an element of an array")]
+    [DataRow("holder.Inner(\"k\") = it", "AnotherResult Renamed", DisplayName = "one of what a property returns")]
+    [DataRow("o(\"k\") = it", "AnotherResult Renamed", DisplayName = "one that is found as the code runs")]
+    [DataRow("o = it", "AnotherResult Renamed", DisplayName = "one with no index that is found as the code runs")]
+    [DataRow("v(\"k\") = it", "AnotherResult Renamed", DisplayName = "one of what a Variant holds")]
+    [DataRow("v = keyed(it)", "AnotherResult Renamed", DisplayName = "one that is read, given the object as its index")]
+    [DataRow("keyedObject(\"k\") = it", "", DisplayName = "one that takes an object")]
+    [DataRow("keyedText(\"k\") = [it]", "", DisplayName = "an indexed one that takes a String")]
+    [DataRow("keyedText!k = [it]", "", DisplayName = "the same one, after an exclamation mark")]
+    [DataRow("plainText = [it]", "", DisplayName = "one with no index that takes a String")]
+    [DataRow("v = [it]", "", DisplayName = "a Variant, which is given the value")]
+    [DataRow("sheet.Range(\"A1\") = [it]", "", DisplayName = "a Range")]
+    [DataRow("sheet.Cells(1, 1) = [it]", "", DisplayName = "a cell")]
+    [DataRow("sheet.Range(\"A1\").Value = [it]", "", DisplayName = "the value of a Range")]
+    [DataRow("book(\"k\") = [it]", "", DisplayName = "an item of a Dictionary")]
+    public async Task ALetToADefaultMember_GivesItWhatItTakes(string place, string warned)
+    {
+        string Run(string line, string of) => $"Public Sub Run(ByVal it As {of}.ListBox, {Defaults}) | {line} | End Sub";
+        var statement = place.Replace("[it]", "it");
+        IReadOnlyList<Companioned> files = [ExampleView("Public Sub Run() | End Sub"), Helpers(Run(statement, "MSForms")), .. DefaultClasses];
+
+        Assert.AreEqual(Run(place.Replace("[it]", "it.SelectedValue"), "RDForms"), await CodeAfterPort("ExampleView", "Helpers.bas", files, HostLibraries.Value));
+        Assert.AreEqual(warned.Length > 0 ? $"{warned}: {statement.Split(" | ")[^1]}" : string.Empty, await WarnedFor("ExampleView", files, HostLibraries.Value));
     }
 
     // a control of the form that the code names, and not a variable.
