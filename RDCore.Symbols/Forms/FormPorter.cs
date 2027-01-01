@@ -71,8 +71,8 @@ public sealed record FormPort(WorkspaceEdit Edit, RefactorNotice? Refusal, IRead
     /// </summary>
     /// <param name="finding">A finding whose place is that of its code before the edit is made.</param>
     /// <returns>
-    /// The finding, on the line its code is at then; <see langword="null"/> when this port writes other code there, is the one that tells what the object is, or
-    /// finds that the code is right or says something else of it.
+    /// The finding, on the line its code is at then. It is <see langword="null"/> when this port writes other code there, when this port is the one that tells
+    /// what the object is, and when it finds that the code is right or says something else of it.
     /// </returns>
     public RefactorNotice? After(RefactorNotice finding)
     {
