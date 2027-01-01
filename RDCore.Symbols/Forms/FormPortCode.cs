@@ -114,9 +114,6 @@ internal sealed partial class FormPortCode
 
     // what the module's code does with the parameters of its procedures.
     private readonly Lazy<IReadOnlyDictionary<SemanticId, DeclarationFact>> _parameters;
-
-    // the class each declaration of the module is written with, by where the declaration starts.
-    private readonly Lazy<IReadOnlyDictionary<SourcePosition, AsTypeExpressionNode>> _typed;
     private readonly string[] _lines;
     private readonly Lazy<FormScale> _scale;
 
@@ -159,8 +156,6 @@ internal sealed partial class FormPortCode
         // a module that writes none of the names is not analyzed.
         _bindings = new(() => NameOccurrences.BindingsOf(context, module));
         _parameters = new(() => NameOccurrences.ParametersOf(context, module));
-        _typed = new(() => module.Syntax.WrittenDescendants().OfType<AsTypeExpressionNode>().GroupBy(type => _parents[type].SourceLocation.Range.Start)
-            .ToDictionary(declared => declared.Key, declared => declared.First()));
         _held = new(() => [.. HeldObjects()]);
         _own = !_isForm && module.Designer is { } its
             ? new FormPortCode(map, described, context, module, module.Module, its, string.Empty, scale, (_, _) => false, PortedProject.Mixed)

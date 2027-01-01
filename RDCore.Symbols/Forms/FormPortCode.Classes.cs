@@ -71,8 +71,12 @@ internal sealed partial class FormPortCode
         => IsDeclaredAsAClass(symbol) && (_project.IsWhole ? !_project.Others.Value.Symbols.Contains(symbol!.SemanticId)
             : _project.Form.Value is { } form && IsOfTheForm(symbol!) && form.DeclaresAsRDForms(symbol!));
 
+    // the class each declaration of the module is written with, by where the declaration starts.
+    private Dictionary<SourcePosition, AsTypeExpressionNode> Typed => field ??= _module.Syntax.WrittenDescendants().OfType<AsTypeExpressionNode>()
+        .GroupBy(type => _parents[type].SourceLocation.Range.Start).ToDictionary(declared => declared.Key, declared => declared.First());
+
     private bool DeclaresAsRDForms(Symbol symbol)
-        => symbol is WorkspaceSymbol { AllDefinitions: var sites } && sites.All(site => _typed.Value.TryGetValue(site.Range.Start, out var type)
+        => symbol is WorkspaceSymbol { AllDefinitions: var sites } && sites.All(site => Typed.TryGetValue(site.Range.Start, out var type)
             && TypeOf(type.TypeName, type.QualifierName) is { } port && BecomesRDForms(type, port, type.QualifierName));
 
     // a declaration of the project's code, of a class of the library that a form or a control is of.
