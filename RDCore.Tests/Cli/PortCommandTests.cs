@@ -561,6 +561,23 @@ public sealed class PortCommandTests
         CollectionAssert.AreEqual(new[] { "../One/Board.rdform" }, await ModulesAsync(fileSystem, "Two"));
     }
 
+    // the code of the other project, which the port does not read, may name the library.
+    [TestMethod]
+    public async Task TheLibraryOfAPortedForm_StaysInAnotherProjectThatListsTheForm()
+    {
+        var fileSystem = Files((".rdworkspace", """{ "Folders": [ "One", "Two" ] }"""),
+            ("One/.rdproj", Project("\"ExampleView.frm\"").Replace("\"VB\"", "\"MSForms\"")), ("One/ExampleView.frm", UnattendedRunTests.ExampleView().Source),
+            ("Two/.rdproj", Project("\"../One/ExampleView.frm\", \"Main.bas\"").Replace("\"VB\"", "\"MSForms\"")),
+            ("Two/Main.bas", "Attribute VB_Name = \"Main\"\r\nPublic Box As MSForms.TextBox\r\n"));
+        fileSystem.AddFile(Path.Combine(Root, "One", "ExampleView.frx"), new MockFileData(UnattendedRunTests.Fixture("ExampleView.frx")));
+
+        var (exitCode, errors) = await PortAsync(fileSystem, "One/ExampleView.frm");
+
+        Assert.AreEqual(0, exitCode, string.Join("; ", errors));
+        Assert.DoesNotContain("MSForms", fileSystem.File.ReadAllText(Path.Combine(Root, "One", ".rdproj")));
+        Assert.Contains("MSForms", fileSystem.File.ReadAllText(Path.Combine(Root, "Two", ".rdproj")));
+    }
+
     [TestMethod]
     [DataRow("Nothing.frm", DisplayName = "no such file")]
     [DataRow("Code", DisplayName = "a folder with no form")]
