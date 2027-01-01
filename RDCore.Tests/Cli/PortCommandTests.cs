@@ -267,10 +267,12 @@ public sealed class PortCommandTests
         StringAssert.Contains(Text("Second.frm"), "Dim c As MSForms.Control\r\n");
         StringAssert.Contains(Text("Main.bas"), declared.Replace("As Control", "As MSForms.Control") + "\r\n    t.Left = 6\r\n");
         Assert.AreEqual(Done(ported: 1, forms: 1, warnings: 3 + ExampleViewWarnings), first[^1].Text, string.Join(" || ", first));
+        StringAssert.Contains(Text(".rdproj"), "MSForms", "a UserForm is left");
 
         var (_, last) = await WrittenByPortAsync(fileSystem, "Second.frm");
 
         StringAssert.Contains(Text("Second.rdform"), "Dim c As RDForms.Control\r\n");
+        Assert.DoesNotContain("MSForms", Text(".rdproj"), "the project has no use of the library any more");
         StringAssert.Contains(Text("Main.bas"), "Public Sub Place(ByVal c As RDForms.Control, ByVal t As RDForms.TextBox)\r\n    t.Left = 8\r\n");
         Assert.AreEqual(Done(ported: 1, forms: 1, warnings: ExampleViewWarnings), last[^1].Text, string.Join(" || ", last));
     }

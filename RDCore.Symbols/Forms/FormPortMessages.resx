@@ -123,14 +123,17 @@
   <data name="ClassNotPorted" xml:space="preserve">
     <value>{0} stays, as another form of the project is not ported yet, and the variable may hold a control of it. For a control of the ported form, write {1}.</value>
   </data>
-  <data name="ClassOfAnother" xml:space="preserve">
-    <value>{0} stays, as the code gives this an object that RDForms does not make, such as a control on a worksheet. For a control of the ported form, write {1}.</value>
-  </data>
-  <data name="ClassNotKnown" xml:space="preserve">
-    <value>{0} stays, as the port cannot tell which object this tests. The test is False for a control of an RDForms form. For one, write {1}, which is False for a control on a worksheet.</value>
+  <data name="NotOfRDForms" xml:space="preserve">
+    <value>RDForms has no {0}. Write the line another way.</value>
   </data>
   <data name="NotMadeByNew" xml:space="preserve">
     <value>Code cannot make an {0} with New. Set the members of the Font that a control has instead, such as its Name and its Size.</value>
+  </data>
+  <data name="DataObjectMadeByNew" xml:space="preserve">
+    <value>Code cannot make an {0} with New. For the text of the clipboard, call SetText and GetText of RDForms' Clipboard instead.</value>
+  </data>
+  <data name="ConnectedEvents" xml:space="preserve">
+    <value>{0} connects the events of a control by the identifier of an interface, which the controls of RDForms do not have. Declare a variable WithEvents for each control instead.</value>
   </data>
   <data name="NameOfTheLibrary" xml:space="preserve">
     <value>{0} means the class of RDForms once a form is ported, and this code uses the one of {1}. Write {1}.{0}. If the project has something else named {1}, rename that first.</value>

@@ -66,12 +66,6 @@ internal sealed record class FormCodeWarning(FormCodeEffect Effect, string Reaso
 
     public string Text => FormPorter.Format(Reason, Arguments) + (Also is { } also ? " " + FormPorter.Format(also, AlsoArguments) : string.Empty);
 
-    private static readonly HashSet<string> ClassReasons
-        = [.. new[] { "ClassOfAControl", "ClassOfTheForm", "ClassNotPorted", "ClassOfAnother", "ClassNotKnown", "NotMadeByNew" }.Select(FormPorter.Code)];
-
-    // one place has one of these: a later port that says another has judged the class again.
-    public static bool SaysWhyAClassStays(string code) => ClassReasons.Contains(code);
-
     public string Code => FormPorter.Code(Reason) + (IsOfAnUnknownObject ? UnknownObject : string.Empty);
 }
 
@@ -95,6 +89,11 @@ internal sealed partial class FormPortCode
     private const string CallByName = "CallByName";
     private const string ControlsCollection = "Controls";
     private const string AddMethod = "Add";
+
+    // the reason of a warning about shlwapi's ConnectToConnectionPoint, which connects the events of a control of MSForms by the identifier of an interface.
+    private const string ConnectedEvents = "ConnectedEvents";
+    private const string ConnectingFunction = "ConnectToConnectionPoint";
+    private const string ConnectingOrdinal = "#168";
 
     // what a control with a value is worth where the code names the control alone: VB describes it as a hidden _Default.
     private const string ValueMember = "Value";
@@ -171,8 +170,13 @@ internal sealed partial class FormPortCode
     // the uses in the order of the modules, and of the text of each. text is the form's file; designed, the scale its designer gives its controls. Code that
     // sets a scale makes the factor of a control's lengths unknown: they are not rewritten then. designer is null when the form's controls could not be read:
     // their names are not known. suppresses tells whether a map row's NeverRaisedWhen holds for the form's control of a name; none does where it is not given.
+    // isUnnamed: the library is MSForms, and no code of the project names it once the edits are made.
     public static IReadOnlyList<FormCodeUse> UsesOf(FormsPortMap map, Uri form, FormDescriptor? designer, string text, FormScale designed,
         IReadOnlyList<ParsedModule> modules, WorkspaceComposition composition, Func<string, EventSuppression, bool>? suppresses = null)
+        => UsesOf(map, form, designer, text, designed, modules, composition, suppresses, out _);
+
+    public static IReadOnlyList<FormCodeUse> UsesOf(FormsPortMap map, Uri form, FormDescriptor? designer, string text, FormScale designed,
+        IReadOnlyList<ParsedModule> modules, WorkspaceComposition composition, Func<string, EventSuppression, bool>? suppresses, out bool isUnnamed)
     {
         var context = new RenameContext(composition.Resolver, composition.ScopeTree,
             [.. modules.Select(module => new RenameModule(module.Uri, module.Parse.SyntaxTree!, string.Empty, module.Parse.Designer))]);
@@ -186,20 +190,29 @@ internal sealed partial class FormPortCode
         // library's unit, as one of a VB6 form whose scale is twips.
         var scale = new Lazy<FormScale>(() => map.Members.All(member => member.Unit != PortUnit.ContainerLength) ? FormScale.Twips
             : designed != FormScale.Other && readers.Any(reader => reader.ChangesTheScale()) ? FormScale.Other : designed);
-        var project = new PortedProject(IsWholeOnce(map, form, context.Modules), new(() => OthersOf(readers)),
+        var project = new PortedProject(IsWholeOnce(map, form, context.Modules),
             new(() => HasAFormInAnotherScale(map, form, context.Modules) ? FormScale.Other : scale.Value),
-            new(() => readers.SelectMany(reader => reader.VariablesNamedForAValue()).ToHashSet(StringComparer.OrdinalIgnoreCase)),
-            new(() => readers.FirstOrDefault(reader => reader._isForm)), new(() => HeldBy(readers)), new(() => readers.Any(reader => reader.ReachesAnothers())));
+            new(() => readers.SelectMany(reader => reader.VariablesNamedForAValue()).ToHashSet(StringComparer.OrdinalIgnoreCase)));
         readers = [.. context.Modules.Select(module
             => new FormPortCode(map, described, context, module, form, designer, text, scale, suppresses ?? ((_, _) => false), project)
             {
                 Trivia = modules.SelectMany(each => each.Parse.Trivia),
             })];
         var moves = readers.FirstOrDefault(reader => reader._isForm)?.MovesOfHandlers(readers) ?? HandlerMoves.None;
-        var uses = readers.SelectMany(reader => reader.Uses(moves)).ToList();
         var order = context.Modules.Select(module => module.Document.AbsoluteUri).ToList();
-        return [.. uses.DistinctBy(use => (use.Document.AbsoluteUri, use.Range, use.Written))
-            .OrderBy(use => order.IndexOf(use.Document.AbsoluteUri)).ThenBy(use => use.Range.Start)];
+        var found = readers.SelectMany(reader => reader.Uses(moves)).DistinctBy(use => (use.Document.AbsoluteUri, use.Range, use.Written))
+            .OrderBy(use => order.IndexOf(use.Document.AbsoluteUri)).ThenBy(use => use.Range.Start).ToList();
+        // a constant of the library that is written as RDForms' value has no name to write again; and the calls that connect events are said once.
+        var replaced = found.SelectMany(use => use.Edits).Where(edit => edit.Instead is not null).ToList();
+        var connected = found.Find(use => use.Warning?.Reason == ConnectedEvents);
+        IReadOnlyList<FormCodeUse> uses = [.. found.Where(use => !(use.Edits is [{ Instead: not null } own] && replaced.Any(edit => IsWithin(own, edit)))
+            && (use.Warning?.Reason != ConnectedEvents || ReferenceEquals(use, connected)))];
+        var edits = uses.SelectMany(use => use.Edits).ToList();
+        isUnnamed = project.IsWhole && map.Library != FormsPortMap.VB6.Library && !readers.Any(reader => reader.NamesTheLibrary(edits));
+        return uses;
+
+        static bool IsWithin(FormCodeEdit edit, FormCodeEdit outer) => edit.Range != outer.Range && edit.Document.AbsoluteUri == outer.Document.AbsoluteUri
+            && outer.Range.Start <= edit.Range.Start && edit.Range.End <= outer.Range.End;
     }
 
     // a control whose own value, when the code names the control for it (Check1 = 1), ports to others.
@@ -220,7 +233,8 @@ internal sealed partial class FormPortCode
                 case AsTypeExpressionNode type when _parents[type] is ParameterDeclarationNode declared && moves.Parameters.Contains(declared):
                     break;
 
-                case AsTypeExpressionNode type when IsPortedType(type.TypeName, type.QualifierName, node):
+                case AsTypeExpressionNode type when IsPortedType(type.TypeName, type.QualifierName, node)
+                    || (IsOfRDForms && IsTheLibrary(type.QualifierName)):
                     if (TypeUse(node, type.TypeName, type.QualifierName, FormCodeEffect.Fails, !_project.IsWhole && IsOfItsOwnForm(type)) is { } clause)
                     {
                         yield return clause;
@@ -262,7 +276,7 @@ internal sealed partial class FormPortCode
 
                 case MemberAccessExpressionNode access:
                     if ((RenamedUse(access, access.Member, ReceiverOf(access), moves) ?? ParentUse(access)
-                        ?? MemberUse(access, access.Member, ReceiverOf(access))) is { } used)
+                        ?? MemberUse(access, access.Member, ReceiverOf(access)) ?? LibraryUse(access)) is { } used)
                     {
                         yield return used;
                     }
@@ -315,6 +329,10 @@ internal sealed partial class FormPortCode
                     yield return Use(node, $"\"{named}\"", [], Renamed(named, moves));
                     break;
 
+                case ExternalMemberDeclarationNode connecting when IsOfRDForms && ConnectsEvents(connecting):
+                    yield return Use(node, connecting.Name, [], new(FormCodeEffect.NeverRuns, ConnectedEvents, connecting.Name));
+                    break;
+
                 case GraphicsMethodStatementNode drawn when ScaleUse(drawn) is { } reset:
                     yield return reset;
                     break;
@@ -329,6 +347,12 @@ internal sealed partial class FormPortCode
             }
         }
     }
+
+    // shlwapi exports the function by its ordinal alone, so a Declare has the ordinal as its Alias, and any name.
+    private bool ConnectsEvents(ExternalMemberDeclarationNode declared)
+        => _map.Library != FormsPortMap.VB6.Library
+            && string.Equals(Path.GetFileNameWithoutExtension(declared.Library), "shlwapi", StringComparison.OrdinalIgnoreCase)
+            && (declared.Alias == ConnectingOrdinal || string.Equals(declared.Alias ?? declared.Name, ConnectingFunction, StringComparison.OrdinalIgnoreCase));
 
     private static FormCodeUse Use(SyntaxNode node, string written, IReadOnlyList<FormCodeEdit> edits, FormCodeWarning? warning = null)
         => new(node.SourceLocation.Uri, node.SourceLocation.Range, written, edits, warning);

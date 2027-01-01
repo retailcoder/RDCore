@@ -412,7 +412,7 @@ internal sealed partial class FormPortCode
             if (variable.Children.OfType<AsTypeExpressionNode>().FirstOrDefault() is { } type && IsPortedType(type.TypeName, type.QualifierName, type)
                 && TypeOf(type.TypeName, type.QualifierName) is { Kind: TypePortKind.Class } port)
             {
-                var isRDForms = BecomesRDForms(type, port, type.QualifierName);
+                var isRDForms = IsOfRDForms;
                 if (isRDForms || !_isForm)
                 {
                     yield return (variable.Name, Qualified(port.LegacyName, port.LegacyLibrary == _map.Library ? null : port.LegacyLibrary), isRDForms);

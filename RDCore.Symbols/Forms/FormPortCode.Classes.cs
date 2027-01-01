@@ -6,43 +6,30 @@ using RDCore.SDK.Model;
 using RDCore.SDK.Model.AST.Abstract;
 using RDCore.SDK.Model.AST.Declarations;
 using RDCore.SDK.Model.AST.Expressions;
-using RDCore.SDK.Model.AST.Statements;
 using RDCore.SDK.Model.Source;
 using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.VBProject;
 using RDCore.SDK.Model.Types;
 using RDCore.SDK.Model.Types.Complex;
-using RDCore.SDK.Model.Values.Intrinsic;
 using RDCore.SDK.Workspace.Forms;
-using System.Collections.Immutable;
-using StandardLibrary = RDCore.SDK.Runtime.StdLib.StandardLibrary;
 
 namespace RDCore.Symbols;
 
-// what a class of the library means once the form is ported. With no other form of the library left in the project, the classes are RDForms' in every module:
-// nothing else in it makes an object of them, but for another library whose object the code names.
+// what a name of the library means once the form is ported. In the form's own file, every name of it is RDForms'. With no other form of the library left in the
+// project, the library is gone from it, and every name is RDForms' in every module.
 internal sealed partial class FormPortCode
 {
-    // Scripting.Dictionary holds what the project gives it, as VBA's Collection does.
-    private const string ScriptingLibrary = "Scripting";
-
-    // the library of fonts and pictures, which has no control.
-    private const string FontLibrary = "stdole";
-
     // what the readers of a project share. IsWhole: no form of the library is left but the one that is ported. Scale: the one of the lengths of an object that
-    // may be a control of any ported form. Valued: the names declared as a class whose value is another in RDForms. Form: the reader of the ported form's module.
-    // Held: the variables of no class that only hold what the forms have. ReachesOthers: whether the code can get an object of another library at all.
-    private sealed record class PortedProject(bool IsWhole, Lazy<OtherObjects> Others, Lazy<FormScale> Scale, Lazy<HashSet<string>> Valued,
-        Lazy<FormPortCode?> Form, Lazy<HashSet<SemanticId>> Held, Lazy<bool> ReachesOthers)
+    // may be a control of any ported form. Valued: the names declared as a class whose value is another in RDForms.
+    private sealed record class PortedProject(bool IsWhole, Lazy<FormScale> Scale, Lazy<HashSet<string>> Valued)
     {
         // what a module is read by for a form of its own, which is not ported.
-        public static readonly PortedProject Mixed = new(false, new(() => new([], [])), new(() => FormScale.Other), new(() => []),
-            new(() => null), new(() => []), new(() => true));
+        public static readonly PortedProject Mixed = new(false, new(() => FormScale.Other), new(() => []));
     }
 
-    // the declarations that the code gives an object of another library: their symbols, and where each is written.
-    private sealed record class OtherObjects(HashSet<SemanticId> Symbols, HashSet<(string Module, SourcePosition Start)> Declarations);
+    // whether the names of the library in the module are RDForms' once the form is ported.
+    private bool IsOfRDForms => _project.IsWhole || (_isForm && !ReferenceEquals(_project, PortedProject.Mixed));
 
     // a form that could not be read may be one of the library too.
     private static bool IsWholeOnce(FormsPortMap map, Uri form, IReadOnlyList<RenameModule> modules)
@@ -65,19 +52,9 @@ internal sealed partial class FormPortCode
         _ => null,
     };
 
-    // whether the class the project's code declares the symbol as is RDForms' once the form is ported, which its members, its lengths and its value follow:
-    // where it is declared says so (BecomesRDForms). While another form of the library is left, only the form's own module has such a class.
+    // whether the class the project's code declares the symbol as is RDForms' once the form is ported, which its members, its lengths and its value follow.
     private bool IsWrittenAgain(Symbol? symbol)
-        => IsDeclaredAsAClass(symbol) && (_project.IsWhole ? !_project.Others.Value.Symbols.Contains(symbol!.SemanticId)
-            : _project.Form.Value is { } form && IsOfTheForm(symbol!) && form.DeclaresAsRDForms(symbol!));
-
-    // the class each declaration of the module is written with, by where the declaration starts.
-    private Dictionary<SourcePosition, AsTypeExpressionNode> Typed => field ??= _module.Syntax.WrittenDescendants().OfType<AsTypeExpressionNode>()
-        .GroupBy(type => _parents[type].SourceLocation.Range.Start).ToDictionary(declared => declared.Key, declared => declared.First());
-
-    private bool DeclaresAsRDForms(Symbol symbol)
-        => symbol is WorkspaceSymbol { AllDefinitions: var sites } && sites.All(site => Typed.TryGetValue(site.Range.Start, out var type)
-            && TypeOf(type.TypeName, type.QualifierName) is { } port && BecomesRDForms(type, port, type.QualifierName));
+        => IsDeclaredAsAClass(symbol) && (_project.IsWhole || (!ReferenceEquals(_project, PortedProject.Mixed) && IsOfTheForm(symbol!)));
 
     // a declaration of the project's code, of a class of the library that a form or a control is of.
     private bool IsDeclaredAsAClass(Symbol? symbol)
@@ -88,308 +65,50 @@ internal sealed partial class FormPortCode
     private bool IsOfAClassWrittenAgain(ExpressionNode? expression)
         => expression is not null && IsWrittenAgain(SymbolOf(CalleeOf(expression)));
 
-    // whether what a class is written for, a declaration or the object a TypeOf tests, holds another library's object.
-    private bool IsShownToBeAnothers(SyntaxNode written) => written is AsTypeExpressionNode { AsAutoObject: true } || _parents[written] switch
-    {
-        NewExpressionNode => true,
-        TypeOfIsExpressionNode { Operand: var tested } => IsAnothers(tested)
-            || (HolderOf(tested) is { } holder && _project.Others.Value.Symbols.Contains(holder.SemanticId)),
-        var declared => _project.Others.Value.Declarations.Contains((_module.Module.AbsoluteUri, declared.SourceLocation.Range.Start)),
-    };
+    // an object that the code makes itself, by New or by a declaration As New: RDForms makes none of its classes so.
+    private bool IsMadeByNew(SyntaxNode written) => written is AsTypeExpressionNode { AsAutoObject: true } || _parents[written] is NewExpressionNode;
 
-    // the declarations of the project that are given another library's object: by a Set, by the collection a For Each goes through, or as an argument; from an
-    // object that is shown to be one, or from a variable that is given one, or what such a variable hands out.
-    private static OtherObjects OthersOf(IReadOnlyList<FormPortCode> readers)
+    // a name after the library's and a dot that is no class's in a declaration, a New or a TypeOf: an enumeration, or a constant of one, which RDForms declares by
+    // the same name.
+    private FormCodeUse? LibraryUse(MemberAccessExpressionNode access)
     {
-        var others = new Dictionary<SemanticId, Symbol>();
-        var passed = new List<(Symbol From, Symbol To)>();
-        foreach (var reader in readers)
+        if (!IsOfRDForms || access.Owner is not SimpleNameExpressionNode library || !IsTheLibrary(library.IdentifierName)
+            || (SymbolOf(library) is { } own && NameOccurrences.IsOfAModule(_context, own)))
         {
-            foreach (var (value, to) in reader.GivenObjects())
-            {
-                if (reader.IsAnothers(value))
-                {
-                    others.TryAdd(to.SemanticId, to);
-                }
-                else if (reader.HolderOf(value) is { } from)
-                {
-                    passed.Add((from, to));
-
-                    // a procedure that takes the variable ByRef may give it an object back.
-                    if (IsTakenByRef(to) && reader.IsAHolder(to) && reader.SymbolOf(CalleeOf(value))?.SemanticId == from.SemanticId)
-                    {
-                        passed.Add((to, from));
-                    }
-                }
-            }
+            return null;
         }
 
-        while (passed.RemoveAll(each => others.ContainsKey(each.From.SemanticId) && (others.TryAdd(each.To.SemanticId, each.To) || true)) > 0)
-        {
-        }
+        var name = access.Member.IdentifierName;
+        return RDFormsLibraries.Instance.TryGet(RDFormsLibraries.RDForms, out var description)
+            && description.Enums.Any(declared => IsNamed(declared.Name) || declared.Members.Any(member => IsNamed(member.Name)))
+                ? Use(access, Qualified(name, _map.Library), [new(library.SourceLocation.Uri, library.SourceLocation.Range, "", "", RDFormsLibraries.RDForms)])
+                : Use(access, Qualified(name, _map.Library), [], NotOfRDForms(name, FormCodeEffect.Fails));
 
-        return new([.. others.Keys], [.. others.Values.OfType<WorkspaceSymbol>()
-            .SelectMany(symbol => symbol.AllDefinitions.Select(site => (NameOccurrences.ModuleOf(symbol.Uri).AbsoluteUri, site.Range.Start)))]);
+        bool IsNamed(string declared) => string.Equals(declared, name, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsTakenByRef(Symbol symbol) => symbol is VBParameterSymbol { ParameterKind: not ParameterKind.ExplicitByVal };
+    private FormCodeWarning NotOfRDForms(string name, FormCodeEffect effect) => new(effect, "NotOfRDForms", Qualified(name, _map.Library));
 
-    // a declaration of the project's code that may hold a control: of a class of the library, or of none.
-    private bool IsAHolder(Symbol symbol)
-        => IsDeclaredAsAClass(symbol) || (symbol is ITypedSymbol && ClassTypeOf(symbol) is null && !symbol.GetProperty(SymbolProperties.DesignerControl)
-            && !IsAFormsMember(symbol) && NameOccurrences.IsOfAModule(_context, symbol));
+    // Microsoft Forms, which a project whose forms are all ported has no more. VB's own library stays: a Visual Basic project has other names of it.
+    private bool IsTheLibrary(string? name)
+        => _map.Library != FormsPortMap.VB6.Library && string.Equals(name, _map.Library, StringComparison.OrdinalIgnoreCase);
 
-    // the declaration that holds the object, or the one it is reached through: o of o.Object, whose class the code does not say.
-    private Symbol? HolderOf(ExpressionNode? value)
+    // whether the module names the library still once the edits are made: after its name, or by a type of it that RDForms has none of the name of.
+    private bool NamesTheLibrary(IReadOnlyList<FormCodeEdit> edits)
     {
-        while (value is not null)
+        return _module.Syntax.WrittenDescendants().Any(node => node switch
         {
-            value = CalleeOf(value);
-            if (SymbolOf(value) is { } symbol && !IsOfLibrary(symbol))
-            {
-                return IsAHolder(symbol) ? symbol : null;
-            }
-
-            value = value switch
-            {
-                MemberAccessExpressionNode access => ReceiverOf(access),
-                DictionaryAccessExpressionNode access => ReceiverOf(access),
-                _ => null,
-            };
-        }
-
-        return null;
-    }
-
-    // whether the object that a TypeOf tests is known to be a form's. An object of another library is never of a class of VB's.
-    private bool IsKnownToBeOfAForm(ExpressionNode tested)
-        => _map.Library == FormsPortMap.VB6.Library
-            || (_project.IsWhole ? IsOfAForm(tested, _project.Held.Value) || !_project.ReachesOthers.Value : PlacedOf(tested) != Placed.Unknown);
-
-    // whether the object is a form of the project, a control of one, or what one of these hands out; held are the variables of no class that hold only those.
-    private bool IsOfAForm(ExpressionNode? value, IReadOnlySet<SemanticId> held)
-    {
-        value = value is null ? null : CalleeOf(value);
-        if (value is null or InstanceExpressionNode)
-        {
-            return IsAForm(_module.Module);
-        }
-
-        if (value is LiteralExpressionNode { StaticValue: VBNothingValue })
-        {
-            return true;
-        }
-
-        if (value is NewExpressionNode { TypeExpression: var made })
-        {
-            return TypeNameOf(made) is var (name, _) && _context.Resolver.ResolveType(name, ScopeKind.Local, ScopeOf(value)).Symbol is { } type && IsAForm(type.Uri);
-        }
-
-        var symbol = SymbolOf(value);
-        if (symbol is null || IsOfLibrary(symbol) || IsOf(RDFormsLibraries.RDForms, symbol))
-        {
-            return value switch
-            {
-                MemberAccessExpressionNode access => (symbol is not null || Handing.Contains(access.Member.IdentifierName)) && IsOfAForm(ReceiverOf(access), held),
-                DictionaryAccessExpressionNode access => IsOfAForm(ReceiverOf(access), held),
-                SimpleNameExpressionNode name => (symbol is not null || Handing.Contains(name.IdentifierName)) && IsAForm(_module.Module),
-                _ => false,
-            };
-        }
-
-        return symbol switch
-        {
-            VBPredeclaredInstanceSymbol { ClassModule: var type } => IsAForm(type.Uri),
-            VBClassModuleSymbol type => IsAForm(type.Uri),
-            _ when symbol.GetProperty(SymbolProperties.DesignerControl) || IsAFormsMember(symbol) => IsAForm(NameOccurrences.ModuleOf(symbol.Uri)),
-            _ when IsDeclaredAsAClass(symbol) => !_project.Others.Value.Symbols.Contains(symbol.SemanticId),
-            _ when ClassTypeOf(symbol) is { Symbol: var type } => IsAForm(type.Uri),
-            _ => held.Contains(symbol.SemanticId),
-        };
-    }
-
-    // the members of a form or a control that give another one, whose class the code may not say.
-    private static readonly HashSet<string> Handing
-        = new(StringComparer.OrdinalIgnoreCase) { ControlsCollection, AddMethod, "Item", "ActiveControl", "Parent", "Container", "Pages", "SelectedItem" };
-
-    private bool IsAForm(Uri module) => _context.Modules.Any(each => each.Module.AbsoluteUri == module.AbsoluteUri && each.Designer is not null);
-
-    // the variables, parameters and functions of no class that are given an object, and never one that is not known to be a form's.
-    private static HashSet<SemanticId> HeldBy(IReadOnlyList<FormPortCode> readers)
-    {
-        var late = readers.SelectMany(reader => reader.NamesCalledLate()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var given = new List<(Symbol To, Func<HashSet<SemanticId>, bool> IsOfAForm)>();
-        foreach (var reader in readers)
-        {
-            foreach (var (value, to) in reader.GivenObjects())
-            {
-                given.Add((to, held => reader.IsOfAForm(value, held)));
-                if (IsTakenByRef(to) && reader.SymbolOf(CalleeOf(value)) is { } from)
-                {
-                    given.Add((from, held => reader.IsDeclaredAsAClass(to)
-                        ? !reader._project.Others.Value.Symbols.Contains(to.SemanticId) : held.Contains(to.SemanticId)));
-                }
-            }
-        }
-
-        var sources = given.ToLookup(each => each.To.SemanticId, each => each.IsOfAForm);
-        var known = given.Where(each => !MayBeGivenUnseen(each.To)).Select(each => each.To.SemanticId).ToHashSet();
-        while (known.RemoveWhere(holder => sources[holder].Any(isOfAForm => !isOfAForm(known))) > 0)
-        {
-        }
-
-        return known;
-
-        // an event, an interface or a call of a member of an Object gives what no line shows.
-        bool MayBeGivenUnseen(Symbol to)
-        {
-            var called = to is VBParameterSymbol ? NameOccurrences.SymbolOf(readers[0]._context, new SemanticId(to.ParentUri)) : to;
-            return called is null || (called is not VBLocalVariableSymbol && late.Contains(called.Name)) || (to is VBParameterSymbol && called.Name.Contains('_'));
-        }
-    }
-
-    // the members that the module names of an object whose class it does not say.
-    private IEnumerable<string> NamesCalledLate()
-        => _module.Syntax.WrittenDescendants().OfType<MemberAccessExpressionNode>().Where(access => SymbolOf(access) is null)
-            .Select(access => access.Member.IdentifierName);
-
-    // the module of a document, and code that names an object of another library, makes one, or names one that the project does not declare.
-    private bool ReachesAnothers()
-        => IsADocument(_module.Module) || _module.Syntax.WrittenDescendants().Any(node => node switch
-        {
-            AsTypeExpressionNode type => _context.Resolver.ResolveType(type.TypeName, ScopeKind.Local, ScopeOf(type)).Symbol is { } named && HasControls(named),
-            IndexExpressionNode call => MakesAnObject(call),
-            SimpleNameExpressionNode name when !IsMemberName(name) => SymbolOf(name) is { } symbol
-                ? HasControls(symbol) || symbol is VBLocalVariableSymbol { DeclaredBy: LocalDeclarationKind.Implicit } && IsAnOwner(name)
-                : IsAnOwner(name) && !LibraryNames.Contains(name.IdentifierName),
+            AsTypeExpressionNode type => IsOne(type.TypeName, type.QualifierName, type),
+            NewExpressionNode { TypeExpression: SimpleNameExpressionNode made } => IsOne(made.IdentifierName, null, made),
+            TypeOfIsExpressionNode { TypeExpression: SimpleNameExpressionNode tested } => IsOne(tested.IdentifierName, null, tested),
+            SimpleNameExpressionNode name => IsTheLibrary(name.IdentifierName) && !IsMemberName(name) && !IsReplaced(name.SourceLocation.Range),
             _ => false,
         });
 
-    private bool HasControls(Symbol symbol) => IsOfAnotherLibrary(symbol) && !IsOf(FontLibrary, symbol);
+        bool IsOne(string name, string? library, SyntaxNode written)
+            => (library is null ? IsPortedType(name, library, written) : IsTheLibrary(library)) && !IsReplaced(TypeRange(written) ?? written.SourceLocation.Range);
 
-    private static readonly HashSet<string> LibraryNames
-        = new(StringComparer.OrdinalIgnoreCase) { FormDesigner.MSFormsLibrary, FormsPortMap.VB6.Library, RDFormsLibraries.RDForms, StandardLibrary.LibraryName, FontLibrary, "Debug" };
-
-    private bool IsAnOwner(SimpleNameExpressionNode name) => _parents[name] is MemberAccessExpressionNode access && ReferenceEquals(access.Owner, name);
-
-    // CreateObject("Excel.Application"), and GetObject.
-    private static bool MakesAnObject(IndexExpressionNode call)
-        => (call.Callee switch
-        {
-            SimpleNameExpressionNode name => name.IdentifierName,
-            MemberAccessExpressionNode access => access.Member.IdentifierName,
-            _ => null,
-        }) is { } called && (called.Equals("CreateObject", StringComparison.OrdinalIgnoreCase) || called.Equals("GetObject", StringComparison.OrdinalIgnoreCase))
-            && !(call.Arguments is [var made, ..] && TextOf(made)?.StartsWith($"{ScriptingLibrary}.", StringComparison.OrdinalIgnoreCase) == true);
-
-    // each object the module's code gives to a declaration, and the declaration.
-    private IEnumerable<(ExpressionNode Value, Symbol To)> GivenObjects()
-    {
-        foreach (var node in _module.Syntax.WrittenDescendants())
-        {
-            IEnumerable<(ExpressionNode Value, Symbol To)> given = node switch
-            {
-                // As New makes the object, as a Set of New does.
-                AsTypeExpressionNode { AsAutoObject: true } made => DeclaredBy(_parents[made]) is { } to ? [((ExpressionNode)made, to)] : [],
-                AssignmentStatementNode { Kind: AssignmentKind.Set } set => DeclarationsOf(SymbolOf(CalleeOf(set.Target))).Select(to => (set.Value, to)),
-                ForEachStatementNode each => DeclarationsOf(SymbolOf(each.ControlExpression)).Select(to => (each.CollectionExpression, to)),
-                CallStatementNode call => ArgumentsGiven(call.Callee, call.Arguments),
-                IndexExpressionNode call => ArgumentsGiven(call.Callee, call.Arguments),
-                _ => [],
-            };
-            foreach (var each in given)
-            {
-                yield return each;
-            }
-        }
+        bool IsReplaced(SourceRange range) => edits.Any(edit => edit.Instead is not null && edit.Document.AbsoluteUri == _module.Document.AbsoluteUri
+            && edit.Range.Start <= range.Start && range.End <= edit.Range.End);
     }
-
-    private Symbol? DeclaredBy(SyntaxNode declaration) => declaration is not VariableDeclarationNode variable ? null
-        : NameOccurrences.ScopeOf(_context, _module, variable.SourceLocation.Range.Start).DeclaredAs(variable.Name)
-            .Concat(_context.ScopeTree.TryGetScope(_module.Module, out var module) ? module.DeclaredAs(variable.Name) : []).FirstOrDefault();
-
-    private IEnumerable<(ExpressionNode Value, Symbol To)> ArgumentsGiven(ExpressionNode callee, ImmutableArray<ExpressionNode> arguments)
-    {
-        var parameters = arguments.IsEmpty ? [] : ParametersOf(SymbolOf(callee)).ToList();
-        for (var at = 0; at < arguments.Length; at++)
-        {
-            var parameter = arguments[at] is NamedArgumentNode named
-                ? parameters.Find(declared => string.Equals(declared.Name, named.Name, StringComparison.OrdinalIgnoreCase))
-                : parameters.ElementAtOrDefault(at);
-            if (parameter is not null)
-            {
-                yield return (GivenBy(arguments[at]), parameter);
-            }
-        }
-    }
-
-    // what a Set of the symbol gives an object to. A property's accessors are declared as one class (MS-VBAL §5.3.1.7), so it is given to each: what the Get
-    // returns, and the last parameter of the Set.
-    private IEnumerable<Symbol> DeclarationsOf(Symbol? target)
-        => target is not (VBPropertyGetMemberSymbol or VBPropertySetMemberSymbol or VBPropertyLetMemberSymbol) ? target is null ? [] : [target]
-            : _context.ScopeTree.TryGetScope(NameOccurrences.ModuleOf(target.Uri), out var module)
-            ? module.DeclaredAs(target.Name).Select(accessor => accessor is VBPropertyGetMemberSymbol ? accessor : ParametersOf(accessor).LastOrDefault())
-                .OfType<Symbol>()
-            : [target];
-
-    // whether an object is another library's, a worksheet's, or one of the library's that the code makes itself: what the code writes is bound to a class or a
-    // member of one, or is reached through it. What is bound to nothing, or to an Object, says nothing.
-    private bool IsAnothers(ExpressionNode? value)
-    {
-        while (value is not null)
-        {
-            value = CalleeOf(value);
-            // the font that New makes: RDForms gives a control's own, and makes none.
-            if (value is NewExpressionNode or AsTypeExpressionNode)
-            {
-                var (name, library) = value is NewExpressionNode { TypeExpression: var made } ? TypeNameOf(made).GetValueOrDefault()
-                    : (((AsTypeExpressionNode)value).TypeName, ((AsTypeExpressionNode)value).QualifierName);
-                return name is not null && IsPortedType(name, library, value);
-            }
-
-            if (value is InstanceExpressionNode)
-            {
-                return IsADocument(_module.Module);
-            }
-
-            if (SymbolOf(value) is { } symbol && symbol is not VBLocalVariableSymbol { DeclaredBy: LocalDeclarationKind.Implicit })
-            {
-                return IsAnothers(symbol);
-            }
-
-            // a name that nothing declares is, in the module of a worksheet, one of its controls.
-            if (value is SimpleNameExpressionNode)
-            {
-                return IsADocument(_module.Module);
-            }
-
-            value = value switch
-            {
-                MemberAccessExpressionNode access => ReceiverOf(access),
-                DictionaryAccessExpressionNode access => ReceiverOf(access),
-                _ => null,
-            };
-        }
-
-        return false;
-    }
-
-    // the module of a host's document, such as a worksheet. A project that does not say of which kind it is has it in a .doccls still.
-    private bool IsADocument(Uri module)
-        => _context.Modules.Any(each => each.Module.AbsoluteUri == module.AbsoluteUri
-            && Path.GetExtension(each.Document.AbsolutePath).Equals(".doccls", StringComparison.OrdinalIgnoreCase))
-            || NameOccurrences.SymbolOf(_context, new SemanticId(module)) is VBClassModuleSymbol { IsDocument: true };
-
-    // a control of a form of the project, or an array of them, is none: the port refuses a form with a control of a library that RDForms has nothing for.
-    private bool IsAnothers(Symbol symbol)
-        => !symbol.GetProperty(SymbolProperties.DesignerControl)
-            && (IsAnothersClass(symbol is VBPredeclaredInstanceSymbol { ClassModule: var module } ? module : symbol) || (symbol.GetProperty(SymbolProperties.Library) is null && ClassTypeOf(symbol) is { Symbol: var type } && IsAnothersClass(type)));
-
-    private bool IsAnothersClass(Symbol symbol) => IsOfAnotherLibrary(symbol)
-        || (symbol is VBClassModuleSymbol or VBStandardModuleSymbol && IsADocument(symbol.Uri));
-
-    // a library that has objects of its own: neither the map's or RDForms, nor one whose objects hold what the project gives them.
-    private bool IsOfAnotherLibrary(Symbol symbol)
-        => SymbolProperties.IsOfALibraryProject(symbol) && !IsOfLibrary(symbol) && !IsOf(RDFormsLibraries.RDForms, symbol)
-            && !IsOf(StandardLibrary.LibraryName, symbol) && !IsOf(ScriptingLibrary, symbol) && PortedClassOf(symbol) is null;
 }
