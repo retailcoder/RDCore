@@ -10,6 +10,7 @@ using RDCore.SDK.Model.Symbols;
 using RDCore.SDK.Model.Symbols.Abstract;
 using RDCore.SDK.Model.Symbols.VBProject;
 using RDCore.SDK.Model.Types;
+using RDCore.SDK.Model.Types.Abstract;
 using RDCore.SDK.Model.Types.Complex;
 using RDCore.SDK.Semantics;
 
@@ -55,21 +56,52 @@ internal sealed partial class FormPortCode
     // a member that is found as the code runs (RD-VBAL §5.4.3.8). A control of the form's library keeps no object: its Value and its List take the value.
     private ObjectUse UseByALet(AssignmentStatementNode let)
     {
-        var target = CalleeOf(let.Target);
+        // h!k is h("k").
+        var (target, isIndexed) = let.Target switch
+        {
+            IndexExpressionNode index => (index.Callee, true),
+            DictionaryAccessExpressionNode keyed when ReceiverOf(keyed) is { } owner => (owner, true),
+            _ => (let.Target, false),
+        };
+
+        // Me!Text1 and Me("Text1") are the control.
+        if (isIndexed && IsTheForm(target))
+        {
+            return ObjectUse.Value;
+        }
+
         return _facts.Value(target) switch
         {
             null or { Classification: ExpressionClassification.UnboundMember or ExpressionClassification.Unknown } => ObjectUse.Unknown,
 
             // the name of a Property Get in its own code is its result.
-            { LetValueType: { } taken } when !IsTheResultOfItsProcedure(target) => taken switch
-            {
-                VBClassType or VBObjectType => ObjectUse.Object,
-                VBVariantType when SymbolOf(target) is not { } property || !IsOfLibrary(property) => ObjectUse.Unknown,
-                _ => ObjectUse.Value,
-            },
-            _ => ObjectUse.Value,
+            { LetValueType: { } taken } when !IsTheResultOfItsProcedure(target) => UseByAPropertyLet(SymbolOf(target), taken),
+            { DeclaredType: VBArrayType { ItemType: var element } } when isIndexed => UseByWhatHolds(element, isIndexed: false),
+            { DeclaredType: var held } => UseByWhatHolds(held, isIndexed),
         };
     }
+
+    // a target that holds an object is assigned through the object's default member (RD-VBAL §5.4.3.8), given the arguments of an indexed one: h("k") = list is
+    // h.Item("k") = list. Which member it is, an Object and the object in a Variant say as the code runs.
+    private ObjectUse UseByWhatHolds(VBType? held, bool isIndexed) => held switch
+    {
+        null or VBObjectType or VBUnknownType => ObjectUse.Unknown,
+        VBVariantType => isIndexed ? ObjectUse.Unknown : ObjectUse.Value,
+        VBClassType type => PropertyBinding.Bind(CurrentTypes.Of(_context.Resolver, type)?.DefaultAccessors ?? [], PropertyUse.LetTarget)
+            is VBPropertyLetMemberSymbol { Parameters: [.., var value] } property ? UseByAPropertyLet(property, value.ResolvedType) : ObjectUse.Unknown,
+        _ => ObjectUse.Value,
+    };
+
+    private ObjectUse UseByAPropertyLet(Symbol? property, VBType taken) => taken switch
+    {
+        VBClassType or VBObjectType => ObjectUse.Object,
+        VBVariantType when property is null || !(IsOfLibrary(property) || StoresAValue(property)) => ObjectUse.Unknown,
+        _ => ObjectUse.Value,
+    };
+
+    // the properties of other libraries that are known to keep the value of an object they are given, and not the object.
+    private bool StoresAValue(Symbol property)
+        => _described[property.SemanticId].Any(each => (each.Class.GetProperty(SymbolProperties.Library), each.Class.Name) is ("Excel", "Range") or ("Scripting", "Dictionary"));
 
     private bool IsTheResultOfItsProcedure(ExpressionNode target)
         => target is SimpleNameExpressionNode name && ProcedureOf(name) is { } procedure
@@ -132,7 +164,7 @@ internal sealed partial class FormPortCode
         try
         {
             return declaring._names.Value[parameter.Name].Any(name => !declaring.IsMemberName(name) && declaring._bindings.Value(name) == parameter.SemanticId
-                && declaring.UseOf(declaring.ElementOf(name)) != ObjectUse.Object);
+                && declaring.UseOf(name) != ObjectUse.Object);
         }
         finally
         {

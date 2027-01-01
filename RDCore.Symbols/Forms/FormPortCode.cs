@@ -89,6 +89,7 @@ internal sealed partial class FormPortCode
     private const string CallByName = "CallByName";
     private const string ControlsCollection = "Controls";
     private const string AddMethod = "Add";
+    private const string ItemMethod = "Item";
 
     // the reason of a warning about shlwapi's ConnectToConnectionPoint, which connects the events of a control of MSForms by the identifier of an interface.
     private const string ConnectedEvents = "ConnectedEvents";
@@ -97,6 +98,9 @@ internal sealed partial class FormPortCode
 
     // what a control with a value is worth where the code names the control alone: VB describes it as a hidden _Default.
     private const string ValueMember = "Value";
+
+    // the controls of MSForms whose default member is no value: MultiPage1(0) is MultiPage1.Pages(0), and MS-VBA compiles no MultiPage1 = 1.
+    private static readonly Dictionary<string, string> DefaultCollections = new(StringComparer.OrdinalIgnoreCase) { ["MultiPage"] = "Pages", ["TabStrip"] = "Tabs" };
 
     private readonly FormsPortMap _map;
     private readonly ILookup<SemanticId, (VBClassModuleSymbol Class, Symbol Member)> _described;
@@ -161,7 +165,7 @@ internal sealed partial class FormPortCode
         _members = map.Members.Where(member => IsPorted(member) && (!IsAnEnd(member) || _framedLines.Count > 0)).Select(member => member.LegacyName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _valued = (designer?.AllControls() ?? []).Where(HasPortedValue).GroupBy(control => control.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(array => array.Key, array => map.MemberOf(array.First().Class.Name!, ValueMember)!, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(array => array.Key, array => PortOfTheValue(array.First().Class.Name!)!, StringComparer.OrdinalIgnoreCase);
         _parents = module.Syntax.WrittenParents();
         // a module that writes none of the names is not analyzed.
         _bindings = new(() => NameOccurrences.BindingsOf(context, module));
@@ -227,9 +231,13 @@ internal sealed partial class FormPortCode
             && outer.Range.Start <= edit.Range.Start && edit.Range.End <= outer.Range.End;
     }
 
-    // a control whose own value, when the code names the control for it (Check1 = 1), ports to others.
+    // a control whose own value, when the code names the control for it (Check1 = 1), ports to others, or to a member of another name.
     private bool HasPortedValue(FormControlDescriptor control)
-        => control.Class is { Library: { } library, Name: { } name } && library == _map.Library && _map.MemberOf(name, ValueMember)?.Value is not null;
+        => control.Class is { Library: { } library, Name: { } name } && library == _map.Library && PortOfTheValue(name) is not null;
+
+    // what the value of a control named alone ports to, whether the code names the control itself or a variable of its class; none where nothing changes.
+    private MemberPort? PortOfTheValue(string legacyClass)
+        => _map.MemberOf(legacyClass, ValueMember) is { } port && (port.Value is not null || port.IsRenamed) ? port : null;
 
     private IEnumerable<FormCodeUse> Uses(HandlerMoves moves)
     {
@@ -296,9 +304,10 @@ internal sealed partial class FormPortCode
 
                     break;
 
-                case DictionaryAccessExpressionNode access when IsPortedValue(access, access.Member.IdentifierName, ReceiverOf(access)):
-                    yield return ValueUse(access, access.Member, access.Member.IdentifierName, _valued[access.Member.IdentifierName],
-                        ReceiverOf(access), IsTheForm(ReceiverOf(access)));
+                case DictionaryAccessExpressionNode access when IsPortedValue(access, access.Member.IdentifierName, ReceiverOf(access))
+                    && ValueUse(access, access.Member, access.Member.IdentifierName, _valued[access.Member.IdentifierName],
+                        ReceiverOf(access), IsTheForm(ReceiverOf(access))) is { } keyed:
+                    yield return keyed;
                     break;
 
                 // a ProgID is written again where Controls.Add makes a control of the form of it. A VB6 one names the RDForms class of its name to the form host: any
@@ -487,17 +496,10 @@ internal sealed partial class FormPortCode
         };
     }
 
-    // the control is named where its value is asked for, or may be.
+    // the name is a control's that the form has, alone or after an object that is the form or may be.
     private bool IsPortedValue(ExpressionNode node, string name, ExpressionNode? receiver)
-    {
-        if (!_valued.ContainsKey(name) || !MayBeOfTheForm(receiver)
-            || (SymbolOf(node) is { } symbol && !(symbol.GetProperty(SymbolProperties.DesignerControl) && IsOfTheForm(symbol))))
-        {
-            return false;
-        }
-
-        return UseOf(ElementOf(node)) != ObjectUse.Object;
-    }
+        => _valued.ContainsKey(name) && MayBeOfTheForm(receiver)
+            && (SymbolOf(node) is not { } symbol || (symbol.GetProperty(SymbolProperties.DesignerControl) && IsOfTheForm(symbol)));
 
     // the element of an array of controls whose name the node is, or the node.
     private SyntaxNode ElementOf(SyntaxNode node)

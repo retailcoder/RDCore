@@ -453,13 +453,24 @@ lengths of the variables, parameters, functions and record fields that are decla
 |No other form of the same kind is left|Rewritten: `Public Sub Fit(box As MSForms.TextBox)` becomes `Public Sub Fit(box As RDForms.TextBox)`.|
 |Another form of the same kind is not ported yet|Kept, with a warning, as the variable may hold a control of that form. The port of the last form rewrites them.|
 
-A `ListBox`, `MultiPage` or `TabStrip` variable that the code names alone gets the name of its value only where the code reads the value:
+A `ListBox` that the code names alone, as a control of the form or as a variable, gets the name of its value only where the code reads or assigns the value:
 
 |Code|Rewritten|
 |---|---|
 |`text = list`, `Debug.Print list`, `If list = "a" Then`|`list.SelectedValue`|
 |`If list Is Nothing Then`, `all.Add list`, `TypeName(list)`|Kept: the code uses the object.|
 |`item.Attach list`, where `item` is an `Object`|Kept, with a warning: the port cannot tell whether `Attach` reads the value.|
+
+Look at each `IsNull` of a `ListBox` that the code reads from a `Collection` or an `Object` variable: when nothing is picked, it is `True` in MSForms and
+`False` in RDForms, and the port gives no warning there.
+
+A `MultiPage` or a `TabStrip` named alone stands for its pages or its tabs:
+
+|Code|Rewritten|
+|---|---|
+|`book(0).Caption`, where `book` is a `MultiPage`|`book.Pages(0).Caption`|
+|`strip(0).Caption`, where `strip` is a `TabStrip`|`strip.Tabs(0).Caption`|
+|`item = book`, where `item` is a `Variant`|Kept, with a warning: RDForms gives the selected index there.|
 
 Once the last UserForm of a project is ported, the project no longer uses MSForms, and every name of that library becomes RDForms':
 
