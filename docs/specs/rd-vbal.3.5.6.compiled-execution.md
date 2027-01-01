@@ -521,7 +521,8 @@ while it passes another `ByRef` parameter to a call, since the two may be the sa
 has module extent, MS-VBAL §5.4.3.1, §2.3, so a call of its own procedure changes it), a field of a record, an element of an array or a public
 variable of an object, which any call may change. Compiled code runs such a statement when every operation in it is of type `Byte`, `Boolean`,
 `Integer`, `Long`, `LongLong` or `Currency`, and the variable is an operand outside the arguments of a call. It reads the variable where it is
-written, as MS-VBA does ([**RD-VBAL §5.6.9.2**](rd-vbal.5.6.9.2.simple-data-operators.md#when-an-operand-is-read)). A `String` that a comparison or the typed form of a
+written, or after the right operand in a comparison that is made the other way round, as MS-VBA does
+([**RD-VBAL §5.6.9.2**](rd-vbal.5.6.9.2.simple-data-operators.md#when-an-operand-is-read)). A `String` that a comparison or the typed form of a
 library function reads is read there too: `N = Len(S) + Grown(S)` takes the length before the call.
 
 A read of the variable in an argument that calls no procedure of the workspace does not leave the statement to the interpreter either, whatever the
