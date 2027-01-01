@@ -98,6 +98,13 @@ internal sealed class CoreLanguageServerApp(
 
         LogIfEnabled(LogLevel.Information, "✅ Registered RDCore platform components");
 
+        // the core children are started with the host, and each is initialized once this server's own initialize settled the workspace and the language it
+        // names (WorkspaceSettled): what a child does before that - its process, its host, its container - is done while this server starts. A server that
+        // stops, whether or not it was initialized, settles nothing.
+        ServerStateProvider.ProcessTokenSource.Token.Register(_settled.Cancel);
+        // before the extensions are discovered, which reads and hashes every file they have: neither core child is given anything of it.
+        BringUpCoreChildren();
+
         try
         {
             foreach (var extension in extensionsProvider.Discover())
@@ -116,20 +123,20 @@ internal sealed class CoreLanguageServerApp(
             LogIfEnabled(LogLevel.Error, $"Platform extensions could not be loaded.\n{exception}");
         }
 
-        // the children are started with the host, and each is initialized once this server's own initialize settled the workspace and the language it
-        // names (WorkspaceSettled): what a child does before that - its process, its host, its container - is done while this server starts. A server that
-        // stops, whether or not it was initialized, settles nothing.
-        ServerStateProvider.ProcessTokenSource.Token.Register(_settled.Cancel);
-        BringUpChildren();
+        // an extension is started once the discovery, which checks its files, is over.
+        BringUpExtensions();
     }
 
     // each child is a supervised background task (not awaited): a child that is slow or fails to attach must not block or fault the language server.
-    private void BringUpChildren()
+    private void BringUpCoreChildren()
     {
         _coreComponentBringUps.Add(BringUpCoreComponentAsync("parsing server", orchestration.ParsingService, _componentsCts.Token));
         _coreComponentBringUps.Add(BringUpCoreComponentAsync("environment host", orchestration.RuntimeEnvironment, _componentsCts.Token));
+    }
 
-        // extensions are non-essential: bring each discovered one up without escalating a failure or a terminal exit to the platform.
+    // extensions are non-essential: bring each discovered one up without escalating a failure or a terminal exit to the platform.
+    private void BringUpExtensions()
+    {
         foreach (var extension in orchestration.Extensions)
         {
             _coreComponentBringUps.Add(BringUpExtensionAsync(extension, _componentsCts.Token));
@@ -416,7 +423,7 @@ internal sealed class CoreLanguageServerApp(
         // the indenter settings the user had in Rubberduck are offered once, to a client that can ask the question.
         _ = OfferIndenterSettingsAsync(server);
 
-        // the children were started with the host (BringUpChildren). Once the parsing server is ready, parse every loaded workspace document and cache the
+        // the children were started with the host (BeforeRunAsync). Once the parsing server is ready, parse every loaded workspace document and cache the
         // ASTs, then extract each module's symbols and define them in the environment host.
         _coreComponentBringUps.Add(ParseWorkspaceThenSyncSymbolsAsync(_componentsCts.Token));
     }
