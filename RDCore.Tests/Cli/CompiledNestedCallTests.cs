@@ -384,7 +384,6 @@ public sealed class CompiledNestedCallTests
 
     // what MS-VBA computes of an operand after a call right of it, beside one it computes before.
     [TestMethod]
-    [Ignore("measured in MS-VBA, rule not yet known; ticket")]
     [DataRow("Double", "", "Dim a As Double, x As Double", "a = 1", "x = a + 0 + Bump(a)", "x ;; a", "| 4 ; 2 |", DisplayName = "an operation of a Double")]
     [DataRow("Double", "", "Dim a As Double, x As Double", "a = 1", "x = -a + Bump(a)", "x ;; a", "| 0 ; 2 |", DisplayName = "a Double negated")]
     [DataRow("Long", "", "Dim s As String, x As Double", "s = \"1\"", "x = -s + One(s)", "x ;; s", "| 0 ; 11 |", DisplayName = "a String negated")]
@@ -396,7 +395,6 @@ public sealed class CompiledNestedCallTests
 
     // a field of a record of a floating-point type, read beside a call given it by reference: read when the operation is computed.
     [TestMethod]
-    [Ignore("measured in MS-VBA: a Double field is read when its operation is computed; the interpreter reads a field where it is written; ticket")]
     public async Task AFieldOfAFloatingPointType_PassedByReferenceBesideIt_IsReadWhenItsOperationIsComputed()
         => StringAssert.Contains(await AssertInterpretedAlikeAsync(Ordering("Double", "Private Type TReal ;; X As Double ;; Y As Double ;; End Type",
             "Dim r As TReal, x As Double", "r.X = 1", "x = r.X + Bump(r.X)", "x ;; r.X")), "| 4 ; 2 |");
@@ -987,6 +985,56 @@ public sealed class CompiledNestedCallTests
             Assert.IsGreaterThan(0L, body.DirectCalls + body.IndirectCalls, "Outer made its call in compiled code");
         }
     }
+
+    // a value computed left of a call from what that call changes (a Collection, a String), when AddTo returns a String in a Variant, which compiled code
+    // does not go on with: the value is computed from what was read before the call. Bound early, C.Count is itself a call, made before AddTo, left to
+    // right; bound late, each argument is evaluated whole, left to right (ArgumentOrder). ATexts is the first class that has Take, Values the one called.
+    [TestMethod]
+    [DataRow("r = Sum2(C.Count + 1, AddTo(C))", "| 3005 |", DisplayName = "a count and more, given to a call")]
+    [DataRow("x = (C.Count + 1) * 1000 + AddTo(C) : r = x", "| 3005 |", DisplayName = "a count and more, as an operand")]
+    [DataRow("T.TakeText C.Count + 1, AddTo(C) : r = T.Got", "| 3 5 |", DisplayName = "a count and more, given late bound to a String")]
+    [DataRow("T.TakeText Len(s), AddTo(C) : r = T.Got", "| 2 5 |", DisplayName = "a length, given late bound to a String")]
+    [DataRow("T.Take Len(s), AddTo(C) : r = T.Got", "| Long 2 5 |", DisplayName = "a length, given late bound to a Variant of another class")]
+    public async Task AValueComputedBeforeACall_IsOfWhatWasReadBeforeIt(string statement, string printed)
+        => await CompiledErrorHandlingTests.AssertAlikeAsync(Program(
+            "Private s As String",
+            "Public Sub Main()",
+            "    Debug.Print Outer()",
+            "End Sub",
+            "Private Function Outer() As String",
+            "    Dim C As Collection, T As Object, r As String, x As Long",
+            "    Set C = New Collection",
+            "    C.Add 10",
+            "    C.Add 20",
+            "    Set T = New Values",
+            "    s = \"ab\"",
+            $"    {statement}",
+            "    Outer = r",
+            "End Function",
+            "Private Function AddTo(ByVal C As Collection) As Variant",
+            "    C.Add 30",
+            "    s = \"longer\"",
+            "    AddTo = \"5\"",
+            "End Function",
+            "Private Function Sum2(ByVal a As Long, ByVal b As Long) As Long",
+            "    Sum2 = a * 1000 + b",
+            "End Function"),
+            [
+                ("ATexts", ModuleWorkspace.ClassModule("ATexts", "Option Explicit",
+                    "Public Got As String",
+                    "Public Sub Take(ByVal a As String, ByVal n As Long)",
+                    "    Got = \"text\"",
+                    "End Sub")),
+                ("Values", ModuleWorkspace.ClassModule("Values", "Option Explicit",
+                    "Public Got As String",
+                    "Public Sub Take(ByVal a As Variant, ByVal n As Long)",
+                    "    Got = TypeName(a) & \" \" & a & \" \" & n",
+                    "End Sub",
+                    "Public Sub TakeText(ByVal a As String, ByVal n As Long)",
+                    "    Got = a & \" \" & n",
+                    "End Sub")),
+            ],
+            expected: printed);
 
     // the same, of a call that waits while the procedure is edited after the instruction: compiled code hands the activation to the interpreter once it
     // returns.
