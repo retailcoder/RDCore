@@ -22,7 +22,7 @@ internal sealed class DesignerRequests(FormDrawing drawing, DesignerCode code, D
     public void Configure(IRDCoreLSPHandlerConfigurationBuilder builder)
     {
         Answer<DesignerShowParams, DesignerShowResult>(RDCorePlatformProtocol.DesignerShow, ShowAsync);
-        Answer<DesignerPropertiesParams, DesignerPropertiesResult>(RDCorePlatformProtocol.DesignerProperties, (request, _) => Task.FromResult(PropertiesOf(request)));
+        Answer<DesignerPropertiesParams, DesignerPropertiesResult>(RDCorePlatformProtocol.DesignerProperties, (request, token) => Task.Run(() => PropertiesOf(request), token));
         Answer<DesignerToolboxParams, DesignerToolboxResult>(RDCorePlatformProtocol.DesignerToolbox, (request, _) => Task.FromResult(Toolbox(request)));
         Answer<DesignerDropParams, DesignerDropResult>(RDCorePlatformProtocol.DesignerDrop, DropAsync);
         Answer<DesignerEditParams, DesignerEditResult>(RDCorePlatformProtocol.DesignerEdit, EditAsync);
@@ -167,10 +167,10 @@ internal sealed class DesignerRequests(FormDrawing drawing, DesignerCode code, D
         switch (action.Kind)
         {
             case DesignerActionKind.Delete:
-                edit = FormDesign.Delete(text, [.. action.Controls.Select(Named)], culture);
+                edit = await Task.Run(() => FormDesign.Delete(text, [.. action.Controls.Select(Named)], culture), token);
                 break;
             case DesignerActionKind.Set:
-                edit = FormDesign.Set(text, [.. action.Controls.Select(Named)], action.Property ?? string.Empty, action.Value, FontOf(action.Font), culture);
+                edit = await Task.Run(() => FormDesign.Set(text, [.. action.Controls.Select(Named)], action.Property ?? string.Empty, action.Value, FontOf(action.Font), culture), token);
                 break;
             case DesignerActionKind.Add or DesignerActionKind.Place or DesignerActionKind.Move or DesignerActionKind.Step:
                 if (await drawing.EditAsync(request, token) is not { } drawn)
