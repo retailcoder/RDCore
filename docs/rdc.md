@@ -312,7 +312,7 @@ End Sub
 
 Two handlers that land on one event are both kept the same way, and called from one handler, in the order the form's library raised them: Change before Click,
 and BeforeUpdate before Exit, which is not called once `Cancel` is True. A UserForm's `ByVal Cancel As MSForms.ReturnBoolean` becomes `Cancel As Boolean`. The
-Click handler of a UserForm's ListBox whose `MultiSelect` is not 0 is kept the same way under its name with `_Legacy` added, and nothing calls it: Excel never
+Click handler of a UserForm's ListBox whose `MultiSelect` is not 0 is kept the same way under its name with `_Legacy` added, and nothing calls it: MS-VBA never
 raises it. The Click handler of a VB6 ListBox keeps its name, as RDForms raises Click for a ListBox as VB6 does.
 
 The handlers of an RDForms form's own events start with `Form_`. The port renames a UserForm's handlers of the events that RDForms raises, but for the
@@ -441,7 +441,8 @@ A `ListBox` that the code names alone, as a control of the form or as a variable
 |`If list Is Nothing Then`, `all.Add list`, `TypeName(list)`|Kept: the code uses the object.|
 |`item.Attach list`, where `item` is an `Object`|Kept, with a warning: the port cannot tell whether `Attach` reads the value.|
 
-Look at each `IsNull` of a `ListBox` that the code reads from a `Collection` or an `Object` variable: when nothing is picked, it is `True` in MSForms and
+Check by hand each `IsNull` of a `ListBox` that the code reaches in another way than by the control's name or a `ListBox` variable, such as through a
+`Collection`, an `Object`, `Variant` or `Control` variable, `Me("List1")` or `Controls("List" & i)`. When nothing is picked, it is `True` in MSForms and
 `False` in RDForms, and the port gives no warning there.
 
 A `MultiPage` or a `TabStrip` named alone stands for its pages or its tabs:
@@ -488,8 +489,8 @@ ported form.
 
 RDForms adds a control hidden and does not name it, and its `Controls.Add` takes the container as the third argument, where a UserForm's takes `Visible`. The
 port rewrites the ProgID, and the warning says what is left to do: `Me.Controls.Add("Forms.Label.1")` needs a name, and then `Visible = True` on the control. An
-RDForms form's `Controls` holds the controls in its frames and pages too, and a `Frame` or a `Page` has no `Controls` of its own: the lengths and the ProgIDs
-reached through one keep their warnings.
+RDForms form's `Controls` holds the controls in its frames and pages too. The lengths and the ProgIDs reached through the `Controls` of a `Frame` or a `Page`
+keep their warnings.
 
 It also warns about the `InsideWidth` and `InsideHeight` of a Frame or a Page, which has neither in RDForms, about the `Scroll` handler of the form or of a
 Frame, and about any other member that RDForms does differently.

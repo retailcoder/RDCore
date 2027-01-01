@@ -68,7 +68,7 @@ internal sealed partial class FormPortCode
     // an object that the code makes itself, by New or by a declaration As New: RDForms makes none of its classes so.
     private bool IsMadeByNew(SyntaxNode written) => written is AsTypeExpressionNode { AsAutoObject: true } || _parents[written] is NewExpressionNode;
 
-    // a name after the library's and a dot that is no class's in a declaration, a New or a TypeOf: an enumeration, or a constant of one, which RDForms declares by
+    // a name after the library's and a dot that is not a class's in a declaration, a New or a TypeOf: an enumeration, or a constant of one, which RDForms declares by
     // the same name.
     private FormCodeUse? LibraryUse(MemberAccessExpressionNode access)
     {
