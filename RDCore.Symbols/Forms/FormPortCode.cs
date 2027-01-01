@@ -66,6 +66,12 @@ internal sealed record class FormCodeWarning(FormCodeEffect Effect, string Reaso
 
     public string Text => FormPorter.Format(Reason, Arguments) + (Also is { } also ? " " + FormPorter.Format(also, AlsoArguments) : string.Empty);
 
+    private static readonly HashSet<string> ClassReasons
+        = [.. new[] { "ClassOfAControl", "ClassOfTheForm", "ClassNotPorted", "ClassOfAnother", "ClassNotKnown", "NotMadeByNew" }.Select(FormPorter.Code)];
+
+    // one place has one of these: a later port that says another has judged the class again.
+    public static bool SaysWhyAClassStays(string code) => ClassReasons.Contains(code);
+
     public string Code => FormPorter.Code(Reason) + (IsOfAnUnknownObject ? UnknownObject : string.Empty);
 }
 
