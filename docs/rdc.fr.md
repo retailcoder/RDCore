@@ -349,8 +349,21 @@ en pixels, de 0,75 point chacun : le portage les multiplie donc par `0.75!` là 
 |`startX = X`|`startX = X * 0.75!`|
 |`Label1.Left = Label1.Left + X - startX`|`Label1.Left = (CSng(Label1.Left * 0.75) + (X * 0.75!) - startX) / 0.75`|
 
+Une procédure à laquelle un gestionnaire passe `KeyCode`, `KeyAscii` ou `Cancel` est réécrite avec lui, dans tout module, là où elle déclare le paramètre comme
+MSForms le fait. Ce qu'elle lui affecte atteint toujours le contrôle :
+
+|Code d'un UserForm|Réécrit|
+|---|---|
+|`Sub Digits(ByVal key As MSForms.ReturnInteger)`|`Sub Digits(key As Integer)`|
+|`If key.Value < 48 Then key.Value = 0`|`If key < 48 Then key = 0`|
+|`Event Pressed(ByVal key As MSForms.ReturnInteger)`|`Event Pressed(key As Integer)`|
+
+Un membre d'une interface est réécrit avec chaque procédure qui l'implémente, et un événement d'une classe avec ses gestionnaires. Ils restent tous tels quels,
+avec un avertissement, là où l'un d'eux utilise le paramètre comme un objet ou reçoit autre chose. Tant qu'un autre UserForm n'est pas porté, seules
+les procédures que seuls les gestionnaires du formulaire porté appellent sont réécrites : le portage du dernier formulaire réécrit les autres.
+
 Un gestionnaire du clavier ou de double-clic reste tel quel, avec un avertissement qui donne l'en-tête à écrire, là où son code utilise `KeyCode`, `KeyAscii`
-ou `Cancel` comme un objet, par exemple dans un bloc `With`, ou le passe à un paramètre qui n'est ni celui d'un autre gestionnaire ni un nombre, une String,
+ou `Cancel` comme un objet, par exemple dans un bloc `With`, ou le passe à un paramètre qui n'est pas réécrit et qui n'est pas un nombre, une String,
 un Boolean ou une Date passés `ByVal`. Il en va de même de celui que le code appelle en lui donnant autre chose qu'un tel paramètre d'un autre gestionnaire.
 Un gestionnaire de la souris reste tel quel, avec le même avertissement, là où son code affecte `X` ou `Y`, ou passe l'un d'eux à un paramètre par lequel
 il peut être affecté, et là où il en lit un et que le code l'appelle avec autre chose que le `X` ou le `Y` d'un autre gestionnaire : ces appels
@@ -467,9 +480,9 @@ Certaines variables gardent leur classe de MSForms après le dernier portage :
 Le portage ne change pas un autre projet que l'espace de travail référence : là où ses membres publics prennent ou renvoient des contrôles de MSForms, portez le
 code de ce projet à la main.
 
-Une variable `WithEvents` du module du formulaire dont la classe est réécrite a aussi ses gestionnaires réécrits, comme ceux des contrôles du formulaire. Dans
-tout autre module, ils restent tels quels, et chacun de ceux que RDForms traite autrement a un avertissement, avec l'en-tête à écrire. Quand la variable est
-celle de RDForms, un gestionnaire qui a l'ancien en-tête ne compile pas tant que vous ne l'avez pas changé.
+Une variable `WithEvents` dont la classe est réécrite a aussi ses gestionnaires réécrits, dans tout module, comme ceux des contrôles du formulaire. Un module de
+classe qui garde l'ancienne classe, parce qu'un autre formulaire n'est pas encore porté ou que le code lui donne un contrôle d'une feuille de calcul, garde aussi
+ses gestionnaires. Chacun de ceux que RDForms traite autrement a un avertissement, avec l'en-tête à écrire pour un contrôle d'un formulaire porté.
 
 RDForms ajoute un contrôle masqué et ne lui donne pas de nom, et son `Controls.Add` prend le conteneur comme troisième argument, là où celui d'un UserForm prend
 `Visible`. Le portage réécrit le ProgID, et l'avertissement dit ce qui reste à faire : `Me.Controls.Add("Forms.Label.1")` a besoin d'un nom, puis de

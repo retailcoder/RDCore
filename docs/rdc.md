@@ -328,8 +328,21 @@ mouse handler `X` and `Y` in pixels, of 0.75 points each, so the port multiplies
 |`startX = X`|`startX = X * 0.75!`|
 |`Label1.Left = Label1.Left + X - startX`|`Label1.Left = (CSng(Label1.Left * 0.75) + (X * 0.75!) - startX) / 0.75`|
 
+A procedure that a handler passes `KeyCode`, `KeyAscii` or `Cancel` to is rewritten with it, in any module, where it declares the parameter as MSForms does. What it
+sets still reaches the control:
+
+|UserForm code|Rewritten|
+|---|---|
+|`Sub Digits(ByVal key As MSForms.ReturnInteger)`|`Sub Digits(key As Integer)`|
+|`If key.Value < 48 Then key.Value = 0`|`If key < 48 Then key = 0`|
+|`Event Pressed(ByVal key As MSForms.ReturnInteger)`|`Event Pressed(key As Integer)`|
+
+A member of an interface is rewritten together with every procedure that implements it, and an event of a class together with its handlers. Each stays as it is,
+with a warning, where one of them uses the parameter as an object or is given anything else. While another UserForm is not ported yet, only the procedures that
+the handlers of the ported form alone call are rewritten: the port of the last form rewrites the others.
+
 A key or double-click handler stays as it is, with a warning that has the header to write, where its code uses `KeyCode`, `KeyAscii` or `Cancel` as an object,
-as in a `With` block, or passes it to a parameter that is neither another handler's nor a `ByVal` number, String, Boolean or Date. So does one that the code
+as in a `With` block, or passes it to a parameter that is not rewritten and is not a `ByVal` number, String, Boolean or Date. So does one that the code
 calls and gives anything but such a parameter of another handler. A mouse handler stays as it is, with the same warning, where its code assigns `X` or `Y`, or
 passes one to a parameter through which it may be assigned, and where it reads one and the code calls it with anything but the `X` or `Y` of another handler:
 those calls give points. A mouse handler of a VB6 form's control stays for the same reasons. It compiles, and its warning gives the factor, 15.
@@ -437,9 +450,9 @@ Some variables keep their MSForms class after the last port:
 The port does not change another project that the workspace references: where its public members take or return MSForms controls, port that project's code by
 hand.
 
-A `WithEvents` variable of the form's module whose class is rewritten has its handlers rewritten too, like those of the form's own controls. In any other module
-they stay as they are, and each one that RDForms treats differently has a warning, with the header to write. When the variable is RDForms', a handler with the old
-header does not compile until you change it.
+A `WithEvents` variable whose class is rewritten has its handlers rewritten too, in any module, like those of the form's own controls. A class module that keeps
+the old class, because another form is not ported yet or because the code gives it a worksheet's control, keeps its handlers too. Each one that RDForms treats
+differently has a warning, with the header to write for a control of a ported form.
 
 RDForms adds a control hidden and does not name it, and its `Controls.Add` takes the container as the third argument, where a UserForm's takes `Visible`. The
 port rewrites the ProgID, and the warning says what is left to do: `Me.Controls.Add("Forms.Label.1")` needs a name, and then `Visible = True` on the control. An
