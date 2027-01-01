@@ -23,7 +23,7 @@ internal sealed class DesignerRequests(FormDrawing drawing, DesignerCode code, D
     {
         Answer<DesignerShowParams, DesignerShowResult>(RDCorePlatformProtocol.DesignerShow, ShowAsync);
         Answer<DesignerPropertiesParams, DesignerPropertiesResult>(RDCorePlatformProtocol.DesignerProperties, (request, _) => Task.FromResult(PropertiesOf(request)));
-        Answer<object, DesignerToolboxResult>(RDCorePlatformProtocol.DesignerToolbox, (_, _) => Task.FromResult(Toolbox()));
+        Answer<DesignerToolboxParams, DesignerToolboxResult>(RDCorePlatformProtocol.DesignerToolbox, (request, _) => Task.FromResult(Toolbox(request)));
         Answer<DesignerDropParams, DesignerDropResult>(RDCorePlatformProtocol.DesignerDrop, DropAsync);
         Answer<DesignerEditParams, DesignerEditResult>(RDCorePlatformProtocol.DesignerEdit, EditAsync);
         Answer<DesignerHandlerParams, DesignerHandlerResult>(RDCorePlatformProtocol.DesignerHandler, code.HandlerAsync);
@@ -145,10 +145,11 @@ internal sealed class DesignerRequests(FormDrawing drawing, DesignerCode code, D
                 })],
             };
 
-    public static DesignerToolboxResult Toolbox() => new()
+    // without the panels for a client that does not show what is in one.
+    public static DesignerToolboxResult Toolbox(DesignerToolboxParams request) => new()
     {
         DesignerVersion = Version,
-        Classes = [.. FormDesign.Classes(CultureInfo.CurrentUICulture).Select(each => new DesignerClass
+        Classes = [.. FormDesign.Classes(CultureInfo.CurrentUICulture).Where(each => !each.IsPanel || request.DesignerVersion >= DesignerServerCapability.Layout).Select(each => new DesignerClass
         {
             ClassName = each.ClassName,
             Label = each.Label,
