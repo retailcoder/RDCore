@@ -36,8 +36,13 @@ public enum OperandOrder
     /// place holds.</summary>
     LeftPlaceFirst,
 
-    /// <summary>The right operand, whose call in <see cref="BoundBinary.Ahead"/> is the first thing it evaluates; then the whole of the left one.</summary>
+    /// <summary>The right operand, whole; then the whole of the left one, which changes nothing of it. A call in <see cref="BoundBinary.Ahead"/> is the first
+    /// thing the right operand evaluates, and is not made ahead of it again.</summary>
     RightFirst,
+
+    /// <summary>The right operand, whose value is taken; then the left one, which makes a call: of a comparison MS-VBA makes the other way round, as
+    /// <c>G() &gt; F()</c> where <c>F() &lt; G()</c> is written.</summary>
+    RightTaken,
 }
 
 /// <summary>
@@ -53,6 +58,8 @@ public enum OperandOrder
 /// <c>n - CLng(1.5 * B(n))</c> reads <c>n</c> after <c>B</c> changes it. Only the calls are: <c>1.5 * (n - B(n))</c> does too.</item>
 /// <item>A variable-length <c>String</c> read from a place, in an operation of <c>String</c>, or of a <c>Variant</c> but for the logical ones, and a
 /// <c>Variant</c> read from a place: the place is found, and read after the right operand.</item>
+/// <item>A comparison of a <c>Byte</c>, <c>Integer</c>, <c>Long</c>, <c>Single</c> or <c>Double</c> on the left with a <c>Currency</c> on the right is made
+/// the other way round, whatever it is inside: all that is said here of its left operand is true of its right one.</item>
 /// <item>Any other left operand is evaluated, and its value taken, after those calls and before the rest of the right one.</item>
 /// </list>
 /// A place is a variable, a field of a record or an element of an array, in parentheses or not. A member of an object is none, nor is an element of the
@@ -60,15 +67,20 @@ public enum OperandOrder
 /// </remarks>
 internal static class OperandOrders
 {
-    public static (OperandOrder Order, ImmutableArray<BoundNode> Ahead) Of(string @operator, OperationPlan? plan, BoundNode left, BoundNode right, VBType? withTarget)
+    public static (OperandOrder Order, ImmutableArray<EvaluatedAhead> Ahead) Of(string @operator, OperationPlan? plan, BoundNode left, BoundNode right, VBType? withTarget)
     {
+        if (IsMadeTheOtherWayRound(plan))
+        {
+            return OfTheOtherWayRound(left, right);
+        }
+
         if (!ArgumentOrder.ContainsCall(right) && !ArgumentOrder.ContainsNew(right))
         {
             return (OperandOrder.AsWritten, []);
         }
 
-        var ahead = ImmutableArray.CreateBuilder<BoundNode>();
-        CollectWaited(right, IsFloating(plan), ahead);
+        var ahead = ImmutableArray.CreateBuilder<EvaluatedAhead>();
+        CollectWaited(right, IsFloating(plan), [], ahead);
         if (ahead.Count > 0 && (RunsCode(right) || RunsCode(left)))
         {
             return OfWaited(@operator, plan, left, right, ahead.ToImmutable(), withTarget);
@@ -79,16 +91,43 @@ internal static class OperandOrders
 
     private static bool IsFloating(OperationPlan? plan) => plan is { OperandDestination: VBSingleType or VBDoubleType };
 
-    // the order beside the calls of the right operand that are made ahead.
-    private static (OperandOrder, ImmutableArray<BoundNode>) OfWaited(
-        string @operator, OperationPlan? plan, BoundNode left, BoundNode right, ImmutableArray<BoundNode> ofRight, VBType? withTarget)
+    private static bool IsMadeTheOtherWayRound(OperationPlan? plan) => plan is
     {
-        var ahead = ImmutableArray.CreateBuilder<BoundNode>();
-        CollectWaited(left, isWaited: false, ahead);
+        OperandDestination: VBCurrencyType,
+        Operator: Tokens.CompareEqualOp or Tokens.CompareNotEqualOp or Tokens.CompareLessThanOp or Tokens.CompareLessThanOrEqualOp
+            or Tokens.CompareGreaterThanOp or Tokens.CompareGreaterThanOrEqualOp,
+        Operands: [VBByteType or VBIntegerType or VBLongType or VBSingleType or VBDoubleType, VBCurrencyType],
+    };
+
+    // its operands are converted to Currency: neither waits for the calls of the other, and neither is read late.
+    private static (OperandOrder, ImmutableArray<EvaluatedAhead>) OfTheOtherWayRound(BoundNode left, BoundNode right)
+    {
+        if (!RunsCode(left) && !RunsCode(right))
+        {
+            return (OperandOrder.AsWritten, []);
+        }
+
+        if (!ArgumentOrder.ContainsCall(left) && !ArgumentOrder.ContainsNew(left))
+        {
+            return (OperandOrder.RightFirst, []);
+        }
+
+        var ahead = ImmutableArray.CreateBuilder<EvaluatedAhead>();
+        CollectWaited(right, isWaited: false, [], ahead);
+        CollectWaited(left, isWaited: false, [], ahead);
+        return (OperandOrder.RightTaken, ahead.ToImmutable());
+    }
+
+    // the order beside the calls of the right operand that are made ahead.
+    private static (OperandOrder, ImmutableArray<EvaluatedAhead>) OfWaited(
+        string @operator, OperationPlan? plan, BoundNode left, BoundNode right, ImmutableArray<EvaluatedAhead> ofRight, VBType? withTarget)
+    {
+        var ahead = ImmutableArray.CreateBuilder<EvaluatedAhead>();
+        CollectWaited(left, isWaited: false, [], ahead);
         var ofLeft = ahead.Count;
         ahead.AddRange(ofRight);
         var rest = RunsCode(right, ofRight);
-        if (ofLeft == 0 && !rest && ofRight is [var only] && IsEvaluatedFirst(only, right))
+        if (ofLeft == 0 && !rest && ofRight is [{ Node: var only }] && IsEvaluatedFirst(only, right))
         {
             if (IsSettled(left, right))
             {
@@ -112,8 +151,8 @@ internal static class OperandOrders
     }
 
     // the order beside a right operand that runs code in its place, after the calls made ahead.
-    private static (OperandOrder, ImmutableArray<BoundNode>) OfRest(
-        string @operator, OperationPlan? plan, BoundNode left, BoundNode right, ImmutableArray<BoundNode> ahead, VBType? withTarget)
+    private static (OperandOrder, ImmutableArray<EvaluatedAhead>) OfRest(
+        string @operator, OperationPlan? plan, BoundNode left, BoundNode right, ImmutableArray<EvaluatedAhead> ahead, VBType? withTarget)
     {
         if (!IsReadLate(@operator, plan, PlaceTypeOf(left, withTarget)))
         {
@@ -123,17 +162,21 @@ internal static class OperandOrders
         // a place found by nothing the right operand changes is found after it: the right operand makes the calls ahead of itself.
         var subscripts = ImmutableArray.CreateBuilder<BoundNode>();
         CollectSubscripts(left, right, subscripts);
-        return (OperandOrder.LeftPlaceFirst, subscripts.Count == 0 ? [] : [.. ahead, .. subscripts]);
+        return (OperandOrder.LeftPlaceFirst, subscripts.Count == 0 ? [] : [.. ahead, .. subscripts.Select(static subscript => new EvaluatedAhead(subscript, []))]);
     }
 
-    // the calls of an expression that a value of it waits for, in the order they are written: every node that can make one is walked.
-    private static void CollectWaited(BoundNode node, bool isWaited, ImmutableArray<BoundNode>.Builder calls)
+    // the calls of an expression that a value of it waits for, in the order they are written: every node that can make one is walked. within: the calls the
+    // node is written in.
+    private static void CollectWaited(BoundNode node, bool isWaited, ImmutableArray<BoundNode> within, ImmutableArray<EvaluatedAhead>.Builder calls)
     {
-        if (isWaited && (ArgumentOrder.IsCall(node) && !IsOfAReturnedArray(node) || node is BoundNew))
+        var isCall = ArgumentOrder.IsCall(node);
+        if (isWaited && (isCall && !IsOfAReturnedArray(node) || node is BoundNew))
         {
-            calls.Add(node);
+            calls.Add(new EvaluatedAhead(node, within));
             return;
         }
+
+        within = isCall ? within.Add(node) : within;
 
         switch (node)
         {
@@ -141,21 +184,21 @@ internal static class OperandOrders
             case var _ when IsOfAReturnedArray(node):
                 foreach (var operand in ArgumentOrder.OperandsOf(node))
                 {
-                    CollectWaited(operand, isWaited: false, calls);
+                    CollectWaited(operand, isWaited: false, within, calls);
                 }
 
                 break;
 
-            case BoundBinary binary:
-                CollectWaited(binary.Left, isWaited, calls);
-                CollectWaited(binary.Right, isWaited || IsFloating(binary.Plan), calls);
+            case BoundBinary { Order: not OperandOrder.RightTaken } binary:
+                CollectWaited(binary.Left, isWaited, within, calls);
+                CollectWaited(binary.Right, isWaited || IsFloating(binary.Plan), within, calls);
                 break;
 
-            case BoundCall { BoundArguments: { } arguments } when ArgumentOrder.IsCall(node):
+            case BoundCall { BoundArguments: { } arguments } when isCall:
                 var order = ArgumentOrder.Of(arguments);
                 for (var i = 0; i < arguments.Length; i++)
                 {
-                    CollectArgument(arguments[i], order.IsCall(i) || order.Hoists(i), calls);
+                    CollectArgument(arguments[i], order.IsCall(i) || order.Hoists(i), within, calls);
                 }
 
                 break;
@@ -164,13 +207,13 @@ internal static class OperandOrders
             case BoundMember { BoundArguments: { } arguments } member:
                 if (member.Owner is { } owner)
                 {
-                    CollectWaited(owner, isWaited: false, calls);
+                    CollectWaited(owner, isWaited: false, within, calls);
                 }
 
                 var isOne = arguments.Count(static argument => argument.Passing is not ArgumentPassing.Omitted) < 2;
                 foreach (var argument in arguments)
                 {
-                    CollectArgument(argument, !isOne && argument.Passing is not ArgumentPassing.ParamArray, calls);
+                    CollectArgument(argument, !isOne && argument.Passing is not ArgumentPassing.ParamArray, within, calls);
                 }
 
                 break;
@@ -178,7 +221,7 @@ internal static class OperandOrders
             default:
                 foreach (var operand in ArgumentOrder.OperandsOf(node))
                 {
-                    CollectWaited(operand, isWaited, calls);
+                    CollectWaited(operand, isWaited, within, calls);
                 }
 
                 break;
@@ -188,16 +231,17 @@ internal static class OperandOrders
     private static bool IsOfAReturnedArray(BoundNode node)
         => node is BoundIndex { Callee: BoundCall { Procedure: ITypedSymbol { ResolvedType: VBArrayType } } };
 
-    private static void CollectArgument(BoundArgument argument, bool isWaited, ImmutableArray<BoundNode>.Builder calls)
+    private static void CollectArgument(
+        BoundArgument argument, bool isWaited, ImmutableArray<BoundNode> within, ImmutableArray<EvaluatedAhead>.Builder calls)
     {
         if (argument.Value is { } value)
         {
-            CollectWaited(value, isWaited, calls);
+            CollectWaited(value, isWaited, within, calls);
         }
 
         foreach (var element in argument.Elements)
         {
-            CollectWaited(element, isWaited, calls);
+            CollectWaited(element, isWaited, within, calls);
         }
     }
 
@@ -205,7 +249,7 @@ internal static class OperandOrders
     private static bool IsEvaluatedFirst(BoundNode call, BoundNode node) => node switch
     {
         _ when ReferenceEquals(call, node) => true,
-        BoundBinary { Ahead: [var first, ..] } => ReferenceEquals(call, first),
+        BoundBinary { Ahead: [{ Node: var first }, ..] } => ReferenceEquals(call, first),
         BoundBinary { Left: var left, Right: var right } when IsSettled(left, right) => IsEvaluatedFirst(call, right),
         BoundBinary { Order: OperandOrder.AsWritten, Left: var left } => IsEvaluatedFirst(call, left),
         BoundUnary { Operand: var operand } => IsEvaluatedFirst(call, operand),
@@ -288,13 +332,13 @@ internal static class OperandOrders
 
     // whether evaluating the node runs code that can change what is beside it, or show when it runs: any call but one of a function that only computes, and
     // but those already made.
-    private static bool RunsCode(BoundNode node, ImmutableArray<BoundNode> made = default)
+    private static bool RunsCode(BoundNode node, ImmutableArray<EvaluatedAhead> made = default)
         => ArgumentOrder.NewIn(node).Any(created => !IsMade(created, made)) || ArgumentOrder.CallsIn(node).Any(call => !IsMade(call, made) && (call is not BoundCall
         {
             Procedure: var function, BoundArguments: [{ Value: { } argument }]
         } || !IsComputed(function) || RunsCode(argument, made)));
 
-    private static bool IsMade(BoundNode call, ImmutableArray<BoundNode> made) => !made.IsDefault && made.Any(each => ReferenceEquals(each, call));
+    private static bool IsMade(BoundNode call, ImmutableArray<EvaluatedAhead> made) => !made.IsDefault && made.Any(each => ReferenceEquals(each.Node, call));
 
     private static bool IsOfTheLibrary(Symbol function) => function.GetProperty(SymbolProperties.ExternalTarget) is not null;
 

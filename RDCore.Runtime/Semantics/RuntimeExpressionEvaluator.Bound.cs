@@ -916,7 +916,7 @@ public sealed partial class RuntimeExpressionEvaluator
         ahead = ArgumentCalls.Begin(session);
         foreach (var node in binary.Ahead)
         {
-            if (ahead.Know(this, session, node, context) is { } failed)
+            if (ahead.KnowAhead(this, session, node, context) is { } failed)
             {
                 ahead.End();
                 ahead = null;
@@ -932,10 +932,16 @@ public sealed partial class RuntimeExpressionEvaluator
     private (RuntimeSemanticsEvaluationResult Left, RuntimeSemanticsEvaluationResult Right) EvaluateOperands(
         IRuntimeSession session, BoundBinary binary, bool anyWide, VBType? destination, RuntimeEvaluationContext context)
     {
-        if (binary.Order is OperandOrder.RightFirst or OperandOrder.LeftPlaceFirst)
+        if (binary.Order is OperandOrder.RightFirst or OperandOrder.RightTaken or OperandOrder.LeftPlaceFirst)
         {
             var right = Evaluated(binary.Right);
-            return right.IsSuccess ? (Evaluated(binary.Left), right) : (right, right);
+            if (!right.IsSuccess)
+            {
+                return (right, right);
+            }
+
+            right = binary.Order is OperandOrder.RightTaken ? Taken(right) : right;
+            return (Evaluated(binary.Left), right);
         }
 
         var left = Evaluated(binary.Left);
