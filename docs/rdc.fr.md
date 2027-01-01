@@ -461,13 +461,24 @@ et les longueurs des variables, des paramètres, des fonctions et des champs d'e
 |Il ne reste aucun autre formulaire de la même sorte|Réécrites : `Public Sub Fit(box As MSForms.TextBox)` devient `Public Sub Fit(box As RDForms.TextBox)`.|
 |Un autre formulaire de la même sorte n'est pas encore porté|Gardées, avec un avertissement, car la variable peut contenir un contrôle de ce formulaire. Le portage du dernier formulaire les réécrit.|
 
-Une variable `ListBox`, `MultiPage` ou `TabStrip` que le code nomme seule reçoit le nom de sa valeur seulement là où le code lit cette valeur :
+Un `ListBox` que le code nomme seul, comme contrôle du formulaire ou comme variable, reçoit le nom de sa valeur seulement là où le code lit ou affecte cette valeur :
 
 |Code|Réécrit|
 |---|---|
 |`text = list`, `Debug.Print list`, `If list = "a" Then`|`list.SelectedValue`|
 |`If list Is Nothing Then`, `all.Add list`, `TypeName(list)`|Gardé : le code utilise l'objet.|
 |`item.Attach list`, où `item` est un `Object`|Gardé, avec un avertissement : le portage ne peut pas savoir si `Attach` lit la valeur.|
+
+Vérifiez chaque `IsNull` d'un `ListBox` que le code lit dans une `Collection` ou une variable `Object` : quand rien n'est choisi, il vaut `True` dans MSForms et
+`False` dans RDForms, et le portage ne donne aucun avertissement à cet endroit.
+
+Un `MultiPage` ou un `TabStrip` nommé seul représente ses pages ou ses onglets :
+
+|Code|Réécrit|
+|---|---|
+|`book(0).Caption`, où `book` est un `MultiPage`|`book.Pages(0).Caption`|
+|`strip(0).Caption`, où `strip` est un `TabStrip`|`strip.Tabs(0).Caption`|
+|`item = book`, où `item` est un `Variant`|Gardé, avec un avertissement : RDForms donne là l'index sélectionné.|
 
 Une fois le dernier UserForm d'un projet porté, le projet n'utilise plus MSForms, et chaque nom de cette bibliothèque devient celui de RDForms :
 
