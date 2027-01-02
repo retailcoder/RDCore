@@ -166,11 +166,16 @@ internal sealed partial class FormPortCode
     // what is known of the project once the form is ported.
     private readonly PortedProject _project;
 
+    // whether the port of a project has written a module again, by its document, as it did the one that declares an object As RDForms.Form, whose document is
+    // given after it: null where no module of the project declares it.
+    private readonly Func<Uri, Uri?, bool> _isWritten;
+
     private FormPortCode(FormsPortMap map, ILookup<SemanticId, (VBClassModuleSymbol Class, Symbol Member)> described, RenameContext context,
         RenameModule module, Uri form, FormDescriptor? designer, string text, Lazy<FormScale> scale, Func<string, EventSuppression, bool> suppresses,
-        PortedProject project, Func<Uri, string?>? textOf, FormPortUnit unit, Func<Uri, string?> mixedBy)
+        PortedProject project, Func<Uri, string?>? textOf, FormPortUnit unit, Func<Uri, string?> mixedBy, Func<Uri, Uri?, bool>? isWritten = null)
     {
         _project = project;
+        _isWritten = isWritten ?? ((_, _) => true);
         (_map, _described, _context, _module, _form, _designer, _scale, _suppresses) = (map, described, context, module, form, designer, scale, suppresses);
         (_unit, _mixedBy) = (unit, mixedBy);
         _isForm = module.Module.AbsoluteUri == form.AbsoluteUri;
@@ -194,7 +199,7 @@ internal sealed partial class FormPortCode
         _held = new(() => [.. HeldObjects()]);
         _own = !_isForm && module.Designer is { } its
             ? new FormPortCode(map, described, context, module, module.Module, its, string.Empty, scale, (_, _) => false, PortedProject.Mixed, textOf,
-                unit, mixedBy)
+                unit, mixedBy, isWritten)
             : null;
     }
 
@@ -204,15 +209,15 @@ internal sealed partial class FormPortCode
     // textOf gives the text of another module by its document. isUnnamed: the library is MSForms, and no code of the project names it once the edits are made.
     // changes: what the code sets that the form's document allows for.
     // unit is what the project's Screen is in once the form is ported: twips where it is not given. mixedBy names what is not in that unit then, for the
-    // projects that list a document, and gives none where all of them are.
+    // projects that list a document, and gives none where all of them are. isWritten is _isWritten: all of them are where it is not given.
     public static IReadOnlyList<FormCodeUse> UsesOf(FormsPortMap map, Uri form, FormDescriptor? designer, string text, FormScale designed,
         IReadOnlyList<ParsedModule> modules, WorkspaceComposition composition, Func<string, EventSuppression, bool>? suppresses = null,
         FormPortUnit? unit = null, Func<Uri, string?>? mixedBy = null)
-        => UsesOf(map, form, designer, text, designed, modules, composition, suppresses, textOf: null, unit, mixedBy, out _, out _);
+        => UsesOf(map, form, designer, text, designed, modules, composition, suppresses, textOf: null, unit, mixedBy, isWritten: null, out _, out _);
 
     public static IReadOnlyList<FormCodeUse> UsesOf(FormsPortMap map, Uri form, FormDescriptor? designer, string text, FormScale designed,
         IReadOnlyList<ParsedModule> modules, WorkspaceComposition composition, Func<string, EventSuppression, bool>? suppresses,
-        Func<Uri, string?>? textOf, FormPortUnit? unit, Func<Uri, string?>? mixedBy,
+        Func<Uri, string?>? textOf, FormPortUnit? unit, Func<Uri, string?>? mixedBy, Func<Uri, Uri?, bool>? isWritten,
         out bool isUnnamed, out IReadOnlyList<FormCodeChange> changes)
     {
         var (context, described) = ReadIn(composition, modules);
@@ -227,7 +232,7 @@ internal sealed partial class FormPortCode
             new(() => readers));
         readers = [.. context.Modules.Select(module
             => new FormPortCode(map, described, context, module, form, designer, text, scale, suppresses ?? ((_, _) => false), project, textOf,
-                unit ?? new(ProjectScreenUnit.Twips), mixedBy ?? (_ => null))
+                unit ?? new(ProjectScreenUnit.Twips), mixedBy ?? (_ => null), isWritten)
             {
                 Trivia = modules.SelectMany(each => each.Parse.Trivia),
             })];
@@ -467,7 +472,8 @@ internal sealed partial class FormPortCode
 
         if (_described.Contains(binding))
         {
-            return PortedClassesOf(binding, name).Any() && MayBeOfTheForm(receiver);
+            return (PortedClassesOf(binding, name).Any()
+                || (IsReachedFromCodeNotWritten(receiver) && _map.MemberOf(FormClass, name) is { Unit: not PortUnit.None })) && MayBeOfTheForm(receiver);
         }
 
         // a member that a form's class has of the library's, such as its Left, is the form's own.
@@ -506,11 +512,25 @@ internal sealed partial class FormPortCode
 
     // an object that is declared as a class of another library, or of the project, and not as a form's, is not a control of the form.
     private bool IsOfAnotherClass(ExpressionNode? receiver)
-        => IsReachedFromRDForms(receiver) || receiver is not null && SymbolOf(CalleeOf(receiver)) is { } symbol
+        => !IsReachedFromCodeNotWritten(receiver) && (IsReachedFromRDForms(receiver) || (receiver is not null && SymbolOf(CalleeOf(receiver)) is { } symbol
             && (symbol.GetProperty(SymbolProperties.DesignerControl)
                 ? !IsOfTheForm(symbol)
                 : symbol is ITypedSymbol { ResolvedType: VBClassType { Symbol: var type } } && !IsOfLibrary(type)
-                    && PortedClassOf(type) is null && type.Uri.AbsoluteUri != _form.AbsoluteUri);
+                    && PortedClassOf(type) is null && type.Uri.AbsoluteUri != _form.AbsoluteUri)));
+
+    // an object that another module declares As RDForms.Form, or one reached from it, in a module that the port which wrote that one did not write: what this
+    // module gives the object is still in the legacy unit.
+    private bool IsReachedFromCodeNotWritten(ExpressionNode? read)
+        => read is not null && CalleeOf(read) is var of && (SymbolOf(of) is { } symbol && IsDeclaredAsRDForms(symbol)
+            && !symbol.GetProperty(SymbolProperties.DesignerControl) && !_described.Contains(symbol.SemanticId)
+                ? NameOccurrences.ModuleOf(symbol.Uri).AbsoluteUri is var declaring && declaring != _module.Module.AbsoluteUri
+                    && !_isWritten(_module.Document, _context.Modules.FirstOrDefault(module => module.Module.AbsoluteUri == declaring)?.Document)
+                : of switch
+                {
+                    MemberAccessExpressionNode access => IsReachedFromCodeNotWritten(ReceiverOf(access)),
+                    DictionaryAccessExpressionNode access => IsReachedFromCodeNotWritten(ReceiverOf(access)),
+                    _ => false,
+                });
 
     // an object that is RDForms' already, as f is or f.Controls(i), where f is declared As RDForms.Form. What the library gives, such as an item of its
     // Controls, may have no class that is known, and the project may not see the library yet.

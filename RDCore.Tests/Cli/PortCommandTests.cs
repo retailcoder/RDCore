@@ -855,6 +855,54 @@ public sealed class PortCommandTests
         Assert.AreEqual(shared, fileSystem.File.ReadAllText(Path.Combine(Root, "Shared.bas")));
     }
 
+    // the object is RDForms' by the port of the first project, which wrote Shared.bas and Both.bas again, and not the code that the second alone lists.
+    [TestMethod]
+    [DataRow("One", "Two", "twips", "Own.bas", "Current.Move 1500, 300", 1)]
+    [DataRow("Two", "One", "twips", "Own.bas", "Current.Move 1500, 300", 1)]
+    [DataRow("One", "Two", "pixels", "Own.bas", "Current.Move 1500, 300", 1)]
+    [DataRow("One", "Two", "twips", "Last.frm", "Current.Move 1500, 300", 1)]
+    [DataRow("One", "Two", "twips", "Own.bas", "Current.Controls(1).Move 1500, 300", 1)]
+    [DataRow("Two", "One", "twips", "Own.bas", "Current.Controls(1).Move 1500, 300", 1)]
+    [DataRow("One", "Two", "pixels", "Own.bas", "Current.Controls(1).Move 1500, 300", 1)]
+    [DataRow("One", "Two", "twips", "Last.frm", "Current.Controls(1).Move 1500, 300", 1)]
+    [DataRow("One", "Two", "pixels", "Last.frm", "Current.Controls(1).Move 1500, 300", 1)]
+    [DataRow("One", "Two", "twips", "Own.bas", "Current.Controls(1).Left = 1500", 1)]
+    [DataRow("One", "Two", "twips", "Own.bas", "With Current.Controls(1): .Left = 1500: End With", 1)]
+    [DataRow("One", "Two", "twips", "Own.bas", "Current!cmdOK.Left = Current!cmdOK.Width + 150", 2)]
+    [DataRow("One", "Two", "twips", "Own.bas", "Active.Left = 1500", 1)]
+    [DataRow("One", "Two", "twips", "Own.bas", "Active.Controls(1).Left = 1500", 1)]
+    [DataRow("One", "Two", "pixels", "Own.bas", "Current.Controls(1).Left = Screen.Width / 2", 0)]
+    [DataRow("One", "Two", "twips", "../Both.bas", "Current.Move 1500, 300", 0)]
+    [DataRow("One", "Two", "twips", "../Both.bas", "Current.Controls(1).Move 1500, 300", 0)]
+    [DataRow("Two", "One", "pixels", "../Both.bas", "Current!cmdOK.Left = 1500", 0)]
+    public async Task ALineGivenToAFormOfASharedModule_IsWarnedAbout_OnlyInCodeThatNoPortWrote(
+        string first, string second, string unit, string file, string line, int warnings)
+    {
+        string Project(string name) => VB6Project(name, $"\"../Shared.bas\", \"../Both.bas\", \"{(name == "One" ? "Board" : "Other")}.frm\", \"Last{name}.frm\""
+            + (name == second ? ", \"Own.bas\"" : ""));
+        string Code(string name, string module) => $"Attribute VB_Name = \"{name}\"\r\nPublic Sub {name}Place()\r\n    {(file == module ? line : "")}\r\nEnd Sub\r\n";
+        var fileSystem = OneAndTwo(Project("One"), Project("Two"), "Public Current As Form\r\nPublic Function Active() As Form\r\n    Set Active = Current\r\nEnd Function");
+        AddTo(fileSystem, ("Both.bas", Code("Both", "../Both.bas")), ($"{second}/Own.bas", Code("Own", "Own.bas")),
+            ($"{first}/Last{first}.frm", Form($"Last{first}")),
+            ($"{second}/Last{second}.frm", file == "Last.frm" ? Form($"Last{second}", line) : Form($"Last{second}")));
+        var (exitCode, _) = await WrittenByPortAsync(fileSystem, first, unit: unit);
+        Assert.AreEqual(0, exitCode);
+        StringAssert.Contains(fileSystem.File.ReadAllText(Path.Combine(Root, "Shared.bas")), "Current As RDForms.Form");
+        var both = fileSystem.File.ReadAllText(Path.Combine(Root, "Both.bas"));
+
+        var (again, written) = await WrittenByPortAsync(fileSystem, second, unit: unit);
+
+        Assert.AreEqual(0, again, string.Join("; ", Of(written, MessageKind.Error)));
+        var said = Of(written, MessageKind.Warning);
+        Assert.HasCount(warnings, said, string.Join(" || ", said));
+        Assert.AreEqual(both, fileSystem.File.ReadAllText(Path.Combine(Root, "Both.bas")));
+        if (file != "../Both.bas")
+        {
+            var place = At(fileSystem, file == "Last.frm" ? $"{second}/Last{second}.rdform" : $"{second}/Own.bas", line);
+            Assert.IsTrue(said.All(warning => warning.StartsWith(place, StringComparison.Ordinal)), $"the line stands: {string.Join(" || ", said)}");
+        }
+    }
+
     // what the port wrote again is told as the code has it, a number too.
     [TestMethod]
     public async Task ANumberWrittenInPixels_IsToldAsItWasWritten()

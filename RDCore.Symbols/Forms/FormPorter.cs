@@ -293,9 +293,16 @@ public static class FormPorter
         string? MixedBy(Uri document) => notPorted is { } left ? Path.GetFileName(left.LocalPath)
             : request.Others.FirstOrDefault(other => other.Lists(document) && other.IsMixedAfter(request.Form))?.Name;
 
+        // a port writes the modules its project lists. Where no other project with a ported form lists the declaration, the project's own port wrote it.
+        bool IsWritten(Uri document, Uri? declaring)
+        {
+            var writers = request.Others.Where(other => other.HasAPortedForm && (declaring is null || other.Lists(declaring))).ToList();
+            return (declaring is not null && writers.Count == 0) || writers.Any(other => !other.KeepsAFormOf(kind, request.Form) && other.Lists(document));
+        }
+
         var map = kind == FormDesignerKind.MSForms ? FormsPortMap.MSForms : FormsPortMap.VB6;
         var uses = FormPortCode.UsesOf(map, request.Module, module.Parse.Designer, request.Text, ScaleOf(form), modules, composition,
-            SuppressionsOf(form), request.TextOf, request.Unit, MixedBy, out var isUnnamed, out var changed);
+            SuppressionsOf(form), request.TextOf, request.Unit, MixedBy, IsWritten, out var isUnnamed, out var changed);
         var written = FormXaml.WritePorted(form, CodeOf(form, changed));
         var code = FormCodeEdits.Of(uses.SelectMany(use => use.Edits));
 

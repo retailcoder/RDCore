@@ -71,7 +71,9 @@ public sealed partial record FormPortProject(string Name, FormPortUnit Unit, IRe
     internal bool IsMixedAfter(Uri form)
         => Unit.Unit == ProjectScreenUnit.Pixels
             ? Modules.Any(module => IsAnFrm(module) && !IsOneFile(module, form) && FormDesigner.KindOf(TextOf(module)) != FormDesignerKind.MSForms)
-            : Lists(form) || Modules.Any(module => ProjectModuleKinds.IsRDFormsModule(module.LocalPath));
+            : Lists(form) || HasAPortedForm;
+
+    internal bool HasAPortedForm => Modules.Any(module => ProjectModuleKinds.IsRDFormsModule(module.LocalPath));
 
     // whether it lists a form of the kind that is ported, and is left as it is.
     internal bool KeepsAFormOf(FormDesignerKind? kind, Uri ported)
