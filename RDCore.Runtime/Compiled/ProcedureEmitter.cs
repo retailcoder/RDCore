@@ -734,6 +734,10 @@ internal sealed partial class ProcedureEmitter
                 EmitLibraryStatement(libraryCall);
                 break;
 
+            case CollectionCallStep collectionCall:
+                EmitCollectionCall(collectionCall);
+                break;
+
             case NativeCallStep native:
                 EmitNativeCall(native);
                 EmitGoOnAt(native.Offset + 1);
