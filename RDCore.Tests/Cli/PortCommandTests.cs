@@ -822,21 +822,26 @@ public sealed class PortCommandTests
         Assert.AreEqual(reading is null ? "" : at + FormPorter.Format("ScreenOfTheRun", "Two", $"One ({reading})"), string.Join(" || ", Of(written, MessageKind.Warning)));
     }
 
+    private const string OfAForm = "f.Left = (Screen.Width - f.Width) / 2\r\n    n = f.Width + 150\r\n    f.Caption = f.Width / Screen.Width";
+
     // Two has no RDForms form yet, and so not the library of the types that One's port wrote.
     [TestMethod]
-    [DataRow("One", "Two", "twips")]
-    [DataRow("Two", "One", "twips")]
-    [DataRow("One", "Two", "pixels")]
-    [DataRow("Two", "One", "pixels")]
-    public async Task AModuleThatThePortOfAnotherProjectWrote_StandsWithNoWarning(string first, string second, string unit)
+    [DataRow("One", "Two", "twips", OfAForm)]
+    [DataRow("Two", "One", "twips", OfAForm)]
+    [DataRow("One", "Two", "pixels", OfAForm)]
+    [DataRow("Two", "One", "pixels", OfAForm)]
+    [DataRow("One", "Two", "twips", "n = n + f.Controls(1).Width")]
+    [DataRow("One", "Two", "pixels", "n = n + f.Controls(1).Width")]
+    [DataRow("One", "Two", "twips", "f.Controls(1).Move 150, 300")]
+    [DataRow("One", "Two", "twips", "n = f.ActiveControl.Left")]
+    [DataRow("One", "Two", "twips", "n = f!Board.Left")]
+    [DataRow("One", "Two", "twips", "With f.Controls(1): n = .Width: End With")]
+    [DataRow("One", "Two", "twips", "With f: n = .Controls(1).Width: End With")]
+    [DataRow("One", "Two", "twips", "Dim c As Control: For Each c In f.Controls: n = n + c.Width: Next")]
+    public async Task AModuleThatThePortOfAnotherProjectWrote_StandsWithNoWarning(string first, string second, string unit, string lines)
     {
-        var fileSystem = OneAndTwo(VB6Project("One", "\"../Shared.bas\", \"Board.frm\", \"Options.frm\""), VB6Project("Two", "\"../Shared.bas\", \"Other.frm\", \"Second.frm\""), """
-            Public Sub Place(f As Form, n As Double)
-                f.Left = (Screen.Width - f.Width) / 2
-                n = f.Width + 150
-                f.Caption = f.Width / Screen.Width
-            End Sub
-            """.ReplaceLineEndings("\r\n"));
+        var fileSystem = OneAndTwo(VB6Project("One", "\"../Shared.bas\", \"Board.frm\", \"Options.frm\""), VB6Project("Two", "\"../Shared.bas\", \"Other.frm\", \"Second.frm\""),
+            $"Public Sub Place(f As Form, n As Double)\r\n    {lines}\r\nEnd Sub");
         AddTo(fileSystem, ("Two/Second.frm", Form("Second", Centre)));
         var (exitCode, _) = await WrittenByPortAsync(fileSystem, first, unit: unit);
         Assert.AreEqual(0, exitCode);
