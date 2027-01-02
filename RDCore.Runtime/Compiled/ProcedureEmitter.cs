@@ -1031,6 +1031,13 @@ internal sealed partial class ProcedureEmitter
         kept?.ForEach(node => _ahead.Remove(node));
         EmitElementChecks(call, failure);
 
+        // the cells of the elements it is given, which a call made with no activation does without: after one is tried, or now.
+        var isAttempted = !call.IsOfAMember && BareCallees.IsAttempted(call, _analysis.Callees[call.Callee], _directs[call.Callee]);
+        if (!isAttempted)
+        {
+            EmitElementAliasCells(call, failure);
+        }
+
         // a member of what a call returns: that call made after the arguments, as the interpreter evaluates the target of a member call.
         if (settles && call.ReceiverCall is not null)
         {
@@ -1090,6 +1097,11 @@ internal sealed partial class ProcedureEmitter
         if (!call.IsOfAMember)
         {
             bare = EmitBareAttempt(call, arguments, integral, floating);
+        }
+
+        if (isAttempted)
+        {
+            EmitElementAliasCells(call, failure);
         }
 
         var called = _il.DefineLabel();
