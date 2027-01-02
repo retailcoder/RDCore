@@ -149,7 +149,7 @@ internal sealed partial class FormPortCode
     // a length of a form that is RDForms' already, or of a control of it.
     private bool IsALengthOfAPortedForm(ExpressionNode node)
         => node is MemberAccessExpressionNode { Member.IdentifierName: var name } access && _map.MemberOf(FormClass, name) is { } row && IsALength(row, FormClass)
-            && (_bindings.Value(node) is not { } binding ? ReceiverOf(access) is { } receiver && IsDeclaredAsRDForms(SymbolOf(CalleeOf(receiver)))
+            && (_bindings.Value(node) is not { } binding ? IsReachedFromRDForms(ReceiverOf(access))
                 : _described[binding].Any(each => IsOf(RDFormsLibraries.RDForms, each.Class) && each.Class.Name != Screen)
                 || (NameOccurrences.SymbolOf(_context, binding) is { } own && IsAFormsMember(own) && NameOccurrences.ModuleOf(own.Uri).AbsoluteUri is var declaring
                     && _context.Modules.Any(module => module.Module.AbsoluteUri == declaring && module.Designer is { Kind: FormDesignerKind.RDForms })));

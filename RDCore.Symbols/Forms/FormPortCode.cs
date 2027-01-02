@@ -506,18 +506,30 @@ internal sealed partial class FormPortCode
 
     // an object that is declared as a class of another library, or of the project, and not as a form's, is not a control of the form.
     private bool IsOfAnotherClass(ExpressionNode? receiver)
-        => receiver is not null && SymbolOf(CalleeOf(receiver)) is { } symbol
+        => IsReachedFromRDForms(receiver) || receiver is not null && SymbolOf(CalleeOf(receiver)) is { } symbol
             && (symbol.GetProperty(SymbolProperties.DesignerControl)
                 ? !IsOfTheForm(symbol)
-                : IsDeclaredAsRDForms(symbol) || (symbol is ITypedSymbol { ResolvedType: VBClassType { Symbol: var type } } && !IsOfLibrary(type)
-                    && PortedClassOf(type) is null && type.Uri.AbsoluteUri != _form.AbsoluteUri));
+                : symbol is ITypedSymbol { ResolvedType: VBClassType { Symbol: var type } } && !IsOfLibrary(type)
+                    && PortedClassOf(type) is null && type.Uri.AbsoluteUri != _form.AbsoluteUri);
 
-    // declared As RDForms.Form in a project that has no RDForms form yet, and so not its library: the port of another project that lists the module wrote it.
+    // an object that is RDForms' already, as f is or f.Controls(i), where f is declared As RDForms.Form. What the library gives, such as an item of its
+    // Controls, may have no class that is known, and the project may not see the library yet.
+    private bool IsReachedFromRDForms(ExpressionNode? read)
+        => read is not null && CalleeOf(read) is var of && (IsDeclaredAsRDForms(SymbolOf(of)) || of switch
+        {
+            MemberAccessExpressionNode access => IsReachedFromRDForms(ReceiverOf(access)),
+            DictionaryAccessExpressionNode access => IsReachedFromRDForms(ReceiverOf(access)),
+            _ => false,
+        });
+
+    // declared As RDForms.Form, which has no class in a project that has no RDForms form yet, and so not its library: the port of another project that lists
+    // the module wrote it.
     private static bool IsDeclaredAsRDForms(Symbol? symbol)
         => (symbol as ITypedSymbol)?.ResolvedType switch
         {
             VBUnresolvedType type => IsOne(type),
             VBArrayType { ItemType: VBUnresolvedType type } => IsOne(type),
+            VBClassType { Symbol: var type } => string.Equals(type.GetProperty(SymbolProperties.Library), RDFormsLibraries.RDForms, StringComparison.OrdinalIgnoreCase),
             _ => false,
         };
 
